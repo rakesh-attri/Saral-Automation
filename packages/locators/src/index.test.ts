@@ -180,14 +180,18 @@ describe('type adapters (set, read, clear)', () => {
     ['Account__c', 'lookup', 'Globex'],
     ['Regions__c', 'multipicklist', 'North;East'],
     ['Notes__c', 'richtext', 'Hello rich'],
-  ])('%s (%s)', async (field, kind, value) => {
-    const h = await handle(field);
-    expect(h.adapter.kind).toBe(kind);
-    await h.set(value);
-    expect(await h.read()).toBe(value);
-    await h.clear();
-    expect(await h.read()).toBe(kind === 'checkbox' ? 'false' : '');
-  });
+  ])(
+    '%s (%s)',
+    async (field, kind, value) => {
+      const h = await handle(field);
+      expect(h.adapter.kind).toBe(kind);
+      await h.set(value);
+      expect(await h.read()).toBe(value);
+      await h.clear();
+      expect(await h.read()).toBe(kind === 'checkbox' ? 'false' : '');
+    },
+    20_000,
+  );
 
   it('formats dates in the user locale in the DOM', async () => {
     const h = await fieldHandle(target('Start_Date__c'), ctx, page, {

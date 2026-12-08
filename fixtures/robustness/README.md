@@ -19,6 +19,24 @@ Each run logs the winning locator strategy per field (`selectionName`, `fieldNam
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lead-fields.spec.ts` | New Lead: sets LastName, Company, Status, Email, Phone, Rating, Industry, AnnualRevenue, Description; reads each back; saves; checks the record through the API; deletes it. |
 
+## Automated variants
+
+`pnpm e2e:robustness` deploys each variant from `fixtures/sf-dev-org`, runs this suite, restores the
+original metadata, and writes `test-results/robustness-report.md`:
+
+```powershell
+$env:SARAL_SF_CLI_ALIAS = "saral-dev"; pnpm e2e:robustness
+```
+
+| Variant          | Change                                                                                                                      | Restore                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `move-field`     | Phone moved from _Lead Information_ to _Additional Information_                                                             | original layout                                                                                 |
+| `rename-section` | _Lead Information_ renamed to _Lead Details Renamed_                                                                        | original layout                                                                                 |
+| `relabel-field`  | `SICCode__c` label _SIC Code_ → _SIC Code Renamed_                                                                          | original field                                                                                  |
+| `record-type`    | New active record type _Saral Partner_ (with Lead Process) made visible to the user; New Lead shows the record-type chooser | visibility removed (Salesforce cannot delete it or deactivate the only active Lead record type) |
+
+Run one variant with `pnpm e2e:robustness move-field`.
+
 ## Manual layout changes to verify
 
 Make one change at a time in Setup on the Dev org, run the suite, then revert (or keep, and move on).

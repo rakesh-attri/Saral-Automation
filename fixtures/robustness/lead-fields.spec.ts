@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test';
-import type { PageContext } from '@saral/model';
 import { connectionFromEnv } from '../../e2e/env';
-import { fillAndVerify, logStrategies, openHarness, save, verifyRecord } from '../../e2e/sfForm';
+import {
+  fillAndVerify,
+  logStrategies,
+  newForm,
+  openHarness,
+  save,
+  verifyRecord,
+} from '../../e2e/sfForm';
 
 /**
  * Layout-robustness suite (spec §10): sets core Lead fields by semantic reference only — no
@@ -19,6 +25,7 @@ const FIELDS = [
   'Industry',
   'AnnualRevenue',
   'Description',
+  'SICCode__c',
 ];
 
 test('robustness: set core Lead fields on New Lead', async () => {
@@ -29,10 +36,8 @@ test('robustness: set core Lead fields on New Lead', async () => {
   const h = await openHarness(conn);
   let id: string | null = null;
   try {
-    const page = h.browser.page;
-    await page.goto(new URL('/lightning/o/Lead/new', page.url()).toString());
-    await page.locator('.uiModal.open input').first().waitFor({ timeout: 60_000 });
-    const ctx: PageContext = { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null };
+    // Classic app: Lead uses the org-default page layout (the Sales app has a Dynamic Forms page).
+    const ctx = await newForm(h, 'Lead', 'classic');
     const meta = await h.service.getObject('Lead');
     const fields = FIELDS.map((n) => {
       const f = meta.fields.find((x) => x.apiName === n);

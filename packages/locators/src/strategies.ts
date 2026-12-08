@@ -22,6 +22,15 @@ const COMPOUND: [RegExp, string][] = [
   [/(CountryCode|Country)$/, 'country'],
 ];
 
+/** Parent compound field: `LastName` → `Name`, `BillingCity` → `BillingAddress`, `City` → `Address`. */
+export function compoundParent(field: string): string | null {
+  const key = compoundKey(field);
+  if (!key) return null;
+  if (['salutation', 'firstName', 'middleName', 'lastName', 'suffix'].includes(key)) return 'Name';
+  const prefix = field.replace(/(Street|City|PostalCode|StateCode|State|CountryCode|Country)$/, '');
+  return `${prefix}Address`;
+}
+
 export function compoundKey(field: string): string | null {
   for (const [re, key] of COMPOUND) if (re.test(field)) return key;
   return null;
@@ -52,6 +61,15 @@ export const FIELD_CHAIN: [StrategyName, Candidate[]][] = [
       // so the host is the layout item that contains the marker.
       (i) => i.scope.locator(LAYOUT_ITEM).filter({ has: i.page.locator(selectionName(i)) }),
       (i) => i.scope.locator(selectionName(i)),
+      // Compound sub-field (LastName, BillingCity): the marker names the parent (Name, BillingAddress).
+      (i) => {
+        const parent = compoundParent(i.field);
+        return parent
+          ? i.scope
+              .locator(LAYOUT_ITEM)
+              .filter({ has: i.page.locator(selectionName({ ...i, field: parent })) })
+          : null;
+      },
     ],
   ],
   [

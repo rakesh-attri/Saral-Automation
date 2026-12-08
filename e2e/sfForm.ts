@@ -61,6 +61,14 @@ export interface FieldRow {
 }
 
 /** Fields we don't drive from the form, with the reason (logged). */
+/** Record names to pick in lookups, keyed by target object (`Account`, `User`). */
+export interface SampleContext {
+  tag: string;
+  lookups?: Record<string, string>;
+  /** Field API names not to skip even if listed in SKIP. */
+  include?: string[];
+}
+
 export const SKIP: Record<string, string> = {
   OwnerId: 'defaults to the running user (Aura owner lookup)',
 };
@@ -86,7 +94,7 @@ export async function sampleValue(
   service: MetadataService,
   object: string,
   f: FieldMeta,
-  ctx: { lookupName?: string; tag: string },
+  ctx: SampleContext,
 ): Promise<string | null> {
   const cap = (s: string) => (f.length ? s.slice(0, f.length) : s);
   switch (f.dataType) {
@@ -114,7 +122,7 @@ export async function sampleValue(
     case 'Boolean':
       return 'true';
     case 'Reference':
-      return ctx.lookupName ?? null;
+      return f.referenceTo.map((o) => ctx.lookups?.[o]).find(Boolean) ?? null;
     case 'Picklist':
     case 'MultiPicklist': {
       if (f.apiName === 'CountryCode' || f.apiName.endsWith('CountryCode')) return 'United States';
@@ -143,14 +151,14 @@ export async function fillAndVerify(
   object: string,
   pageContext: PageContext,
   fields: FieldMeta[],
-  ctx: { lookupName?: string; tag: string },
+  ctx: SampleContext,
 ): Promise<{ rows: FieldRow[]; values: Map<string, string> }> {
   const page = h.browser.page;
   const rows: FieldRow[] = [];
   const values = new Map<string, string>();
   const clearedKinds = new Set<AdapterKind>();
   for (const f of fields) {
-    if (SKIP[f.apiName]) {
+    if (SKIP[f.apiName] && !ctx.include?.includes(f.apiName)) {
       console.log(`skip ${object}.${f.apiName}: ${SKIP[f.apiName]}`);
       continue;
     }
@@ -159,7 +167,7 @@ export async function fillAndVerify(
       console.log(`skip ${object}.${f.apiName}: no sample for ${f.dataType}`);
       continue;
     }
-    if (process.env['SARAL_E2E_TRACE']) console.log(`� ${object}.${f.apiName} = ${value}`);
+    if (process.env['SARAL_E2E_TRACE']) console.log(`... ${object}.${f.apiName} = ${value}`);
     const handle = await fieldHandle(
       { kind: 'sfField', object, field: f.apiName, section: null },
       pageContext,
@@ -242,6 +250,13 @@ export async function verifyRecord(
     }
     if (r.adapter === 'checkbox') expect(actual, r.field).toBe(r.value === 'true');
     else if (r.adapter === 'number') expect(Number(actual), r.field).toBe(Number(r.value));
+    else if (r.adapter === 'richtext')
+      expect(
+        String(actual ?? '')
+          .replace(/<[^>]+>/g, '')
+          .trim(),
+        r.field,
+      ).toBe(r.value);
     else if (r.adapter === 'datetime')
       expect(String(actual), r.field).toContain(r.value.slice(0, 10));
     else expect(String(actual ?? '').replace(/\r\n/g, '\n'), r.field).toBe(r.value);
@@ -260,4 +275,67 @@ export function logStrategies(title: string, rows: FieldRow[]): void {
   ].join('\n');
   console.log(text);
   void test.info().attach(`${title} strategies`, { body: text, contentType: 'text/plain' });
+}
+
+/** Switches the Lightning app (standard or console navigation) and waits until it has rendered. */
+export async function openApp(h: Harness, appName: string): Promise<void> {
+  const page = h.browser.page;
+  await page.goto(new URL(`/lightning/app/${appName}`, page.url()).toString());
+  // /lightning/app/<name> redirects to the app's landing page once the app switch is saved.
+  await page.waitForURL(
+    (u) => u.pathname.startsWith('/lightning/') && !u.pathname.startsWith('/lightning/app/'),
+    { timeout: 60_000 },
+  );
+  await page
+    .locator('one-app-nav-bar, .navexConsoleTabBar, .appName')
+    .filter({ visible: true })
+    .first()
+    .waitFor({ timeout: 60_000 });
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+}
+
+/** Opens a record and waits for `ready` to be visible; reloads once if Lightning stalls. */
+export async function openRecord(
+  h: Harness,
+  object: string,
+  id: string,
+  ready: string,
+): Promise<void> {
+  const page = h.browser.page;
+  await page.goto(new URL(`/lightning/r/${object}/${id}/view`, page.url()).toString());
+  const marker = page.locator(ready).filter({ visible: true }).first();
+  try {
+    await marker.waitFor({ timeout: 45_000 });
+  } catch {
+    await page.reload();
+    await marker.waitFor({ timeout: 60_000 });
+  }
+}
+
+/**
+ * Opens the New form. `classic` first switches to the Developer Edition app, which has no Lead page
+ * override, so Lead uses the org-default page layout; the Sales app uses Lead_Dynamic_Forms.
+ */
+export async function newForm(
+  h: Harness,
+  object: string,
+  app: 'classic' | 'sales' = 'classic',
+): Promise<PageContext> {
+  const appName = app === 'classic' ? 'devedapp__Developer_Edition' : 'standard__LightningSales';
+  await openApp(h, appName);
+  await h.browser.page.goto(new URL(`/lightning/o/${object}/new`, h.browser.page.url()).toString());
+  const page = h.browser.page;
+  // A second available record type shows the chooser first; keep the default and continue.
+  const first = page.locator('.uiModal.open input').filter({ visible: true }).first();
+  await first.waitFor({ timeout: 60_000 });
+  const chooser = page.getByRole('button', { name: 'Next', exact: true }).filter({ visible: true });
+  if ((await page.getByText('Select a record type').filter({ visible: true }).count()) > 0) {
+    await chooser.first().click();
+    await page
+      .locator('.uiModal.open input:not([type="radio"])')
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 60_000 });
+  }
+  return { kind: 'sfRecord', object, mode: 'new', recordType: null };
 }

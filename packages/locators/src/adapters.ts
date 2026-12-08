@@ -46,7 +46,13 @@ export interface FieldAdapter {
 /** Element inside the host matching `sel` — or the host itself when the strategy returned the control. */
 export function control(c: AdapterContext, sel: string): Locator {
   const { locator, strategy, subField } = c.resolved;
-  if (strategy === 'accessibleName' || strategy === 'pageObject') return locator;
+  if (strategy === 'accessibleName') return locator;
+  // Page objects may return the control or a container: use a matching descendant, else the host.
+  if (strategy === 'pageObject')
+    return locator
+      .locator(sel)
+      .or(locator.and(c.page.locator(sel)))
+      .first();
   const root = subField ? locator.locator(`[data-field="${subField}"]`).first() : locator;
   return root.locator(sel).first();
 }
@@ -81,16 +87,21 @@ async function readOnlyText(c: AdapterContext): Promise<string> {
 }
 
 /** Text of each match including open shadow roots (base-combobox items render labels in shadow DOM). */
-export function deepTexts(loc: Locator): Promise<string[]> {
-  return loc.evaluateAll((els) => {
-    const text = (n: Node): string => {
-      if (n.nodeType === 3) return n.textContent ?? '';
-      const el = n as Element;
-      const kids = [...(el.shadowRoot?.childNodes ?? []), ...n.childNodes];
-      return kids.map(text).join(' ');
-    };
-    return els.map((e) => text(e).replace(/\s+/g, ' ').trim());
-  });
+export async function deepTexts(loc: Locator): Promise<string[]> {
+  // Per element: evaluateAll() over role matches inside slotted content can come back empty.
+  const out: string[] = [];
+  for (let i = 0, n = await loc.count(); i < n; i++)
+    out.push(
+      await loc.nth(i).evaluate((e) => {
+        const text = (n: Node): string => {
+          if (n.nodeType === 3) return n.textContent ?? '';
+          const el = n as Element;
+          return [...(el.shadowRoot?.childNodes ?? []), ...n.childNodes].map(text).join(' ');
+        };
+        return text(e).replace(/\s+/g, ' ').trim();
+      }),
+    );
+  return out;
 }
 
 /** Opens the dropdown; re-clicks if the listbox did not appear (form still hydrating). */
@@ -176,41 +187,76 @@ const picklist: FieldAdapter = {
   },
 };
 
+/** Move buttons: by title (Move selection to Chosen / Available), else by position. */
+function moveButton(c: AdapterContext, i: 0 | 1): Locator {
+  const byTitle = c.resolved.locator.locator(
+    `button[title*="${i === 0 ? 'Chosen' : 'Available'}"]`,
+  );
+  const byPosition = c.resolved.locator
+    .locator('lightning-button-icon button, button.slds-button_icon')
+    .nth(i);
+  return byTitle.or(byPosition).first();
+}
+
 /** `lightning-dual-listbox`: first listbox = available, second = chosen; first move button → chosen. */
+/**
+ * Clicking a dual-listbox option toggles it, and an item moved back keeps its selection,
+ * so click until it reports `aria-selected="true"`.
+ */
+async function selectOption(c: AdapterContext, opt: Locator): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    await opt.click({ timeout: c.timeoutMs });
+    if ((await opt.getAttribute('aria-selected')) === 'true') return;
+  }
+}
+
+/** Moves the selected option: the component's keyboard shortcut, falling back to the button. */
+async function moveItem(c: AdapterContext, opt: Locator, button: Locator, arrow: string) {
+  const name = (await opt.innerText()).trim();
+  await opt.press(`ControlOrMeta+${arrow}`);
+  const target = c.resolved.locator.getByRole('listbox').nth(arrow === 'ArrowRight' ? 1 : 0);
+  const moved = target.getByRole('option', { name, exact: true });
+  try {
+    await moved.waitFor({ timeout: 1500 });
+  } catch {
+    await button.click({ timeout: c.timeoutMs });
+  }
+}
+
 const multipicklist: FieldAdapter = {
   kind: 'multipicklist',
   async set(c, value) {
     await multipicklist.clear(c);
     const lists = c.resolved.locator.getByRole('listbox');
-    const moveRight = c.resolved.locator
-      .locator('lightning-button-icon button, button.slds-button_icon')
-      .nth(0);
+    const moveRight = moveButton(c, 0);
     for (const v of value
       .split(';')
       .map((s) => s.trim())
       .filter(Boolean)) {
-      await lists
-        .nth(0)
-        .getByRole('option', { name: v, exact: true })
-        .click({ timeout: c.timeoutMs });
-      await moveRight.click({ timeout: c.timeoutMs });
+      const opt = lists.nth(0).getByRole('option', { name: v, exact: true });
+      await selectOption(c, opt);
+      await moveItem(c, opt, moveRight, 'ArrowRight');
     }
   },
   async clear(c) {
     const lists = c.resolved.locator.getByRole('listbox');
-    const moveLeft = c.resolved.locator
-      .locator('lightning-button-icon button, button.slds-button_icon')
-      .nth(1);
+    const moveLeft = moveButton(c, 1);
     const chosen = lists.nth(1).getByRole('option');
     while ((await chosen.count()) > 0) {
-      await chosen.first().click({ timeout: c.timeoutMs });
-      await moveLeft.click({ timeout: c.timeoutMs });
+      const before = await chosen.count();
+      await selectOption(c, chosen.first());
+      await moveItem(c, chosen.first(), moveLeft, 'ArrowLeft');
+      if ((await chosen.count()) >= before) throw new Error('Dual listbox did not move the item');
     }
   },
   async read(c) {
     const lists = c.resolved.locator.getByRole('listbox');
     if ((await lists.count()) < 2) return readOnlyText(c);
-    return (await deepTexts(lists.nth(1).getByRole('option'))).join(';');
+    const chosen = lists.nth(1).getByRole('option');
+    const out: string[] = [];
+    for (let i = 0, n = await chosen.count(); i < n; i++)
+      out.push((await chosen.nth(i).innerText()).trim());
+    return out.join(';');
   },
 };
 
@@ -258,8 +304,12 @@ const datetime: FieldAdapter = {
   async set(c, v) {
     const p = parseIso(v);
     await dateInput(c).fill(formatPattern(p, c.locale.dateFormat), { timeout: c.timeoutMs });
+    // The timepicker pre-fills a default time once a date is set; select-all and type over it.
     const t = timeInput(c);
-    await t.fill(formatPattern(p, c.locale.timeFormat), { timeout: c.timeoutMs });
+    await t.click({ timeout: c.timeoutMs });
+    await t.press('ControlOrMeta+a');
+    await t.press('Backspace');
+    await t.pressSequentially(formatPattern(p, c.locale.timeFormat));
     await t.press('Tab');
   },
   async clear(c) {
@@ -285,11 +335,14 @@ const lookup: FieldAdapter = {
     await input.click({ timeout: c.timeoutMs });
     await input.fill(label);
     // Results arrive asynchronously; skip "Search…" / "New …" action rows (no record data-value).
-    const result = options(c)
+    // Prefer a row whose title is exactly the label; "Show All Results for …" rows also contain it.
+    const records = options(c)
       .filter({ hasText: label })
+      .filter({ hasNotText: /^\s*(Show All Results|Search|New )/ })
       .and(c.page.locator(':not([data-value^="action"]):not([data-value="search"])'));
-    await result.first().waitFor({ timeout: c.timeoutMs });
-    await result.first().click({ timeout: c.timeoutMs });
+    const exact = records.filter({ has: c.page.getByText(label, { exact: true }) });
+    await records.first().waitFor({ timeout: c.timeoutMs });
+    await ((await exact.count()) > 0 ? exact : records).first().click({ timeout: c.timeoutMs });
   },
   async clear(c) {
     const x = c.resolved.locator
@@ -302,10 +355,18 @@ const lookup: FieldAdapter = {
   },
   async read(c) {
     const pill = c.resolved.locator
-      .locator('.slds-pill__label, lightning-pill .slds-pill__label')
+      .locator('.slds-pill__label, lightning-pill .slds-pill__label, .pillText')
+      .filter({ visible: true })
       .first();
-    if ((await pill.count()) > 0 && (await pill.isVisible()))
-      return (await pill.innerText()).trim();
+    if ((await pill.count()) > 0) return (await pill.innerText()).trim();
+    // Aura lookups announce the selection: "… - Current Selection: Name (User)".
+    const sel = c.resolved.locator.locator('[aria-label*="Current Selection:"]').first();
+    if ((await sel.count()) > 0) {
+      const m = /Current Selection:\s*(.+?)(?:\s*\([^)]*\))?$/.exec(
+        (await sel.getAttribute('aria-label')) ?? '',
+      );
+      if (m?.[1]) return m[1].trim();
+    }
     const input = control(c, LOOKUP_INPUT);
     if ((await input.count()) === 0) return readOnlyText(c);
     return (await input.inputValue()).trim();
@@ -328,16 +389,32 @@ const number: FieldAdapter = {
 };
 
 const RTE = '.ql-editor, [contenteditable="true"]';
+/** The editor mounts lazily: click the text area to create the contenteditable, then use it. */
+async function editor(c: AdapterContext): Promise<Locator> {
+  const ed = control(c, RTE);
+  if ((await ed.count()) === 0)
+    await c.resolved.locator
+      .locator('.slds-rich-text-editor__textarea, .slds-rich-text-area__content')
+      .filter({ visible: true })
+      .first()
+      .click({ timeout: c.timeoutMs });
+  await ed.waitFor({ timeout: c.timeoutMs });
+  return ed;
+}
+
 const richtext: FieldAdapter = {
   kind: 'richtext',
   async set(c, v) {
-    await control(c, RTE).fill(v, { timeout: c.timeoutMs });
+    await (await editor(c)).fill(v, { timeout: c.timeoutMs });
   },
   async clear(c) {
-    await control(c, RTE).fill('', { timeout: c.timeoutMs });
+    await (await editor(c)).fill('', { timeout: c.timeoutMs });
   },
   async read(c) {
-    return (await control(c, RTE).innerText({ timeout: c.timeoutMs })).trim();
+    const ed = control(c, RTE);
+    if ((await ed.count()) > 0) return (await ed.innerText({ timeout: c.timeoutMs })).trim();
+    const out = control(c, 'lightning-formatted-rich-text');
+    return (await out.count()) > 0 ? (await out.innerText()).trim() : readOnlyText(c);
   },
 };
 

@@ -68,7 +68,8 @@ async function labelsFor(
   const rt = ctx.recordType && /^012/.test(ctx.recordType) ? ctx.recordType : null;
   const layout = md ? await md.layout(object, layoutModeFor(ctx), rt).catch(() => null) : null;
   const itemLabel = override ?? layoutItemLabel(layout, fieldName);
-  const compound = isCompound(layout, fieldName) || (!layout && compoundKey(fieldName) !== null);
+  const compound =
+    isCompound(layout, fieldName) || ((!layout || !itemLabel) && compoundKey(fieldName) !== null);
   return {
     field,
     itemLabel,
@@ -150,6 +151,7 @@ export async function resolve(
   }
 
   if (target.kind === 'sfButton') {
+    let overflowOpened = false;
     for (;;) {
       const scope = await activeScope(page);
       const tried: StrategyName[] = [];
@@ -173,6 +175,17 @@ export async function resolve(
       }
       if (Date.now() >= deadline)
         throw new LocatorNotFoundError(target, tried, `not found in the active ${scope.kind}`);
+      // Record actions beyond the first few live in the overflow menu; open it once and retry.
+      if (!overflowOpened) {
+        const more = scope.locator
+          .getByRole('button', { name: /^Show (\d+ )?more actions$/ })
+          .filter({ visible: true });
+        if ((await more.count()) > 0) {
+          overflowOpened = true;
+          await more.first().click();
+          continue;
+        }
+      }
       await sleep(250);
     }
   }

@@ -7,5 +7,6 @@ export * from './schemas/pageObjectRef';
 export * from './schemas/step';
 export * from './schemas/testCase';
 export * from './schemas/testPlan';
+export * from './schemas/metadata';
 export * from './kinds';
 export * from './yaml';

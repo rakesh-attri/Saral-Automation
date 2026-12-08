@@ -49,3 +49,38 @@ export async function deleteSecrets(c: Connection, secrets: SecretStore): Promis
   for (const key of SECRET_KEYS_BY_AUTH[c.auth] as readonly string[])
     await secrets.delete(ref, key);
 }
+
+export * from './api';
+export * from './fetchers';
+export * from './cache';
+export * from './service';
+
+import { sfApiFromConnection } from './api';
+import { MetadataCache, cachePath, type CacheOptions } from './cache';
+import { MetadataService } from './service';
+
+export interface OpenMetadataOptions extends ConnectOptions, CacheOptions {
+  projectRoot: string;
+}
+
+/**
+ * Connects once to learn the org id, opens `.saral/cache/<orgId>.db` and returns a service that
+ * reuses that session (and reconnects on `reload`).
+ */
+export async function openMetadataService(
+  c: Connection,
+  secrets: SecretStore,
+  opts: OpenMetadataOptions,
+): Promise<{ service: MetadataService; org: OrgInfo }> {
+  const first = await connect(c, secrets, opts);
+  const org = await fetchOrgInfo(first.conn, c.apiVersion);
+  const cache = new MetadataCache(cachePath(opts.projectRoot, org.orgId), opts);
+  cache.setMeta('apiVersion', c.apiVersion);
+  let initial: typeof first | null = first;
+  const service = new MetadataService(cache, async () => {
+    const { conn } = initial ?? (await connect(c, secrets, opts));
+    initial = null;
+    return sfApiFromConnection(conn, c.apiVersion);
+  });
+  return { service, org };
+}

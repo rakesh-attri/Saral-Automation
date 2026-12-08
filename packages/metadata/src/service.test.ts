@@ -1,0 +1,291 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MASTER_RECORD_TYPE_ID, type TestCase } from '@saral/model';
+import {
+  MetadataCache,
+  MetadataService,
+  cachePath,
+  normalizeLayout,
+  normalizeObjectInfo,
+  objectsUsedBy,
+  type SfApi,
+} from './index';
+
+const RT = MASTER_RECORD_TYPE_ID;
+
+const leadInfo = (eTag = 'e1') => ({
+  apiName: 'Lead',
+  label: 'Lead',
+  labelPlural: 'Leads',
+  keyPrefix: '00Q',
+  createable: true,
+  updateable: true,
+  nameFields: ['FirstName', 'LastName'],
+  defaultRecordTypeId: RT,
+  eTag,
+  fields: {
+    Status: {
+      apiName: 'Status',
+      label: 'Lead Status',
+      dataType: 'Picklist',
+      length: 255,
+      required: true,
+      createable: true,
+      updateable: true,
+    },
+    OwnerId: {
+      apiName: 'OwnerId',
+      label: 'Owner ID',
+      dataType: 'Reference',
+      referenceToInfos: [{ apiName: 'User' }, { apiName: 'Group' }],
+      relationshipName: 'Owner',
+    },
+    Company: { apiName: 'Company', label: 'Company', dataType: 'String', required: true },
+  },
+  recordTypeInfos: {
+    [RT]: {
+      recordTypeId: RT,
+      name: 'Master',
+      master: true,
+      available: true,
+      defaultRecordTypeMapping: true,
+    },
+  },
+});
+
+const leadPicklists = {
+  picklistFieldValues: {
+    Status: {
+      controllerValues: {},
+      defaultValue: { value: 'Open - Not Contacted' },
+      values: [
+        { value: 'Open - Not Contacted', label: 'Open - Not Contacted', validFor: [] },
+        { value: 'Working - Contacted', label: 'Working - Contacted', validFor: [] },
+      ],
+    },
+  },
+};
+
+const leadLayout = {
+  id: '00h000000000001',
+  sections: [
+    {
+      id: 's1',
+      heading: 'Lead Information',
+      useHeading: true,
+      columns: 2,
+      layoutRows: [
+        {
+          layoutItems: [
+            {
+              label: 'Name',
+              required: true,
+              editableForNew: true,
+              editableForUpdate: true,
+              layoutComponents: [
+                { apiName: 'FirstName', componentType: 'Field' },
+                { apiName: 'LastName', componentType: 'Field' },
+              ],
+            },
+            {
+              label: '',
+              layoutComponents: [{ apiName: null, componentType: 'EmptySpace' }],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+function fakeApi(routes: Record<string, unknown>): SfApi & { get: ReturnType<typeof vi.fn> } {
+  const get = vi.fn(async (path: string) => {
+    const key = Object.keys(routes).find((k) => path.startsWith(k));
+    if (!key) throw new Error(`unexpected GET ${path}`);
+    return routes[key];
+  });
+  return {
+    get,
+    toolingQuery: vi.fn(async () => []),
+    query: vi.fn(async () => []),
+  } as unknown as SfApi & { get: ReturnType<typeof vi.fn> };
+}
+
+describe('normalizers', () => {
+  it('flattens object-info fields, lookups and record types', () => {
+    const o = normalizeObjectInfo(leadInfo());
+    const owner = o.fields.find((f) => f.apiName === 'OwnerId');
+    expect(owner?.referenceTo).toEqual(['User', 'Group']);
+    expect(owner?.relationshipName).toBe('Owner');
+    expect(o.fields.find((f) => f.apiName === 'Status')?.required).toBe(true);
+    expect(o.recordTypes).toEqual([
+      { id: RT, name: 'Master', master: true, available: true, defaultForUser: true },
+    ]);
+  });
+
+  it('keeps field components only and uses editableForNew in Create mode', () => {
+    const l = normalizeLayout(leadLayout, 'Lead', 'Create', RT);
+    expect(l.sections[0]?.heading).toBe('Lead Information');
+    expect(l.sections[0]?.rows[0]?.[0]).toEqual({
+      label: 'Name',
+      fields: ['FirstName', 'LastName'],
+      required: true,
+      editable: true,
+    });
+    expect(l.sections[0]?.rows[0]?.[1]?.fields).toEqual([]);
+  });
+});
+
+describe('MetadataService + cache', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'saral-md-'));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const routes = {
+    '/sobjects': {
+      sobjects: [
+        {
+          name: 'Lead',
+          label: 'Lead',
+          labelPlural: 'Leads',
+          keyPrefix: '00Q',
+          custom: false,
+          layoutable: true,
+          queryable: true,
+        },
+      ],
+    },
+    [`/ui-api/object-info/Lead/picklist-values/${RT}`]: leadPicklists,
+    '/ui-api/object-info/Lead': leadInfo(),
+    '/ui-api/layout/Lead?layoutType=Full&mode=Create': leadLayout,
+  };
+
+  it('loads lazily, then serves from the SQLite file without calling the API', async () => {
+    const file = cachePath(dir, '00D000000000001');
+    const api = fakeApi(routes);
+    const svc = new MetadataService(new MetadataCache(file), async () => api);
+    const status = await svc.picklist('Lead', 'Status');
+    expect(status?.values.map((v) => v.value)).toEqual([
+      'Open - Not Contacted',
+      'Working - Contacted',
+    ]);
+    expect((await svc.layout('Lead', 'Create')).sections[0]?.heading).toBe('Lead Information');
+    const calls = api.get.mock.calls.length;
+    svc.cache.close();
+
+    const api2 = fakeApi({});
+    const again = new MetadataService(new MetadataCache(file), async () => api2);
+    expect((await again.field('Lead', 'status'))?.label).toBe('Lead Status');
+    expect((await again.picklist('Lead', 'Status'))?.defaultValue).toBe('Open - Not Contacted');
+    expect((await again.layout('Lead', 'Create')).sections).toHaveLength(1);
+    expect(api2.get).not.toHaveBeenCalled();
+    expect(calls).toBe(3);
+    again.cache.close();
+  });
+
+  it('de-duplicates concurrent loads and searches cached fields', async () => {
+    const api = fakeApi(routes);
+    const svc = new MetadataService(new MetadataCache(':memory:'), async () => api);
+    await Promise.all([svc.getObject('Lead'), svc.getObject('Lead'), svc.listObjects()]);
+    expect(api.get.mock.calls.filter(([p]) => p === '/ui-api/object-info/Lead')).toHaveLength(1);
+    const hits = svc.search('status');
+    expect(hits).toContainEqual({
+      kind: 'field',
+      object: 'Lead',
+      field: 'Status',
+      label: 'Lead Status',
+      dataType: 'Picklist',
+    });
+    expect(svc.search('lea').some((h) => h.kind === 'object')).toBe(true);
+  });
+
+  it('warm-up reports progress and collects per-object errors', async () => {
+    const svc = new MetadataService(new MetadataCache(':memory:'), async () => fakeApi(routes));
+    const seen: number[] = [];
+    const r = await svc.warmUp(['Lead', 'Nope__c', 'Lead'], {
+      onProgress: (p) => seen.push(p.done),
+    });
+    expect(r.total).toBe(2);
+    expect(r.done).toBe(2);
+    expect(r.errors.map((e) => e.object)).toEqual(['Nope__c']);
+    expect(seen.at(-1)).toBe(2);
+  });
+
+  it('reload("changed") drops objects reported by Tooling or with a new eTag', async () => {
+    const cache = new MetadataCache(':memory:');
+    let info = leadInfo('e1');
+    const api = fakeApi(routes);
+    api.get.mockImplementation(async (path: string) =>
+      path === '/ui-api/object-info/Lead' ? info : fakeApi(routes).get(path),
+    );
+    let connects = 0;
+    const svc = new MetadataService(cache, async () => {
+      connects++;
+      return api;
+    });
+    await svc.picklists('Lead');
+    cache.setMeta('lastSync', '2026-01-01T00:00:00.000Z');
+
+    let r = await svc.reload('changed');
+    expect(r.invalidated).toEqual([]);
+    expect(cache.picklists('Lead', RT)).not.toBeNull();
+
+    info = leadInfo('e2');
+    r = await svc.reload('changed');
+    expect(r.invalidated).toEqual(['Lead']);
+    expect(cache.picklists('Lead', RT)).toBeNull(); // dependents dropped
+    expect(cache.objectETag('Lead')).toBe('e2');
+
+    vi.mocked(api.toolingQuery).mockImplementation(async (soql: string) =>
+      soql.startsWith('SELECT TableEnumOrId FROM CustomField')
+        ? ([{ TableEnumOrId: 'Lead' }] as never)
+        : [],
+    );
+    r = await svc.reload('changed');
+    expect(r.invalidated).toEqual(['Lead']);
+    expect(cache.object('Lead')).toBeNull();
+    expect(connects).toBe(4);
+
+    await svc.reload('reconnect');
+    expect(connects).toBe(5);
+    await svc.reload('all');
+    expect(cache.hasObjectList()).toBe(true);
+  });
+});
+
+describe('objectsUsedBy', () => {
+  it('collects page and target objects from nested steps', () => {
+    const t = {
+      steps: [
+        {
+          id: 's_1',
+          type: 'ui.onScreen',
+          connection: 'Dev',
+          page: { kind: 'sfRecord', object: 'Lead', recordType: null },
+          steps: [
+            {
+              id: 's_2',
+              type: 'group',
+              name: 'g',
+              steps: [
+                {
+                  id: 's_3',
+                  type: 'ui.action',
+                  target: { kind: 'sfField', object: 'Account', field: 'Name', section: null },
+                  interaction: 'set',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    } as unknown as TestCase;
+    expect(objectsUsedBy([t])).toEqual(['Account', 'Lead']);
+  });
+});

@@ -73,6 +73,16 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     testConnection: vi.fn(),
     authorizeConnection: vi.fn(),
     openOrgBrowser: vi.fn(),
+    metadataStatus: vi.fn(),
+    metadataObjects: vi.fn(),
+    metadataObject: vi.fn(),
+    metadataPicklists: vi.fn(),
+    metadataLayout: vi.fn(),
+    metadataActions: vi.fn(),
+    metadataComponents: vi.fn(),
+    metadataSearch: vi.fn(),
+    reloadMetadata: vi.fn(),
+    onMetadataProgress: () => () => undefined,
     ...over,
   };
 }

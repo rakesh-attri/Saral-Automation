@@ -1,0 +1,135 @@
+import { z } from 'zod';
+
+/**
+ * Normalized org metadata as stored in the per-org SQLite cache.
+ * Shapes are our own; they are built from REST / UI API / Tooling responses in packages/metadata.
+ */
+
+export const LayoutModeSchema = z.enum(['Create', 'Edit', 'View']);
+export type LayoutMode = z.infer<typeof LayoutModeSchema>;
+
+/** The org's "Master" record type id; used when an object has no other record types. */
+export const MASTER_RECORD_TYPE_ID = '012000000000000AAA';
+
+export const ObjectSummarySchema = z.strictObject({
+  apiName: z.string(),
+  label: z.string(),
+  labelPlural: z.string(),
+  keyPrefix: z.string().nullable(),
+  custom: z.boolean(),
+  layoutable: z.boolean(),
+  queryable: z.boolean(),
+});
+export type ObjectSummary = z.infer<typeof ObjectSummarySchema>;
+
+export const FieldMetaSchema = z.strictObject({
+  apiName: z.string(),
+  label: z.string(),
+  dataType: z.string(),
+  length: z.number().nullable(),
+  precision: z.number().nullable(),
+  scale: z.number().nullable(),
+  required: z.boolean(),
+  createable: z.boolean(),
+  updateable: z.boolean(),
+  calculated: z.boolean(),
+  custom: z.boolean(),
+  nameField: z.boolean(),
+  /** Lookup targets (object API names); empty for non-reference fields. */
+  referenceTo: z.array(z.string()),
+  relationshipName: z.string().nullable(),
+  controllerName: z.string().nullable(),
+  inlineHelpText: z.string().nullable(),
+});
+export type FieldMeta = z.infer<typeof FieldMetaSchema>;
+
+export const RecordTypeMetaSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  master: z.boolean(),
+  available: z.boolean(),
+  defaultForUser: z.boolean(),
+});
+export type RecordTypeMeta = z.infer<typeof RecordTypeMetaSchema>;
+
+export const ObjectMetaSchema = z.strictObject({
+  apiName: z.string(),
+  label: z.string(),
+  labelPlural: z.string(),
+  keyPrefix: z.string().nullable(),
+  custom: z.boolean(),
+  createable: z.boolean(),
+  updateable: z.boolean(),
+  nameFields: z.array(z.string()),
+  defaultRecordTypeId: z.string().nullable(),
+  fields: z.array(FieldMetaSchema),
+  recordTypes: z.array(RecordTypeMetaSchema),
+  /** From the object-info ETag / lastModified; used by "Refresh changed". */
+  eTag: z.string().nullable(),
+});
+export type ObjectMeta = z.infer<typeof ObjectMetaSchema>;
+
+export const PicklistValueSchema = z.strictObject({
+  value: z.string(),
+  label: z.string(),
+  /** Indices into the controlling field's values (dependent picklists). */
+  validFor: z.array(z.number()),
+});
+export const PicklistMetaSchema = z.strictObject({
+  field: z.string(),
+  recordTypeId: z.string(),
+  defaultValue: z.string().nullable(),
+  controllerValues: z.record(z.string(), z.number()),
+  values: z.array(PicklistValueSchema),
+});
+export type PicklistMeta = z.infer<typeof PicklistMetaSchema>;
+
+export const LayoutItemSchema = z.strictObject({
+  label: z.string(),
+  fields: z.array(z.string()),
+  required: z.boolean(),
+  editable: z.boolean(),
+});
+export const LayoutSectionSchema = z.strictObject({
+  id: z.string(),
+  heading: z.string(),
+  showHeading: z.boolean(),
+  columns: z.number(),
+  rows: z.array(z.array(LayoutItemSchema)),
+});
+export const LayoutMetaSchema = z.strictObject({
+  object: z.string(),
+  recordTypeId: z.string(),
+  mode: LayoutModeSchema,
+  layoutId: z.string().nullable(),
+  sections: z.array(LayoutSectionSchema),
+});
+export type LayoutMeta = z.infer<typeof LayoutMetaSchema>;
+
+export const ActionMetaSchema = z.strictObject({
+  apiName: z.string(),
+  label: z.string(),
+  type: z.string(),
+  source: z.enum(['uiApi', 'layoutButton']),
+});
+export type ActionMeta = z.infer<typeof ActionMetaSchema>;
+
+export const ComponentKindSchema = z.enum(['app', 'flexipage', 'lwc', 'aura', 'vf']);
+export type ComponentKind = z.infer<typeof ComponentKindSchema>;
+
+/** Apps, Lightning pages, LWC/Aura bundles and VF pages share one row shape. */
+export const ComponentMetaSchema = z.strictObject({
+  kind: ComponentKindSchema,
+  id: z.string(),
+  name: z.string(),
+  label: z.string(),
+  /** FlexiPage: the object it belongs to (if any). */
+  object: z.string().nullable(),
+  /** FlexiPage type, e.g. RecordPage / AppPage; app navType. */
+  subtype: z.string().nullable(),
+  lastModified: z.string().nullable(),
+});
+export type ComponentMeta = z.infer<typeof ComponentMetaSchema>;
+
+export const ReloadModeSchema = z.enum(['reconnect', 'changed', 'all']);
+export type ReloadMode = z.infer<typeof ReloadModeSchema>;

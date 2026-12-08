@@ -4,12 +4,13 @@ import { KeytarSecretStore } from '@saral/metadata';
 import { launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
 import { fileRecentStore } from './recent';
-import type { IpcChannel } from '../shared/ipc';
+import { METADATA_PROGRESS, type IpcChannel } from '../shared/ipc';
 
 /** One browser per connection profile: a persistent profile dir can only be open once. */
 const browsers = new Map<string, LoggedInBrowser>();
 
 function registerIpc(): void {
+  const secrets = new KeytarSecretStore();
   const handlers = createHandlers({
     getAppInfo: () => ({
       name: 'SaralAutomation Studio',
@@ -31,8 +32,14 @@ function registerIpc(): void {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     recent: fileRecentStore(join(app.getPath('userData'), 'recent-projects.json')),
+    metadata: {
+      secrets,
+      emit: (e) => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.send(METADATA_PROGRESS, e);
+      },
+    },
     connections: {
-      secrets: new KeytarSecretStore(),
+      secrets,
       openExternal: (url) => shell.openExternal(url),
       launchBrowser: async (session, profile) => {
         await browsers

@@ -162,3 +162,47 @@ describe('connection handlers', () => {
     expect(launchBrowser).toHaveBeenCalledWith(session, 'Dev');
   });
 });
+
+describe('metadata handlers', () => {
+  it('opens one service per connection, warms up project objects and serves lookups', async () => {
+    const { MetadataCache, MetadataService } = await import('@saral/metadata');
+    const get = vi.fn(async (path: string) => {
+      if (path === '/ui-api/object-info/Lead')
+        return {
+          apiName: 'Lead',
+          label: 'Lead',
+          labelPlural: 'Leads',
+          defaultRecordTypeId: '012000000000000AAA',
+          fields: { Status: { apiName: 'Status', label: 'Lead Status', dataType: 'Picklist' } },
+        };
+      if (path.startsWith('/ui-api/object-info/Lead/picklist-values/'))
+        return { picklistFieldValues: {} };
+      throw new Error(`unexpected ${path}`);
+    });
+    const api = { get, toolingQuery: vi.fn(), query: vi.fn() };
+    const open = vi.fn(async () => ({
+      service: new MetadataService(new MetadataCache(':memory:'), async () => api as never),
+      org: { orgId: '00D1', orgName: 'Acme', username: 'u', apiVersion: '62.0', instanceUrl: 'x' },
+    }));
+    const emit = vi.fn();
+    const h = createHandlers({
+      getAppInfo: () => info,
+      metadata: { secrets: new (await import('@saral/metadata')).MemorySecretStore(), open, emit },
+    });
+    const status = await h['metadata:status'](SAMPLE, 'AdminDev');
+    expect(status.orgName).toBe('Acme');
+    const obj = await h['metadata:object'](SAMPLE, 'AdminDev', 'Lead');
+    expect(obj.fields[0]?.label).toBe('Lead Status');
+    await vi.waitFor(() =>
+      expect(emit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          conn: 'AdminDev',
+          progress: expect.objectContaining({ done: 1 }),
+        }),
+      ),
+    );
+    expect(await h['metadata:search'](SAMPLE, 'AdminDev', 'status')).toHaveLength(1);
+    expect(open).toHaveBeenCalledTimes(1);
+    await expect(h['metadata:status'](SAMPLE, 'Nope')).rejects.toThrow('not found');
+  });
+});

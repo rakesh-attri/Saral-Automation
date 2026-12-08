@@ -1,0 +1,297 @@
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import Database from 'better-sqlite3';
+import {
+  ActionMetaSchema,
+  ComponentMetaSchema,
+  LayoutMetaSchema,
+  ObjectMetaSchema,
+  ObjectSummarySchema,
+  PicklistMetaSchema,
+  type ActionMeta,
+  type ComponentKind,
+  type ComponentMeta,
+  type LayoutMeta,
+  type LayoutMode,
+  type ObjectMeta,
+  type ObjectSummary,
+  type PicklistMeta,
+} from '@saral/model';
+import type { z } from 'zod';
+
+const SCHEMA_VERSION = '1';
+
+const DDL = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS objects (
+  api_name TEXT PRIMARY KEY COLLATE NOCASE, label TEXT NOT NULL, custom INTEGER NOT NULL,
+  json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS object_info (
+  api_name TEXT PRIMARY KEY COLLATE NOCASE, etag TEXT, fetched_at TEXT NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fields (
+  object TEXT NOT NULL COLLATE NOCASE, api_name TEXT NOT NULL COLLATE NOCASE, label TEXT NOT NULL,
+  data_type TEXT NOT NULL, PRIMARY KEY (object, api_name));
+CREATE TABLE IF NOT EXISTS record_types (
+  object TEXT NOT NULL COLLATE NOCASE, id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (object, id));
+CREATE TABLE IF NOT EXISTS picklists (
+  object TEXT NOT NULL COLLATE NOCASE, record_type_id TEXT NOT NULL, field TEXT NOT NULL COLLATE NOCASE,
+  fetched_at TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (object, record_type_id, field));
+CREATE TABLE IF NOT EXISTS picklist_sets (
+  object TEXT NOT NULL COLLATE NOCASE, record_type_id TEXT NOT NULL, PRIMARY KEY (object, record_type_id));
+CREATE TABLE IF NOT EXISTS layouts (
+  object TEXT NOT NULL COLLATE NOCASE, record_type_id TEXT NOT NULL, mode TEXT NOT NULL,
+  fetched_at TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (object, record_type_id, mode));
+CREATE TABLE IF NOT EXISTS actions (
+  object TEXT PRIMARY KEY COLLATE NOCASE, fetched_at TEXT NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS components (
+  kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, label TEXT NOT NULL,
+  last_modified TEXT, json TEXT NOT NULL, PRIMARY KEY (kind, id));
+CREATE TABLE IF NOT EXISTS component_sets (kind TEXT PRIMARY KEY, fetched_at TEXT NOT NULL);
+`;
+
+export interface CacheOptions {
+  /** Path to a `better_sqlite3.node` built for the host runtime (Studio passes the Electron build). */
+  nativeBinding?: string;
+}
+
+export const cachePath = (projectRoot: string, orgId: string) =>
+  join(projectRoot, '.saral', 'cache', `${orgId}.db`);
+
+const now = () => new Date().toISOString();
+const parse = <T>(schema: z.ZodType<T>, json: string): T => schema.parse(JSON.parse(json));
+
+/** Per-org SQLite metadata cache. Every read and write is validated with the model's zod schemas. */
+export class MetadataCache {
+  private readonly db: Database.Database;
+
+  constructor(file: string, opts: CacheOptions = {}) {
+    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+    this.db = new Database(file, opts.nativeBinding ? { nativeBinding: opts.nativeBinding } : {});
+    this.db.pragma('journal_mode = WAL');
+    this.db.exec(DDL);
+    if (this.getMeta('schemaVersion') !== SCHEMA_VERSION) {
+      this.clear();
+      this.setMeta('schemaVersion', SCHEMA_VERSION);
+    }
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  getMeta(key: string): string | null {
+    const r = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as
+      { value: string } | undefined;
+    return r?.value ?? null;
+  }
+  setMeta(key: string, value: string): void {
+    this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, value);
+  }
+
+  // ---- objects (global describe) ----
+  hasObjectList(): boolean {
+    return this.getMeta('objectsFetchedAt') !== null;
+  }
+  putObjectList(list: ObjectSummary[]): void {
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM objects').run();
+      const ins = this.db.prepare(
+        'INSERT INTO objects (api_name, label, custom, json) VALUES (?, ?, ?, ?)',
+      );
+      for (const o of list)
+        ins.run(o.apiName, o.label, o.custom ? 1 : 0, JSON.stringify(ObjectSummarySchema.parse(o)));
+      this.setMeta('objectsFetchedAt', now());
+    })();
+  }
+  objectList(): ObjectSummary[] {
+    return (
+      this.db.prepare('SELECT json FROM objects ORDER BY label').all() as { json: string }[]
+    ).map((r) => parse(ObjectSummarySchema, r.json));
+  }
+
+  // ---- object info (fields, record types) ----
+  putObject(o: ObjectMeta): void {
+    const valid = ObjectMetaSchema.parse(o);
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          'INSERT OR REPLACE INTO object_info (api_name, etag, fetched_at, json) VALUES (?, ?, ?, ?)',
+        )
+        .run(valid.apiName, valid.eTag, now(), JSON.stringify(valid));
+      this.db.prepare('DELETE FROM fields WHERE object = ?').run(valid.apiName);
+      this.db.prepare('DELETE FROM record_types WHERE object = ?').run(valid.apiName);
+      const f = this.db.prepare(
+        'INSERT INTO fields (object, api_name, label, data_type) VALUES (?, ?, ?, ?)',
+      );
+      for (const x of valid.fields) f.run(valid.apiName, x.apiName, x.label, x.dataType);
+      const r = this.db.prepare('INSERT INTO record_types (object, id, name) VALUES (?, ?, ?)');
+      for (const x of valid.recordTypes) r.run(valid.apiName, x.id, x.name);
+    })();
+  }
+  object(apiName: string): ObjectMeta | null {
+    const r = this.db.prepare('SELECT json FROM object_info WHERE api_name = ?').get(apiName) as
+      { json: string } | undefined;
+    return r ? parse(ObjectMetaSchema, r.json) : null;
+  }
+  cachedObjectNames(): string[] {
+    return (
+      this.db.prepare('SELECT api_name FROM object_info').all() as { api_name: string }[]
+    ).map((r) => r.api_name);
+  }
+  objectETag(apiName: string): string | null {
+    const r = this.db.prepare('SELECT etag FROM object_info WHERE api_name = ?').get(apiName) as
+      { etag: string | null } | undefined;
+    return r?.etag ?? null;
+  }
+
+  // ---- picklists ----
+  putPicklists(object: string, recordTypeId: string, list: PicklistMeta[]): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare('DELETE FROM picklists WHERE object = ? AND record_type_id = ?')
+        .run(object, recordTypeId);
+      const ins = this.db.prepare(
+        'INSERT INTO picklists (object, record_type_id, field, fetched_at, json) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const p of list)
+        ins.run(object, recordTypeId, p.field, now(), JSON.stringify(PicklistMetaSchema.parse(p)));
+      this.db
+        .prepare('INSERT OR REPLACE INTO picklist_sets (object, record_type_id) VALUES (?, ?)')
+        .run(object, recordTypeId);
+    })();
+  }
+  picklists(object: string, recordTypeId: string): PicklistMeta[] | null {
+    const set = this.db
+      .prepare('SELECT 1 FROM picklist_sets WHERE object = ? AND record_type_id = ?')
+      .get(object, recordTypeId);
+    if (!set) return null;
+    return (
+      this.db
+        .prepare(
+          'SELECT json FROM picklists WHERE object = ? AND record_type_id = ? ORDER BY field',
+        )
+        .all(object, recordTypeId) as { json: string }[]
+    ).map((r) => parse(PicklistMetaSchema, r.json));
+  }
+
+  // ---- layouts ----
+  putLayout(l: LayoutMeta): void {
+    const valid = LayoutMetaSchema.parse(l);
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO layouts (object, record_type_id, mode, fetched_at, json) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(valid.object, valid.recordTypeId, valid.mode, now(), JSON.stringify(valid));
+  }
+  layout(object: string, mode: LayoutMode, recordTypeId: string): LayoutMeta | null {
+    const r = this.db
+      .prepare('SELECT json FROM layouts WHERE object = ? AND record_type_id = ? AND mode = ?')
+      .get(object, recordTypeId, mode) as { json: string } | undefined;
+    return r ? parse(LayoutMetaSchema, r.json) : null;
+  }
+
+  // ---- actions ----
+  putActions(object: string, list: ActionMeta[]): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO actions (object, fetched_at, json) VALUES (?, ?, ?)')
+      .run(object, now(), JSON.stringify(list.map((a) => ActionMetaSchema.parse(a))));
+  }
+  actions(object: string): ActionMeta[] | null {
+    const r = this.db.prepare('SELECT json FROM actions WHERE object = ?').get(object) as
+      { json: string } | undefined;
+    return r ? (JSON.parse(r.json) as unknown[]).map((a) => ActionMetaSchema.parse(a)) : null;
+  }
+
+  // ---- apps, flexipages, lwc, aura, vf ----
+  putComponents(kind: ComponentKind, list: ComponentMeta[]): void {
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM components WHERE kind = ?').run(kind);
+      const ins = this.db.prepare(
+        'INSERT OR REPLACE INTO components (kind, id, name, label, last_modified, json) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      for (const c of list) {
+        const v = ComponentMetaSchema.parse(c);
+        ins.run(kind, v.id, v.name, v.label, v.lastModified, JSON.stringify(v));
+      }
+      this.db
+        .prepare('INSERT OR REPLACE INTO component_sets (kind, fetched_at) VALUES (?, ?)')
+        .run(kind, now());
+    })();
+  }
+  components(kind: ComponentKind): ComponentMeta[] | null {
+    if (!this.db.prepare('SELECT 1 FROM component_sets WHERE kind = ?').get(kind)) return null;
+    return (
+      this.db.prepare('SELECT json FROM components WHERE kind = ? ORDER BY label').all(kind) as {
+        json: string;
+      }[]
+    ).map((r) => parse(ComponentMetaSchema, r.json));
+  }
+
+  // ---- search ----
+  /** Case-insensitive substring search over cached object and field labels / API names. */
+  search(q: string, limit = 200): SearchHit[] {
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const objects = (
+      this.db
+        .prepare(
+          `SELECT api_name, label FROM objects WHERE api_name LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\' ORDER BY label LIMIT ?`,
+        )
+        .all(like, like, limit) as { api_name: string; label: string }[]
+    ).map((r): SearchHit => ({ kind: 'object', object: r.api_name, label: r.label }));
+    const fields = (
+      this.db
+        .prepare(
+          `SELECT object, api_name, label, data_type FROM fields WHERE api_name LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\' ORDER BY object, label LIMIT ?`,
+        )
+        .all(like, like, limit) as {
+        object: string;
+        api_name: string;
+        label: string;
+        data_type: string;
+      }[]
+    ).map((r): SearchHit => ({
+      kind: 'field',
+      object: r.object,
+      field: r.api_name,
+      label: r.label,
+      dataType: r.data_type,
+    }));
+    return [...objects, ...fields];
+  }
+
+  // ---- invalidation ----
+  invalidateObject(apiName: string): void {
+    this.db.transaction(() => {
+      for (const t of [
+        'object_info',
+        'fields',
+        'record_types',
+        'picklists',
+        'picklist_sets',
+        'layouts',
+        'actions',
+      ]) {
+        const col = t === 'object_info' ? 'api_name' : 'object';
+        this.db.prepare(`DELETE FROM ${t} WHERE ${col} = ?`).run(apiName);
+      }
+    })();
+  }
+  invalidateDependents(apiName: string): void {
+    this.db.transaction(() => {
+      for (const t of ['picklists', 'picklist_sets', 'layouts', 'actions'])
+        this.db.prepare(`DELETE FROM ${t} WHERE object = ?`).run(apiName);
+    })();
+  }
+  invalidateComponents(kind: ComponentKind): void {
+    this.db.prepare('DELETE FROM component_sets WHERE kind = ?').run(kind);
+  }
+  clear(): void {
+    this.db.exec(
+      "DELETE FROM objects; DELETE FROM object_info; DELETE FROM fields; DELETE FROM record_types; DELETE FROM picklists; DELETE FROM picklist_sets; DELETE FROM layouts; DELETE FROM actions; DELETE FROM components; DELETE FROM component_sets; DELETE FROM meta WHERE key <> 'schemaVersion';",
+    );
+  }
+}
+
+export type SearchHit =
+  | { kind: 'object'; object: string; label: string }
+  | { kind: 'field'; object: string; field: string; label: string; dataType: string };

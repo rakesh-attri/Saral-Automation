@@ -16,6 +16,7 @@
     "@saral/engine": "workspace:*",
     "@saral/metadata": "workspace:*",
     "@saral/model": "workspace:*",
+    "better-sqlite3": "13.2.0",
     "jsforce": "^3.13.4",
     "keytar": "^7.9.0",
     "playwright": "^1.65.2",

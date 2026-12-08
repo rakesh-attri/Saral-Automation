@@ -82,7 +82,13 @@ const message = (e: unknown) =>
     '',
   );
 
-export function ConnectionsPanel({ root }: { root: string }) {
+interface Props {
+  root: string;
+  /** Called after a connection file is added, renamed or deleted, so the explorer can refresh. */
+  onFilesChanged?: () => void;
+}
+
+export function ConnectionsPanel({ root, onFilesChanged }: Props) {
   const [items, setItems] = useState<ConnectionDto[]>([]);
   const [editing, setEditing] = useState<{
     draft: Draft;
@@ -127,6 +133,7 @@ export function ConnectionsPanel({ root }: { root: string }) {
       setEditing(null);
       setSecrets({});
       await refresh();
+      onFilesChanged?.();
     });
   };
 
@@ -201,6 +208,7 @@ export function ConnectionsPanel({ root }: { root: string }) {
                       return;
                     await window.saral.deleteConnection(root, c.name);
                     await refresh();
+                    onFilesChanged?.();
                   })
                 }
               >

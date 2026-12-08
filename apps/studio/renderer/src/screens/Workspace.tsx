@@ -33,7 +33,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
       </aside>
       <section className="editor">
         {selected === CONNECTIONS ? (
-          <ConnectionsPanel root={project.root} />
+          <ConnectionsPanel
+            root={project.root}
+            onFilesChanged={() => void window.saral.openProject(project.root).then(onReload)}
+          />
         ) : selected && kind === 'test' ? (
           <TestViewer key={selected} root={project.root} path={selected} />
         ) : selected ? (

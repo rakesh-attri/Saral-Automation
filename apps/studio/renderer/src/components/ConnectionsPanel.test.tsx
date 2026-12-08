@@ -48,7 +48,8 @@ describe('ConnectionsPanel', () => {
 
   it('adds a client-credentials connection; the secret goes to save, write-only', async () => {
     install({ listConnections: vi.fn().mockResolvedValue([]) });
-    render(<ConnectionsPanel root="/p" />);
+    const onFilesChanged = vi.fn();
+    render(<ConnectionsPanel root="/p" onFilesChanged={onFilesChanged} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Mine' } });
     fireEvent.change(screen.getByLabelText(/^Type/), {
@@ -60,7 +61,7 @@ describe('ConnectionsPanel', () => {
     fireEvent.change(screen.getByLabelText(/^Client ID/), { target: { value: 'CID' } });
     fireEvent.change(screen.getByLabelText(/^Consumer secret/), { target: { value: 'cs' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(window.saral.saveConnection).toHaveBeenCalled());
+    await vi.waitFor(() => expect(onFilesChanged).toHaveBeenCalledTimes(1));
     expect(window.saral.saveConnection).toHaveBeenCalledWith('/p', {
       connection: {
         name: 'Mine',

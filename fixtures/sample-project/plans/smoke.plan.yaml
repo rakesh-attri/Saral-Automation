@@ -1,0 +1,5 @@
+name: smoke
+include: ['tests/**/*.test.yaml']
+tags: { include: [smoke] }
+environment: dev
+workers: 1

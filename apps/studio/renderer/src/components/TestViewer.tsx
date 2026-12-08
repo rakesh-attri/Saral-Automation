@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react';
+import type { PageContext, Step, Target } from '@saral/model';
+import type { ReadTestResult } from '../../../shared/ipc';
+import { ErrorList } from './ErrorList';
+
+const MODE_LABEL = { new: 'New', edit: 'Edit', view: 'View', clone: 'Clone' } as const;
+
+export function describePage(p: PageContext): string {
+  const where = p.object ?? p.page ?? p.app ?? p.pageObject?.export ?? p.kind;
+  return [where, p.mode && MODE_LABEL[p.mode], p.recordType].filter(Boolean).join(' · ');
+}
+
+function describeTarget(t: Target): string {
+  switch (t.kind) {
+    case 'sfField':
+      return t.field;
+    case 'sfButton':
+    case 'sfAction':
+    case 'sfTab':
+      return t.name;
+    case 'sfRelatedList':
+      return `${t.relationship} related list`;
+    case 'poField':
+      return `${t.pageObject.export}${t.pageObject.field ? `.${t.pageObject.field}` : ''}`;
+  }
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export function describeStep(s: Step): string {
+  switch (s.type) {
+    case 'ui.onScreen':
+      return `On screen: ${describePage(s.page)} (${s.connection})`;
+    case 'group':
+      return `Group: ${s.name}`;
+    case 'ui.action': {
+      const target = describeTarget(s.target);
+      if (s.value) return `${cap(s.interaction)} ${target} = "${s.value.expr}"`;
+      if (s.assertion)
+        return `${cap(s.interaction)} ${target} ${s.assertion.op}${s.assertion.expected !== undefined ? ` "${s.assertion.expected}"` : ''}`;
+      return `${cap(s.interaction)} ${target}`;
+    }
+  }
+}
+
+function StepNode({ step }: { step: Step }) {
+  const children = 'steps' in step ? step.steps : [];
+  const disabled = step.type === 'ui.action' && step.options.disabled;
+  return (
+    <li role="treeitem" aria-selected={false} className={disabled ? 'disabled' : undefined}>
+      <span className={`step ${step.type.replace('.', '-')}`}>
+        {step.label ?? describeStep(step)}
+        <span className="muted"> {step.id}</span>
+      </span>
+      {children.length > 0 && (
+        <ul role="group">
+          {children.map((c) => (
+            <StepNode key={c.id} step={c} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+export function TestViewer({ root, path }: { root: string; path: string }) {
+  const [result, setResult] = useState<ReadTestResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    window.saral
+      .readTest(root, path)
+      .then(setResult)
+      .catch((e: unknown) => setError(String(e)));
+  }, [root, path]);
+
+  if (error)
+    return (
+      <p role="alert" className="error">
+        {error}
+      </p>
+    );
+  if (!result) return <p className="muted">Loading…</p>;
+  if (!result.ok) return <ErrorList title="Validation errors" errors={[result.error]} />;
+  const { test } = result;
+  return (
+    <article className="test-viewer">
+      <h2>{test.name}</h2>
+      <p className="muted">
+        {path} · {test.id}
+        {test.tags.length > 0 && ` · ${test.tags.join(', ')}`} · read-only
+      </p>
+      {test.description && <p>{test.description}</p>}
+      <ul role="tree" aria-label="Steps" className="tree steps">
+        {test.steps.map((s) => (
+          <StepNode key={s.id} step={s} />
+        ))}
+      </ul>
+    </article>
+  );
+}

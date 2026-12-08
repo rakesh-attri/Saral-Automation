@@ -1,3 +1,5 @@
+import type { FileKind, ModelIssue, TestCase } from '@saral/model';
+
 /**
  * Single source of truth for the Studio IPC surface.
  * Main registers handlers for every channel; preload exposes one typed method per channel.
@@ -5,6 +7,11 @@
 export interface IpcContract {
   'app:getInfo': { args: []; result: AppInfo };
   'app:ping': { args: [message: string]; result: string };
+  'project:recent': { args: []; result: string[] };
+  'project:pickAndOpen': { args: []; result: ProjectSnapshot | null };
+  'project:open': { args: [root: string]; result: ProjectSnapshot };
+  'project:pickAndCreate': { args: [name: string]; result: ProjectSnapshot | null };
+  'project:readTest': { args: [root: string, relPath: string]; result: ReadTestResult };
 }
 
 export interface AppInfo {
@@ -13,6 +20,26 @@ export interface AppInfo {
   platform: string;
   versions: { electron: string; chrome: string; node: string };
 }
+
+export interface ModelErrorDto {
+  file: string;
+  issues: ModelIssue[];
+}
+
+export interface ProjectFileDto {
+  path: string;
+  kind: FileKind;
+  hasError: boolean;
+}
+
+export interface ProjectSnapshot {
+  root: string;
+  name: string;
+  files: ProjectFileDto[];
+  errors: ModelErrorDto[];
+}
+
+export type ReadTestResult = { ok: true; test: TestCase } | { ok: false; error: ModelErrorDto };
 
 export type IpcChannel = keyof IpcContract;
 export type IpcArgs<C extends IpcChannel> = IpcContract[C]['args'];
@@ -26,6 +53,11 @@ export type IpcHandlers = {
 export const bridgeChannels = {
   getAppInfo: 'app:getInfo',
   ping: 'app:ping',
+  recentProjects: 'project:recent',
+  pickAndOpenProject: 'project:pickAndOpen',
+  openProject: 'project:open',
+  pickAndCreateProject: 'project:pickAndCreate',
+  readTest: 'project:readTest',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;

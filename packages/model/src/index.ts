@@ -1,1 +1,11 @@
 export const PACKAGE_NAME = '@saral/model';
+export * from './schemas/common';
+export * from './schemas/project';
+export * from './schemas/environment';
+export * from './schemas/connection';
+export * from './schemas/pageObjectRef';
+export * from './schemas/step';
+export * from './schemas/testCase';
+export * from './schemas/testPlan';
+export * from './kinds';
+export * from './yaml';

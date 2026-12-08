@@ -1,0 +1,46 @@
+import { useState } from 'react';
+import type { ProjectSnapshot } from '../../../shared/ipc';
+import { ProjectExplorer } from '../components/ProjectExplorer';
+import { TestViewer } from '../components/TestViewer';
+import { ErrorList } from '../components/ErrorList';
+
+interface Props {
+  project: ProjectSnapshot;
+  onClose: () => void;
+  onReload: (p: ProjectSnapshot) => void;
+}
+
+export function Workspace({ project, onClose, onReload }: Props) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const kind = project.files.find((f) => f.path === selected)?.kind;
+  return (
+    <div className="workspace">
+      <header>
+        <strong>{project.name}</strong>
+        <span className="muted">{project.root}</span>
+        <span className="spacer" />
+        <button onClick={() => void window.saral.openProject(project.root).then(onReload)}>
+          Reload
+        </button>
+        <button onClick={onClose}>Close project</button>
+      </header>
+      <aside>
+        <ProjectExplorer files={project.files} selected={selected} onSelect={setSelected} />
+      </aside>
+      <section className="editor">
+        {selected && kind === 'test' ? (
+          <TestViewer key={selected} root={project.root} path={selected} />
+        ) : selected ? (
+          <p className="muted">
+            {selected} — viewer for this file type comes in a later milestone.
+          </p>
+        ) : (
+          <p className="muted">Select a test in the explorer.</p>
+        )}
+        {project.errors.length > 0 && (
+          <ErrorList title="Project problems" errors={project.errors} />
+        )}
+      </section>
+    </div>
+  );
+}

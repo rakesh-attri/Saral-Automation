@@ -1,6 +1,7 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { createHandlers } from './handlers';
+import { fileRecentStore } from './recent';
 import type { IpcChannel } from '../shared/ipc';
 
 function registerIpc(): void {
@@ -15,6 +16,16 @@ function registerIpc(): void {
         node: process.versions.node,
       },
     }),
+    pickDirectory: async (title) => {
+      const win = BrowserWindow.getFocusedWindow();
+      const opts = {
+        title,
+        properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[],
+      };
+      const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    recent: fileRecentStore(join(app.getPath('userData'), 'recent-projects.json')),
   });
   for (const [channel, handler] of Object.entries(handlers) as [
     IpcChannel,

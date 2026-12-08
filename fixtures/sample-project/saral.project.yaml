@@ -1,0 +1,6 @@
+name: Sample Project
+version: 1
+defaultEnvironment: dev
+browser:
+  name: chromium
+  headless: false

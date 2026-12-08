@@ -1,19 +1,121 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectSnapshot, ReadTestResult, SaralBridge } from '../../shared/ipc';
 import { App } from './App';
 
-describe('App', () => {
-  it('shows app info from the preload bridge', async () => {
-    window.saral = {
-      getAppInfo: vi.fn().mockResolvedValue({
-        name: 'SaralAutomation Studio',
-        version: '1.2.3',
-        platform: 'win32',
-        versions: { electron: '40', chrome: '1', node: '1' },
-      }),
-      ping: vi.fn(),
-    };
+const snapshot: ProjectSnapshot = {
+  root: '/p',
+  name: 'Sample Project',
+  files: [
+    { path: 'saral.project.yaml', kind: 'project', hasError: false },
+    { path: 'tests/lead/CreateLead.test.yaml', kind: 'test', hasError: false },
+    { path: 'tests/broken.test.yaml', kind: 'test', hasError: true },
+  ],
+  errors: [
+    {
+      file: 'tests/broken.test.yaml',
+      issues: [{ path: 'steps.0.type', message: 'Invalid input', line: 5, column: 11 }],
+    },
+  ],
+};
+
+const leadTest: ReadTestResult = {
+  ok: true,
+  test: {
+    id: 't_lead01',
+    name: 'Create Lead',
+    tags: ['smoke'],
+    steps: [
+      {
+        id: 's_1',
+        type: 'ui.onScreen',
+        connection: 'AdminDev',
+        page: { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null },
+        steps: [
+          {
+            id: 's_2',
+            type: 'ui.action',
+            target: { kind: 'sfField', object: 'Lead', field: 'Status', section: null },
+            interaction: 'set',
+            value: { type: 'picklist', expr: 'New' },
+            flags: { tabOff: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
+            waits: { before: 'auto', after: 'auto', timeoutMs: 30000 },
+            options: {
+              screenshot: 'onFailure',
+              continueOnFail: false,
+              retries: 'inherit',
+              disabled: false,
+            },
+          },
+        ],
+      },
+    ],
+  },
+};
+
+function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
+  return {
+    getAppInfo: vi.fn().mockResolvedValue({
+      name: 'S',
+      version: '1.2.3',
+      platform: 'win32',
+      versions: { electron: '40', chrome: '1', node: '1' },
+    }),
+    ping: vi.fn(),
+    recentProjects: vi.fn().mockResolvedValue(['/p']),
+    pickAndOpenProject: vi.fn().mockResolvedValue(snapshot),
+    openProject: vi.fn().mockResolvedValue(snapshot),
+    pickAndCreateProject: vi.fn().mockResolvedValue(snapshot),
+    readTest: vi.fn().mockResolvedValue(leadTest),
+    ...over,
+  };
+}
+
+describe('Studio', () => {
+  beforeEach(() => {
+    window.saral = mockBridge();
+  });
+
+  it('shows the welcome screen with app info and recents', async () => {
     render(<App />);
     expect(await screen.findByTestId('app-info')).toHaveTextContent('v1.2.3 · Electron 40 · win32');
+    expect(await screen.findByRole('button', { name: '/p' })).toBeInTheDocument();
+  });
+
+  it('creates a project from the welcome screen', async () => {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create…' }));
+    expect(await screen.findByRole('tree', { name: 'Project explorer' })).toBeInTheDocument();
+    expect(window.saral.pickAndCreateProject).toHaveBeenCalledWith('Mine');
+  });
+
+  it('opens a project, shows explorer, problems and the read-only step tree', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open folder…' }));
+    const explorer = await screen.findByRole('tree', { name: 'Project explorer' });
+    expect(within(explorer).getByLabelText('has errors')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Project problems' })).toHaveTextContent(
+      'tests/broken.test.yaml:5:11',
+    );
+
+    fireEvent.click(within(explorer).getByRole('button', { name: 'CreateLead.test.yaml' }));
+    const steps = await screen.findByRole('tree', { name: 'Steps' });
+    expect(steps).toHaveTextContent('On screen: Lead · New (AdminDev)');
+    expect(steps).toHaveTextContent('Set Status = "New"');
+    expect(window.saral.readTest).toHaveBeenCalledWith('/p', 'tests/lead/CreateLead.test.yaml');
+  });
+
+  it('shows validation errors for an invalid test', async () => {
+    window.saral = mockBridge({
+      readTest: vi.fn().mockResolvedValue({ ok: false, error: snapshot.errors[0] }),
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open folder…' }));
+    const explorer = await screen.findByRole('tree', { name: 'Project explorer' });
+    fireEvent.click(within(explorer).getByRole('button', { name: /broken\.test\.yaml/ }));
+    expect(await screen.findByRole('region', { name: 'Validation errors' })).toHaveTextContent(
+      'steps.0.type',
+    );
   });
 });

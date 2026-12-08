@@ -1,0 +1,314 @@
+# SaralAutomation — Desktop App & Test Builder Build Spec
+
+Metadata-driven Salesforce test automation IDE. Clean-room build: we replicate *behaviour and workflow*, never Provar's code, file formats, text, icons or trademarked names.
+
+---
+
+## 1. Product shape
+
+A desktop IDE (Windows / macOS / Linux) with three cooperating pieces:
+
+| Piece | What it is | Tech |
+|---|---|---|
+| **Studio** | The IDE: project explorer, test editor, org browser, runner, reports | Electron + React + TypeScript |
+| **Builder** | Live browser session + side panel that turns right-clicks on Salesforce into test steps | Playwright-driven Chromium + injected recorder script + React panel |
+| **Engine** | Headless runtime shared by Studio, Builder ("Add & Do"), CLI and CI | Node + Playwright + jsforce |
+
+Everything executes through one Engine, so a step behaves identically in the Builder, in a Studio run, and in `saral run` on CI.
+
+---
+
+## 2. Monorepo layout
+
+```
+saral-automation/
+├─ apps/
+│  └─ studio/                 Electron app
+│     ├─ main/                main process: IPC, windows, engine host, secrets (keytar)
+│     ├─ preload/             typed IPC bridge (contextIsolation on)
+│     └─ renderer/            React UI (Studio + Builder side panel)
+├─ packages/
+│  ├─ model/                  zod schemas: project, test case, step, page object, plan, env
+│  ├─ metadata/               SF connections, describe/UI-API fetch, SQLite cache, diff refresh
+│  ├─ locators/               semantic ref -> DOM resolution strategies (Lightning, Classic, VF, LWC, Community)
+│  ├─ recorder/               script injected into the browser: hover highlight, right-click capture
+│  ├─ engine/                 step executors, waits, retries, variables, expressions, functions, debugger
+│  ├─ steps/                  one folder per step type (ui-connect, ui-navigate, ui-on-screen, ui-action, sf-api-*, if, for-each…)
+│  ├─ reporter/               HTML, JUnit XML, JSON, screenshots, video
+│  ├─ cli/                    `saral` command
+│  └─ mcp/                    MCP server (later phase)
+├─ fixtures/sf-dev-org/       sample metadata + e2e tests against a Developer Edition org
+└─ docs/
+```
+
+Tooling: pnpm workspaces, TypeScript strict, Vitest (unit), Playwright Test (e2e), electron-builder (installers), SQLite via better-sqlite3, jsforce v3, Monaco for the expression editor.
+
+---
+
+## 3. Project files on disk (our own format)
+
+```
+my-project/
+├─ saral.project.yaml          name, default env, browser defaults
+├─ environments/uat.yaml        connection refs, variables per env
+├─ connections/*.yaml           connection definitions (secrets stored in OS keychain, never in files)
+├─ tests/**/*.test.yaml         test cases
+├─ pageobjects/**/*.po.ts       page objects for non-metadata pages
+├─ data/                        xlsx / csv / json for data-driven runs
+├─ plans/*.plan.yaml            test plans (folders of tests + tags + env + parallelism)
+└─ .saral/cache/<org-id>.db     metadata cache (git-ignored)
+```
+
+### A UI step (the thing the Builder produces)
+
+```yaml
+- id: s_7f2a
+  type: ui.onScreen           # UI-on-screen container
+  connection: AdminUAT
+  page:
+    kind: sfRecord            # sfRecord | sfList | sfHome | sfApp | vf | community | pageObject
+    object: Lead
+    mode: new                 # new | edit | view | clone
+    recordType: null
+  steps:
+    - id: s_7f2b
+      type: ui.action
+      target:
+        kind: sfField          # sfField | sfButton | sfRelatedList | sfTab | sfAction | poField
+        object: Lead
+        field: Status          # API name — NOT a selector
+        section: null
+      interaction: set
+      value: { type: text, expr: "New" }
+      flags: { tabOff: false, pressEnter: false }
+      waits: { before: auto, after: auto, timeoutMs: 30000 }
+      options: { screenshot: onFailure, continueOnFail: false, retries: inherit, disabled: false }
+```
+
+**Key design rule:** steps store a *semantic reference* (object + field API name + page context), not an XPath. The locator package resolves it to DOM at run time. This is what makes tests survive layout moves, Classic↔Lightning, Dynamic Forms, etc.
+
+---
+
+## 4. Metadata engine (`packages/metadata`)
+
+### Connections
+Username/password + token, OAuth Web flow (PKCE, local redirect), OAuth JWT (cert), "login as" user, Experience Cloud / portal user. Refresh tokens and passwords go to the OS keychain via `keytar`.
+
+### What to fetch per org
+| Data | API |
+|---|---|
+| Object list | `/sobjects` (global describe) |
+| Fields, types, picklists, lookups, labels | `/ui-api/object-info/{obj}` (+ `/picklist-values/{rtId}`) |
+| Record types | object-info `recordTypeInfos` |
+| Page layouts (sections, field order, required) | `/ui-api/layout/{obj}?mode=Create|Edit|View` |
+| Lightning record pages / Dynamic Forms | Tooling API `FlexiPage` |
+| Actions & buttons | `/ui-api/actions/record/{id}` + describe layouts |
+| Apps & tabs | `/ui-api/apps`, `/tabs` |
+| LWC / Aura bundles | Tooling `LightningComponentBundle`, `AuraDefinitionBundle` |
+| VF pages | Tooling `ApexPage` |
+
+### Cache
+SQLite per org: `objects`, `fields`, `picklists`, `layouts`, `flexipages`, `actions`, plus `etag/lastModified`. Load lazily (object on first use) with a background warm-up of the objects the project references.
+
+**Reload Cache** dialog: *Reconnect only* · *Refresh changed* (compare `LastModifiedDate` via Tooling) · *Refresh all*.
+
+### Org Browser (Studio panel)
+Tree: Objects → Fields / Record Types / Layouts / Actions; Apps; LWC; VF. Drag a field into a test to create a step; "Find usages" shows tests referencing it.
+
+---
+
+## 5. Locator engine (`packages/locators`)
+
+`resolve(ref, pageContext, page) → Locator` tries an ordered chain of strategies and records which one won (used later for self-healing and reporting).
+
+For `sfField` on a Lightning record form:
+
+1. `[data-target-selection-name="sfdc:RecordField.{Object}.{Field}"]` (layout item)
+2. `lightning-input-field[field-name="{Field}"]` / `records-record-layout-item[field-label="{label}"]`
+3. Label match from metadata label → nearest input in the same `force-record-layout-item`
+4. Accessible-name match (`getByLabel(label, {exact:true})`) scoped to the active modal / tab
+5. Page-object fallback (user-defined CSS / XPath / JS)
+
+Then a **type adapter** picks the concrete control from the field's metadata type:
+
+| SF type | Control adapter |
+|---|---|
+| string, email, phone, url, textarea | `lightning-input` / `textarea` |
+| picklist | `lightning-combobox` (open → pick option by label or index) |
+| multipicklist | dual listbox (move items) |
+| boolean | checkbox |
+| date / datetime | `lightning-datepicker` / `lightning-datetimepicker` (type text, locale-aware formatting) |
+| reference (lookup) | `lightning-lookup` / `lightning-grouped-combobox` (type → wait for results → pick) |
+| currency, double, percent | numeric input with locale formatting |
+| richtext | `lightning-input-rich-text` |
+
+Scoping: always resolve inside the **active** context first (topmost modal → active console sub-tab → active page), because Lightning keeps hidden duplicate DOM for cached tabs.
+
+Shadow DOM: Playwright pierces open shadow roots; for synthetic-shadow LWC use the CSS engine. Keep a `deepQuery` helper for closed/edge cases.
+
+---
+
+## 6. The Builder (the part in your screenshot)
+
+### 6.1 How it runs
+
+```
+┌──────────────── Studio (Electron) ────────────────┐
+│ Test editor      │  Builder side panel (React)    │
+│ (step tree)      │  ┌ Page Structure ┐            │
+│                  │  ├ Field Details  ┤            │
+│                  │  ├ Interaction    ┤  Add | Add & Do
+│                  │  ├ Waits          ┤            │
+│                  │  └ Options        ┘            │
+└────────▲─────────┴───────────▲────────────────────┘
+         │ IPC                 │ IPC (capture events)
+   Engine (main process) ── Playwright ── Chromium window (real Salesforce)
+                                         └─ recorder script injected
+```
+
+1. User clicks **Launch Builder** (or ticks it when creating a test). Main process starts Chromium via Playwright `launchPersistentContext` (keeps the session), logs in using the selected connection (frontdoor.jsp with session id — no password typing), opens the app.
+2. `page.addInitScript(recorder.js)` + `page.exposeBinding('__saralCapture', …)` on every page/frame.
+3. Recorder shows a hover highlight. Right-click → custom menu: **Add to test**, **Add assertion**, **Refresh locators**, **Inspect**.
+4. Recorder sends a raw capture: element path, attributes, nearest LWC/Aura host tags, `data-target-selection-name`, label text, URL, frame, modal/tab context.
+5. Engine **interprets** the capture (section 6.2) into a *draft step* and sends it to the side panel.
+6. User edits the panels → **Add** (save only) or **Add & Do** (save, then execute through the Engine in the same browser; Enter = Add & Do).
+7. The step appears in the test tree at the current insertion point (after the selected step, or as child of the selected container).
+
+### 6.2 Capture → draft step (the interpreter)
+
+```
+pageContext = parseUrl(url)
+  /lightning/o/{Obj}/new          → sfRecord, mode=new
+  /lightning/r/{Obj}/{id}/view    → sfRecord, mode=view
+  /lightning/r/{Obj}/{id}/edit    → sfRecord, mode=edit
+  /lightning/o/{Obj}/list         → sfList
+  /apex/{Page}                    → vf
+  /s/…                            → community
+  modal "New Lead" over list view → sfRecord(new) inside modal
+target = classify(capture)
+  layout item with sfdc:RecordField.X.Y → sfField(X, Y)
+  button in record header / modal footer → sfButton(name from actions metadata or label)
+  related list card                      → sfRelatedList
+  row in list/related table               → table row target (With Row)
+  anything unknown                        → offer "Create page object field" (generates PO entry + locator candidates)
+fieldMeta = cache.field(X, Y)          → label, type, picklist values, required, updateable
+draft.valueType   = from fieldMeta.type
+draft.interaction = default for type/context (editable → set, read-only/view mode → read/assert, button → click)
+draft.value       = current DOM value (if any)
+draft.locatorCandidates = ranked list from locator engine (shown in Field Details ▸ advanced)
+```
+
+### 6.3 Side-panel sections — what each one does
+
+**① Page Structure** — *where* the step happens
+- **Main page**: auto-filled ("Lead · New"); dropdown to switch between *Salesforce layout* (metadata) and *Page object*.
+- Page mode (New/Edit/View/Clone), record type, app.
+- Sub-context: modal, console sub-tab, related list, section, frame. Shown as breadcrumbs; editable.
+- "Wrap in new On-Screen step" vs "Add to current On-Screen step" (auto-decided: same page context → reuse).
+
+**② Field Details** — *what* element
+- **Field name**: searchable dropdown of all fields of that object from the cache (label + API name), "Existing field" vs "New page object field".
+- **Value type**: derived from metadata (Text, Picklist, Boolean, Date, Lookup, Number…); overridable.
+- Read-only metadata chips: required, updateable, length, picklist values.
+- **Locator** (advanced, collapsed): strategy chain preview, chosen locator, "Refresh locators", "Pick again", "Test locator" (highlights match count live).
+- **AI Steps** toggle (later phase): natural-language → steps.
+
+**③ Interaction Type** — *what to do*. The list is filtered by target type:
+
+| Interaction | Applies to | Value input |
+|---|---|---|
+| Set | editable fields | value / expression / variable; picklist → value dropdown from metadata |
+| Set by index | picklist, combobox, radio | integer |
+| Clear | editable fields | — |
+| Read / Assert | any field | assertion builder: equals / contains / matches / not / empty, save to variable |
+| Click | buttons, links, tabs, fields | — |
+| Click and confirm / Click and cancel | buttons that open a confirm dialog | — |
+| Double click, Right click / Context menu, Hover | any | context menu → item label |
+| Select / Deselect (multi) | multipicklist, dual listbox | list |
+| Upload file | file input | path / data file |
+| Drag to | drag targets | target ref |
+| Read attribute / Assert state | any | visible, enabled, required, read-only, attribute name |
+
+Plus per-interaction flags: **Tab off field**, **Press Enter after**, **Type slowly** (char delay), **Clear before set**.
+Value editor accepts literals, `{Variable}`, functions (`{DateAdd(TODAY, 3)}`, `{UniqueId()}`), and data-row columns.
+
+**④ Waits** — *when*
+- Before: Auto (recommended) / none / custom.
+- After: Auto / none / wait for page load / wait for element / wait for text / fixed sleep.
+- **Auto wait** = element attached + visible + enabled + stable, **and** "Lightning idle": no visible `lightning-spinner` / `.slds-spinner`, no pending XHR to `/aura` or `/webruntime` for N ms, and (if present) Aura's pending-action queue empty.
+- Timeout (ms), polling interval, "wait for field to refresh after set" (dependent picklists, formula updates).
+
+**⑤ Options** — *how to behave*
+- Screenshot: never / on failure / always / before & after.
+- On failure: fail test / continue / retry N times (override project auto-retry).
+- Disabled, Description/Comment, Tags.
+- Scroll into view, highlight during run, store result in variable.
+
+Footer: **Add** · **Add & Do** · **Cancel**, status line ("Resolved via data-target-selection-name ✓ 1 match").
+
+### 6.4 Test tree editing (Studio and Builder share it)
+Multi-select (Ctrl/Cmd), group, drag with drop-guide, clone, disable, delete, "add step before/after/as child" via a searchable step palette. Undo/redo through an operation log on the test document.
+
+### 6.5 Debugging inside the Builder
+Breakpoints on steps, Run to here, Step over, Step back (re-runs from last checkpoint), pause on failure, live variables panel, screenshot strip, console + network log tail.
+
+---
+
+## 7. Engine (`packages/engine`)
+
+- Step executor registry: each step type = `{ schema, defaultUI, execute(ctx) }`.
+- Context: variables (scopes: test, callable, plan, env), connection sessions, data row, browser/page handles.
+- Expression language: `{Var}`, `{Obj.Field}`, functions (Count, DateAdd, DateFormat, DateParse, NumberFormat, Round, StringReplace, StringTrim, StringNormalize, UniqueId, IsSorted, Not, GetEnvironmentVariable, TestCaseName, …) — implement our own parser (e.g. with `chevrotain`).
+- Control flow steps: Group, If, For Each, While, Switch, Break, Fail, Finally, Sleep, Wait For, Set Values, Assert, List Compare, Call Test (parameters in/out).
+- Salesforce API steps: Connect, Create, Read, Update, Delete, Query (SOQL), Apex Execute (anonymous), Bulk; results bind to variables.
+- Auto-retry, step timeouts, global "Lightning idle" hook, video/trace (Playwright trace viewer for failures).
+
+---
+
+## 8. Studio screens (desktop)
+
+1. Welcome / open project / new project / clone from Git
+2. Project explorer (tests, page objects, data, plans) + Git status
+3. Test editor: step tree + properties panel (same five sections as the Builder)
+4. Org Browser + Connections + Environments + Secrets
+5. Test Plans editor (folders, tags, env, browser, parallel workers)
+6. Run view: live progress, per-step results, screenshots, rerun failed
+7. Reports browser (history, compare runs)
+8. Settings (browsers, proxy, timeouts, AI provider, feature flags)
+
+---
+
+## 9. CLI & CI
+
+```
+saral run tests/lead/*.test.yaml --env uat --browser chrome --headless --workers 4
+saral run --plan regression --tags smoke --report html,junit --out results/
+saral cache refresh --connection AdminUAT --changed
+saral lint
+```
+Ship: Docker image, GitHub Actions / Azure Pipelines / Jenkins / GitLab templates, secrets from env vars.
+
+---
+
+## 10. Build order for Claude Code
+
+Each milestone ends with a green e2e test against a free Developer Edition org. Feed Claude Code one milestone at a time.
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 | Monorepo scaffold, Electron shell, typed IPC, CI lint/test | App opens, `pnpm test` green |
+| M1 | `model` schemas + YAML load/save + project explorer | Create/open project, edit raw test |
+| M2 | Connections (pwd, OAuth web, JWT) + keychain + frontdoor login | Browser opens logged in to Dev org |
+| M3 | Metadata fetch + SQLite cache + Org Browser + Reload dialog | Lead fields/picklists browsable |
+| M4 | Locator engine for `sfField`/`sfButton` on Lightning record pages + type adapters | Unit + e2e: set every Lead field type on New Lead |
+| M5 | Engine core: executor, variables, expressions, waits, UI Connect/Navigate/On-Screen/Action | YAML test creates a Lead end-to-end |
+| M6 | **Builder v1**: recorder injection, right-click capture, interpreter, side panel 5 sections, Add / Add & Do | Record the Lead test by clicking, replay passes |
+| M7 | Test tree editing (multi-select, drag, group, clone, disable, undo) + step palette | — |
+| M8 | Control-flow + SF API steps + callable tests + data-driven (xlsx/csv/json) | Data-driven Lead test with 5 rows |
+| M9 | Runner UI, debugger (breakpoints, step), HTML/JUnit reports, screenshots/video | — |
+| M10 | Page objects for VF / external pages, list & related-list (With Row), console apps, modals, LWC | Layout-change robustness suite passes |
+| M11 | Test plans, tags, parallel workers, CLI, Docker, CI templates | Runs in GitHub Actions |
+| M12 | Packaging: electron-builder installers, auto-update, code signing | Installable on Win/Mac |
+| M13+ | DB / email / PDF / REST steps, Jira/Slack, BDD, AI (self-heal, NL steps, data gen), MCP server | — |
+
+**Robustness suite (run every milestone from M4):** move fields between sections, switch Lead to Dynamic Forms, rename a section, add a record type → recorded tests must still pass without edits.

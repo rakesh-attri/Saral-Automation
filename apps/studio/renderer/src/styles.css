@@ -113,3 +113,38 @@ button {
 .problems code {
   color: #b42318;
 }
+.connections .conn-list {
+  list-style: none;
+  padding: 0;
+}
+.connections .conn-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+.connections .spacer {
+  flex: 1;
+}
+.conn-form {
+  display: grid;
+  gap: 8px;
+  max-width: 520px;
+  margin-top: 12px;
+}
+.conn-form label {
+  display: grid;
+  gap: 2px;
+}
+.org-info {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  background: #f0f7f0;
+  border: 1px solid #c8e1c8;
+}
+.org-info dd {
+  margin: 0;
+}

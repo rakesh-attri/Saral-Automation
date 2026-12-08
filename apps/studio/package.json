@@ -8,14 +8,22 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
-    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json"
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
+    "rebuild:native": "electron-rebuild -f -o keytar",
+    "postinstall": "electron-rebuild -o keytar"
   },
   "dependencies": {
+    "@saral/engine": "workspace:*",
+    "@saral/metadata": "workspace:*",
     "@saral/model": "workspace:*",
+    "jsforce": "^3.13.4",
+    "keytar": "^7.9.0",
+    "playwright": "^1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

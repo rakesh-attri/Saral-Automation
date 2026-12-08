@@ -1,4 +1,4 @@
-import type { FileKind, ModelIssue, TestCase } from '@saral/model';
+import type { Connection, FileKind, ModelIssue, TestCase } from '@saral/model';
 
 /**
  * Single source of truth for the Studio IPC surface.
@@ -12,6 +12,40 @@ export interface IpcContract {
   'project:open': { args: [root: string]; result: ProjectSnapshot };
   'project:pickAndCreate': { args: [name: string]; result: ProjectSnapshot | null };
   'project:readTest': { args: [root: string, relPath: string]; result: ReadTestResult };
+  'connection:list': { args: [root: string]; result: ConnectionDto[] };
+  'connection:save': { args: [root: string, input: SaveConnectionInput]; result: ConnectionDto };
+  'connection:delete': { args: [root: string, name: string]; result: null };
+  'connection:test': { args: [root: string, name: string]; result: OrgInfoDto };
+  'connection:authorizeWeb': { args: [root: string, name: string]; result: null };
+  'connection:openBrowser': { args: [root: string, name: string]; result: OpenBrowserResult };
+}
+
+export interface ConnectionDto {
+  path: string;
+  connection: Connection;
+  /** Names of secrets present in the keychain. Values never cross the bridge to the renderer. */
+  storedSecrets: string[];
+}
+
+export interface SaveConnectionInput {
+  /** Validated with ConnectionSchema in main. */
+  connection: unknown;
+  /** Write-only secrets: undefined = keep, '' = delete. Stored in the OS keychain. */
+  secrets: Record<string, string>;
+  /** Set when editing; allows renames. */
+  previousName?: string;
+}
+
+export interface OrgInfoDto {
+  orgName: string;
+  orgId: string;
+  username: string;
+  apiVersion: string;
+  instanceUrl: string;
+}
+
+export interface OpenBrowserResult {
+  url: string;
 }
 
 export interface AppInfo {
@@ -58,6 +92,12 @@ export const bridgeChannels = {
   openProject: 'project:open',
   pickAndCreateProject: 'project:pickAndCreate',
   readTest: 'project:readTest',
+  listConnections: 'connection:list',
+  saveConnection: 'connection:save',
+  deleteConnection: 'connection:delete',
+  testConnection: 'connection:test',
+  authorizeConnection: 'connection:authorizeWeb',
+  openOrgBrowser: 'connection:openBrowser',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;

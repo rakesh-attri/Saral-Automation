@@ -5,7 +5,12 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   main: {
     // Workspace packages ship TS source; bundle them (and their deps) into main.
-    plugins: [externalizeDepsPlugin({ exclude: ['@saral/model', 'zod', 'yaml'] })],
+    // jsforce, playwright and keytar (native, rebuilt for Electron) stay external.
+    plugins: [
+      externalizeDepsPlugin({
+        exclude: ['@saral/model', '@saral/metadata', '@saral/engine', 'zod', 'yaml'],
+      }),
+    ],
     build: { rollupOptions: { input: { index: resolve(__dirname, 'main/index.ts') } } },
   },
   preload: {

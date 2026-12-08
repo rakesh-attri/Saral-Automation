@@ -72,3 +72,93 @@ describe('createBridge', () => {
     expect(invoke).toHaveBeenCalledWith('app:ping', 'x');
   });
 });
+
+describe('connection handlers', () => {
+  async function tempProject() {
+    const { createProject } = await import('@saral/model/node');
+    const dir = await mkdtemp(join(tmpdir(), 'saral-conn-'));
+    temps.push(dir);
+    await createProject(dir, 'P');
+    return dir;
+  }
+
+  it('saves YAML without secrets, stores secrets in the keychain, renames and deletes', async () => {
+    const { MemorySecretStore } = await import('@saral/metadata');
+    const { readFile } = await import('node:fs/promises');
+    const secrets = new MemorySecretStore();
+    const h = createHandlers({ getAppInfo: () => info, connections: { secrets } });
+    const root = await tempProject();
+    const saved = await h['connection:save'](root, {
+      connection: { name: 'Dev', auth: 'password', username: 'u@x' },
+      secrets: { password: 'hunter2', securityToken: 'TOK' },
+    });
+    expect(saved.storedSecrets).toEqual(['password', 'securityToken']);
+    const yaml = await readFile(join(root, 'connections/Dev.yaml'), 'utf8');
+    expect(yaml).not.toContain('hunter2');
+    expect(yaml).not.toContain('TOK');
+
+    await h['connection:save'](root, {
+      connection: { name: 'Dev2', auth: 'password', username: 'u@x' },
+      secrets: {},
+      previousName: 'Dev',
+    });
+    expect(await secrets.get('Dev2', 'password')).toBe('hunter2');
+    expect(await secrets.get('Dev', 'password')).toBeNull();
+    expect((await h['connection:list'](root)).map((c) => c.path)).toEqual([
+      'connections/Dev2.yaml',
+    ]);
+
+    await h['connection:delete'](root, 'Dev2');
+    expect(await h['connection:list'](root)).toEqual([]);
+    expect(secrets.data.size).toBe(0);
+  });
+
+  it('rejects secrets inside the connection object', async () => {
+    const h = createHandlers({ getAppInfo: () => info });
+    const root = await tempProject();
+    await expect(
+      h['connection:save'](root, {
+        connection: { name: 'X', auth: 'password', username: 'u', password: 'leak' },
+        secrets: {},
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('test and openBrowser go through the injected connector and launcher', async () => {
+    const { MemorySecretStore } = await import('@saral/metadata');
+    const session = {
+      instanceUrl: 'https://acme.my.salesforce.com',
+      accessToken: 'AT',
+      apiVersion: '62.0',
+    };
+    const fakeConn = {
+      instanceUrl: session.instanceUrl,
+      identity: async () => ({ organization_id: '00D1', username: 'u@x' }),
+      query: async () => ({ records: [{ Name: 'Acme' }] }),
+    };
+    const launchBrowser = vi.fn().mockResolvedValue('/lightning/page/home');
+    const h = createHandlers({
+      getAppInfo: () => info,
+      connections: {
+        secrets: new MemorySecretStore(),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- minimal jsforce fake
+        connect: async () => ({ session, conn: fakeConn as any }),
+        launchBrowser,
+      },
+    });
+    const root = await tempProject();
+    await h['connection:save'](root, {
+      connection: { name: 'Dev', auth: 'password', username: 'u@x' },
+      secrets: {},
+    });
+    expect(await h['connection:test'](root, 'Dev')).toEqual({
+      orgName: 'Acme',
+      orgId: '00D1',
+      username: 'u@x',
+      apiVersion: '62.0',
+      instanceUrl: session.instanceUrl,
+    });
+    expect(await h['connection:openBrowser'](root, 'Dev')).toEqual({ url: '/lightning/page/home' });
+    expect(launchBrowser).toHaveBeenCalledWith(session, 'Dev');
+  });
+});

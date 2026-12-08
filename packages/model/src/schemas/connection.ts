@@ -5,6 +5,12 @@ const base = {
   name: NameSchema,
   loginUrl: z.url().default('https://login.salesforce.com'),
   description: z.string().optional(),
+  apiVersion: z
+    .string()
+    .regex(/^\d+\.0$/, 'API version must look like 62.0')
+    .default('62.0'),
+  /** Keychain lookup key; defaults to the connection name. */
+  secretRef: z.string().optional(),
 };
 
 /**
@@ -17,7 +23,6 @@ export const ConnectionSchema = z
       ...base,
       auth: z.literal('password'),
       username: z.string().min(1),
-      secretRef: z.string().optional(),
     }),
     z.strictObject({
       ...base,
@@ -43,3 +48,25 @@ export const ConnectionSchema = z
     }
   });
 export type Connection = z.infer<typeof ConnectionSchema>;
+
+export type ConnectionAuth = Connection['auth'];
+
+/** Secrets per auth type. Held in memory / OS keychain only; never persisted to YAML. */
+export interface ConnectionSecretsByAuth {
+  password: { password?: string; securityToken?: string };
+  oauthWeb: { refreshToken?: string };
+  oauthJwt: { privateKey?: string };
+}
+export type ConnectionSecretKey = {
+  [A in ConnectionAuth]: keyof ConnectionSecretsByAuth[A];
+}[ConnectionAuth];
+
+export const SECRET_KEYS_BY_AUTH = {
+  password: ['password', 'securityToken'],
+  oauthWeb: ['refreshToken'],
+  oauthJwt: ['privateKey'],
+} as const satisfies { [A in ConnectionAuth]: readonly (keyof ConnectionSecretsByAuth[A])[] };
+
+export function secretRefOf(conn: Connection): string {
+  return conn.secretRef ?? conn.name;
+}

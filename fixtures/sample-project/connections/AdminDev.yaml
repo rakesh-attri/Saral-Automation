@@ -1,6 +1,4 @@
-# Password and security token live in the OS keychain under secretRef.
+# Uses the Salesforce CLI session for alias "saral-dev" (sf org login web --alias saral-dev).
 name: AdminDev
-auth: password
-loginUrl: https://login.salesforce.com
-username: admin@example.dev
-secretRef: AdminDev
+auth: sfCli
+alias: saral-dev

@@ -7,12 +7,14 @@ const dto: ConnectionDto = {
   path: 'connections/AdminDev.yaml',
   connection: {
     name: 'AdminDev',
-    auth: 'password',
+    auth: 'oauthJwt',
     loginUrl: 'https://login.salesforce.com',
     apiVersion: '62.0',
+    clientId: 'CID',
     username: 'admin@example.dev',
+    certPath: 'certs/server.key',
   },
-  storedSecrets: ['password'],
+  storedSecrets: [],
 };
 
 function install(over: Partial<SaralBridge>) {
@@ -44,24 +46,30 @@ describe('ConnectionsPanel', () => {
     expect(window.saral.testConnection).toHaveBeenCalledWith('/p', 'AdminDev');
   });
 
-  it('adds a password connection; secrets go to save but are never prefilled', async () => {
+  it('adds a client-credentials connection; the secret goes to save, write-only', async () => {
     install({ listConnections: vi.fn().mockResolvedValue([]) });
     render(<ConnectionsPanel root="/p" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Mine' } });
-    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'u@x' } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'pw' } });
+    fireEvent.change(screen.getByLabelText(/^Type/), {
+      target: { value: 'oauthClientCredentials' },
+    });
+    fireEvent.change(screen.getByLabelText(/^My Domain URL/), {
+      target: { value: 'https://acme.my.salesforce.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Client ID/), { target: { value: 'CID' } });
+    fireEvent.change(screen.getByLabelText(/^Consumer secret/), { target: { value: 'cs' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(window.saral.saveConnection).toHaveBeenCalled());
     expect(window.saral.saveConnection).toHaveBeenCalledWith('/p', {
       connection: {
         name: 'Mine',
-        auth: 'password',
-        loginUrl: 'https://login.salesforce.com',
+        auth: 'oauthClientCredentials',
+        loginUrl: 'https://acme.my.salesforce.com',
         apiVersion: '62.0',
-        username: 'u@x',
+        clientId: 'CID',
       },
-      secrets: { password: 'pw' },
+      secrets: { clientSecret: 'cs' },
     });
   });
 
@@ -70,11 +78,11 @@ describe('ConnectionsPanel', () => {
       testConnection: vi
         .fn()
         .mockRejectedValue(
-          new Error("Error invoking remote method 'connection:test': Error: No password"),
+          new Error("Error invoking remote method 'connection:test': Error: No clientSecret"),
         ),
     });
     render(<ConnectionsPanel root="/p" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/^No password$/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^No clientSecret$/);
   });
 });

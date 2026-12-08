@@ -4,6 +4,7 @@ export * from './crypto';
 export * from './session';
 export * from './oauthWeb';
 export * from './orgInfo';
+export * from './sfCli';
 
 import { SECRET_KEYS_BY_AUTH, secretRefOf, type Connection } from '@saral/model';
 import { connect, type ConnectOptions } from './session';

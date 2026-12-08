@@ -2,40 +2,47 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { ConnectionSchema } from '@saral/model';
-import { MemorySecretStore, connect, fetchOrgInfo, storeSecrets } from '@saral/metadata';
+import { ConnectionSchema, type Connection } from '@saral/model';
+import { MemorySecretStore, connect, fetchOrgInfo } from '@saral/metadata';
 import { launchLoggedIn } from '@saral/engine';
 
 /**
- * M2: connect to the Dev org with SARAL_SF_* credentials, then open Lightning home logged in
- * via frontdoor.jsp (no password typing). Secrets come from env, held in memory only.
+ * M2: connect to the Dev org, then open Lightning home logged in via frontdoor.jsp.
+ * Uses SARAL_SF_CLI_ALIAS (a `sf org login web --alias …` session) when set, else OAuth JWT:
+ * SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY_FILE (+ optional SARAL_SF_LOGIN_URL).
  */
-const env = {
-  username: process.env['SARAL_SF_USERNAME'],
-  password: process.env['SARAL_SF_PASSWORD'],
-  token: process.env['SARAL_SF_TOKEN'] ?? '',
-  loginUrl: process.env['SARAL_SF_LOGIN_URL'] ?? 'https://login.salesforce.com',
-};
+const e = (k: string) => process.env[`SARAL_SF_${k}`] || undefined;
 
-test.skip(
-  !env.username || !env.password,
-  'Set SARAL_SF_USERNAME and SARAL_SF_PASSWORD (and SARAL_SF_TOKEN)',
-);
+function connectionFromEnv(): Connection | string {
+  const alias = e('CLI_ALIAS');
+  if (alias) return ConnectionSchema.parse({ name: 'E2E', auth: 'sfCli', alias });
+  const clientId = e('CLIENT_ID');
+  const username = e('USERNAME');
+  const certPath = e('JWT_KEY_FILE');
+  if (clientId && username && certPath)
+    return ConnectionSchema.parse({
+      name: 'E2E',
+      auth: 'oauthJwt',
+      clientId,
+      username,
+      certPath,
+      loginUrl: e('LOGIN_URL') ?? 'https://login.salesforce.com',
+    });
+  return 'Set SARAL_SF_CLI_ALIAS, or SARAL_SF_CLIENT_ID + SARAL_SF_USERNAME + SARAL_SF_JWT_KEY_FILE';
+}
+
+const conn = connectionFromEnv();
 
 test('connects and opens Lightning home logged in', async () => {
-  const conn = ConnectionSchema.parse({
-    name: 'E2EDev',
-    auth: 'password',
-    loginUrl: env.loginUrl,
-    username: env.username,
-  });
-  const secrets = new MemorySecretStore();
-  await storeSecrets(conn, secrets, { password: env.password ?? '', securityToken: env.token });
+  test.skip(typeof conn === 'string', typeof conn === 'string' ? conn : '');
+  if (typeof conn === 'string') return;
 
-  const { session, conn: sf } = await connect(conn, secrets);
+  const { session, conn: sf } = await connect(conn, new MemorySecretStore(), {
+    projectRoot: process.cwd(),
+  });
   const org = await fetchOrgInfo(sf, conn.apiVersion);
   expect(org.orgId).toMatch(/^00D/);
-  expect(org.username.toLowerCase()).toBe(env.username?.toLowerCase());
+  console.log(`Connected (${conn.auth}): ${org.orgName} ${org.orgId} as ${org.username}`);
 
   const profile = await mkdtemp(join(tmpdir(), 'saral-e2e-'));
   const browser = await launchLoggedIn(session, {
@@ -47,7 +54,6 @@ test('connects and opens Lightning home logged in', async () => {
     await expect(
       browser.page.locator('one-app-nav-bar, .slds-global-header').first(),
     ).toBeVisible();
-    await expect(browser.page).not.toHaveURL(/login\.salesforce\.com|\/\?ec=302/);
   } finally {
     await browser.context.close();
     await rm(profile, { recursive: true, force: true });

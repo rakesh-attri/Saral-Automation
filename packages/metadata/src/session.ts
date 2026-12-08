@@ -3,7 +3,9 @@ import { isAbsolute, resolve } from 'node:path';
 import { Connection as SfConnection } from 'jsforce';
 import { secretRefOf, type Connection } from '@saral/model';
 import { buildJwtAssertion } from './crypto';
+import { sfOrgDisplay, type SfCliOrg } from './sfCli';
 import { redact, type SecretStore } from './secrets';
+import { ConnectionError } from './errors';
 
 /** Everything the engine needs to drive a logged-in browser or call APIs. */
 export interface OrgSession {
@@ -18,6 +20,8 @@ export interface ConnectOptions {
   /** Project root; relative `certPath` is resolved against it. */
   projectRoot?: string;
   fetch?: FetchLike;
+  /** Override for tests; defaults to running `sf org display`. */
+  sfOrgDisplay?: (alias: string) => Promise<SfCliOrg>;
 }
 
 export interface Connected {
@@ -25,9 +29,7 @@ export interface Connected {
   conn: SfConnection;
 }
 
-export class ConnectionError extends Error {
-  override name = 'ConnectionError';
-}
+export { ConnectionError };
 
 interface TokenResponse {
   access_token: string;
@@ -83,7 +85,7 @@ function sessionFrom(c: Connection, instanceUrl: string, accessToken: string): C
   };
 }
 
-/** Logs in with any supported connection type and returns a session + jsforce connection. */
+/** Gets a session for any supported connection type and returns a session + jsforce connection. */
 export async function connect(
   c: Connection,
   secrets: SecretStore,
@@ -92,32 +94,6 @@ export async function connect(
   const ref = secretRefOf(c);
   const fetchImpl = opts.fetch ?? fetch;
   switch (c.auth) {
-    case 'password': {
-      const password = await requireSecret(
-        secrets,
-        ref,
-        'password',
-        'Edit the connection to set it.',
-      );
-      const token = (await secrets.get(ref, 'securityToken')) ?? '';
-      const conn = new SfConnection({ loginUrl: c.loginUrl, version: c.apiVersion });
-      try {
-        await conn.login(c.username, password + token);
-      } catch (e) {
-        throw new ConnectionError(
-          `Login failed for ${c.username}: ${redact(String((e as Error).message), [password, token])}`,
-        );
-      }
-      if (!conn.accessToken) throw new ConnectionError('Login returned no session');
-      return {
-        session: {
-          instanceUrl: conn.instanceUrl,
-          accessToken: conn.accessToken,
-          apiVersion: c.apiVersion,
-        },
-        conn,
-      };
-    }
     case 'oauthJwt': {
       let key = await secrets.get(ref, 'privateKey');
       if (!key) {
@@ -148,12 +124,36 @@ export async function connect(
         'refreshToken',
         'Click "Authorize…" to sign in through the browser.',
       );
+      const clientSecret = await secrets.get(ref, 'clientSecret');
       const t = await requestToken(
         c.loginUrl,
-        { grant_type: 'refresh_token', client_id: c.clientId, refresh_token: refreshToken },
+        {
+          grant_type: 'refresh_token',
+          client_id: c.clientId,
+          refresh_token: refreshToken,
+          ...(clientSecret ? { client_secret: clientSecret } : {}),
+        },
         fetchImpl,
       );
       return sessionFrom(c, t.instance_url, t.access_token);
+    }
+    case 'oauthClientCredentials': {
+      const clientSecret = await requireSecret(
+        secrets,
+        ref,
+        'clientSecret',
+        'Edit the connection to set the consumer secret.',
+      );
+      const t = await requestToken(
+        c.loginUrl,
+        { grant_type: 'client_credentials', client_id: c.clientId, client_secret: clientSecret },
+        fetchImpl,
+      );
+      return sessionFrom(c, t.instance_url, t.access_token);
+    }
+    case 'sfCli': {
+      const org = await (opts.sfOrgDisplay ?? sfOrgDisplay)(c.alias);
+      return sessionFrom(c, org.instanceUrl, org.accessToken);
     }
   }
 }

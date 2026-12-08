@@ -9,6 +9,7 @@ import {
   pkceChallenge,
   redact,
   requestToken,
+  sfOrgDisplay,
   storeSecrets,
   storedSecretKeys,
   waitForCallback,
@@ -55,12 +56,12 @@ describe('crypto', () => {
 describe('secrets', () => {
   it('stores only keys valid for the auth type and reports which are present', async () => {
     const store = new MemorySecretStore();
-    const c = ConnectionSchema.parse({ name: 'A', auth: 'password', username: 'u' });
-    await storeSecrets(c, store, { password: 'pw', securityToken: 'tok', refreshToken: 'nope' });
-    expect([...store.data.keys()].sort()).toEqual(['A:password', 'A:securityToken']);
-    expect(await storedSecretKeys(c, store)).toEqual(['password', 'securityToken']);
-    await storeSecrets(c, store, { securityToken: '' });
-    expect(await storedSecretKeys(c, store)).toEqual(['password']);
+    const c = ConnectionSchema.parse({ name: 'A', auth: 'oauthWeb', clientId: 'CID' });
+    await storeSecrets(c, store, { refreshToken: 'rt', clientSecret: 'cs', privateKey: 'nope' });
+    expect([...store.data.keys()].sort()).toEqual(['A:clientSecret', 'A:refreshToken']);
+    expect(await storedSecretKeys(c, store)).toEqual(['refreshToken', 'clientSecret']);
+    await storeSecrets(c, store, { clientSecret: '' });
+    expect(await storedSecretKeys(c, store)).toEqual(['refreshToken']);
   });
 
   it('redacts sid and known secret values', () => {
@@ -132,9 +133,116 @@ describe('token flows', () => {
     expect(body.get('assertion')?.split('.')).toHaveLength(3);
   });
 
-  it('password connect fails clearly without a stored password', async () => {
-    const c = ConnectionSchema.parse({ name: 'P', auth: 'password', username: 'u' });
-    await expect(connect(c, new MemorySecretStore())).rejects.toThrow(/No password/);
+  it('client credentials posts client_id/secret to the My Domain token endpoint', async () => {
+    const store = new MemorySecretStore();
+    await store.set('CC', 'clientSecret', 'CS');
+    const f = okToken();
+    const c = ConnectionSchema.parse({
+      name: 'CC',
+      auth: 'oauthClientCredentials',
+      clientId: 'CID',
+      loginUrl: 'https://acme.my.salesforce.com',
+    });
+    await connect(c, store, { fetch: f });
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://acme.my.salesforce.com/services/oauth2/token');
+    const body = new URLSearchParams(String(init.body));
+    expect(body.get('grant_type')).toBe('client_credentials');
+    expect(body.get('client_secret')).toBe('CS');
+  });
+
+  it('client credentials fails clearly without a stored secret', async () => {
+    const c = ConnectionSchema.parse({
+      name: 'CC',
+      auth: 'oauthClientCredentials',
+      clientId: 'CID',
+      loginUrl: 'https://acme.my.salesforce.com',
+    });
+    await expect(connect(c, new MemorySecretStore())).rejects.toThrow(/No clientSecret/);
+  });
+
+  it('sfCli connect uses the CLI session', async () => {
+    const c = ConnectionSchema.parse({ name: 'S', auth: 'sfCli', alias: 'saral-dev' });
+    const display = vi.fn(async () => ({
+      accessToken: 'AT',
+      instanceUrl: 'https://a.my.salesforce.com',
+    }));
+    const { session } = await connect(c, new MemorySecretStore(), { sfOrgDisplay: display });
+    expect(display).toHaveBeenCalledWith('saral-dev');
+    expect(session).toEqual({
+      instanceUrl: 'https://a.my.salesforce.com',
+      accessToken: 'AT',
+      apiVersion: '62.0',
+    });
+  });
+});
+
+describe('sfOrgDisplay', () => {
+  const exec = (stdout: string, stderr = '', code = 0) =>
+    vi.fn(async () => ({ stdout, stderr, code }));
+
+  it('parses sf org display --json', async () => {
+    const e = exec(
+      JSON.stringify({
+        status: 0,
+        result: { accessToken: '00Dx!x', instanceUrl: 'https://a', username: 'u' },
+      }),
+    );
+    await expect(sfOrgDisplay('dev', e)).resolves.toEqual({
+      accessToken: '00Dx!x',
+      instanceUrl: 'https://a',
+      username: 'u',
+    });
+    expect(e).toHaveBeenCalledWith('sf', ['org', 'display', '--target-org', 'dev', '--json']);
+  });
+
+  it('strips ANSI colours from sf output', async () => {
+    const coloured = `[97m${JSON.stringify({ status: 0, result: { accessToken: '00Dx!AQ.t', instanceUrl: 'https://a' } })}[39m`;
+    await expect(sfOrgDisplay('dev', exec(coloured))).resolves.toMatchObject({
+      accessToken: '00Dx!AQ.t',
+    });
+  });
+
+  it('falls back to show-access-token when org display hides the token', async () => {
+    const hidden = JSON.stringify({
+      status: 0,
+      result: { accessToken: '[REDACTED]', instanceUrl: 'https://a' },
+    });
+    const token = JSON.stringify({ status: 0, result: { accessToken: '00Dx!AQ.real' } });
+    const e = vi
+      .fn()
+      .mockResolvedValueOnce({ stdout: hidden, stderr: '', code: 0 })
+      .mockResolvedValueOnce({ stdout: token, stderr: '', code: 0 });
+    await expect(sfOrgDisplay('dev', e)).resolves.toMatchObject({
+      accessToken: '00Dx!AQ.real',
+      instanceUrl: 'https://a',
+    });
+    expect(e).toHaveBeenLastCalledWith('sf', [
+      'org',
+      'auth',
+      'show-access-token',
+      '--target-org',
+      'dev',
+      '--json',
+    ]);
+  });
+
+  it('explains a missing session and a missing CLI', async () => {
+    await expect(
+      sfOrgDisplay(
+        'dev',
+        exec(JSON.stringify({ status: 1, message: 'No authorization found' }), '', 1),
+      ),
+    ).rejects.toThrow(/sf org login web --alias dev/);
+    await expect(
+      sfOrgDisplay('dev', exec('', "'sf' is not recognized as an internal or external command", 1)),
+    ).rejects.toThrow(/Install the Salesforce CLI/);
+  });
+
+  it('rejects unsafe aliases before running anything', async () => {
+    const e = exec('{}');
+    await expect(sfOrgDisplay('dev & calc', e)).rejects.toThrow(/Invalid/);
+    expect(e).not.toHaveBeenCalled();
   });
 });
 

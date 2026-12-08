@@ -89,21 +89,21 @@ describe('connection handlers', () => {
     const h = createHandlers({ getAppInfo: () => info, connections: { secrets } });
     const root = await tempProject();
     const saved = await h['connection:save'](root, {
-      connection: { name: 'Dev', auth: 'password', username: 'u@x' },
-      secrets: { password: 'hunter2', securityToken: 'TOK' },
+      connection: { name: 'Dev', auth: 'oauthWeb', clientId: 'CID' },
+      secrets: { refreshToken: 'hunter2', clientSecret: 'TOK' },
     });
-    expect(saved.storedSecrets).toEqual(['password', 'securityToken']);
+    expect(saved.storedSecrets).toEqual(['refreshToken', 'clientSecret']);
     const yaml = await readFile(join(root, 'connections/Dev.yaml'), 'utf8');
     expect(yaml).not.toContain('hunter2');
     expect(yaml).not.toContain('TOK');
 
     await h['connection:save'](root, {
-      connection: { name: 'Dev2', auth: 'password', username: 'u@x' },
+      connection: { name: 'Dev2', auth: 'oauthWeb', clientId: 'CID' },
       secrets: {},
       previousName: 'Dev',
     });
-    expect(await secrets.get('Dev2', 'password')).toBe('hunter2');
-    expect(await secrets.get('Dev', 'password')).toBeNull();
+    expect(await secrets.get('Dev2', 'refreshToken')).toBe('hunter2');
+    expect(await secrets.get('Dev', 'refreshToken')).toBeNull();
     expect((await h['connection:list'](root)).map((c) => c.path)).toEqual([
       'connections/Dev2.yaml',
     ]);
@@ -118,7 +118,7 @@ describe('connection handlers', () => {
     const root = await tempProject();
     await expect(
       h['connection:save'](root, {
-        connection: { name: 'X', auth: 'password', username: 'u', password: 'leak' },
+        connection: { name: 'X', auth: 'oauthWeb', clientId: 'C', clientSecret: 'leak' },
         secrets: {},
       }),
     ).rejects.toThrow();
@@ -148,7 +148,7 @@ describe('connection handlers', () => {
     });
     const root = await tempProject();
     await h['connection:save'](root, {
-      connection: { name: 'Dev', auth: 'password', username: 'u@x' },
+      connection: { name: 'Dev', auth: 'sfCli', alias: 'saral-dev' },
       secrets: {},
     });
     expect(await h['connection:test'](root, 'Dev')).toEqual({

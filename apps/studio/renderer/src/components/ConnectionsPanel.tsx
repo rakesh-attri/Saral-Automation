@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ConnectionDto, OrgInfoDto } from '../../../shared/ipc';
 
-type Auth = 'password' | 'oauthWeb' | 'oauthJwt';
+type Auth = 'oauthWeb' | 'oauthJwt' | 'oauthClientCredentials' | 'sfCli';
 
 interface Draft {
   name: string;
@@ -12,34 +12,33 @@ interface Draft {
   clientId: string;
   callbackPort: string;
   certPath: string;
+  alias: string;
 }
 
 const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
-  password: [
-    { key: 'password', label: 'Password' },
-    { key: 'securityToken', label: 'Security token' },
-  ],
-  oauthWeb: [],
-  oauthJwt: [
-    { key: 'privateKey', label: 'Private key (PEM, optional — else read from cert path)' },
-  ],
+  oauthWeb: [{ key: 'clientSecret', label: 'Consumer secret (only if the app requires it)' }],
+  oauthJwt: [{ key: 'privateKey', label: 'Private key (PEM, optional � else read from key file)' }],
+  oauthClientCredentials: [{ key: 'clientSecret', label: 'Consumer secret' }],
+  sfCli: [],
 };
 
 const AUTH_LABEL: Record<Auth, string> = {
-  password: 'Username + password',
   oauthWeb: 'OAuth web (browser sign-in)',
   oauthJwt: 'OAuth JWT (certificate)',
+  oauthClientCredentials: 'OAuth client credentials',
+  sfCli: 'Salesforce CLI alias',
 };
 
 const empty: Draft = {
   name: '',
-  auth: 'password',
+  auth: 'sfCli',
   loginUrl: 'https://login.salesforce.com',
   apiVersion: '62.0',
   username: '',
   clientId: '',
   callbackPort: '1717',
   certPath: '',
+  alias: '',
 };
 
 function toDraft(d: ConnectionDto): Draft {
@@ -54,6 +53,7 @@ function toDraft(d: ConnectionDto): Draft {
     clientId: 'clientId' in c ? c.clientId : '',
     callbackPort: c.auth === 'oauthWeb' ? String(c.callbackPort) : '1717',
     certPath: c.auth === 'oauthJwt' ? c.certPath : '',
+    alias: c.auth === 'sfCli' ? c.alias : '',
   };
 }
 
@@ -65,8 +65,10 @@ function toConnection(d: Draft): Record<string, unknown> {
     apiVersion: d.apiVersion,
   };
   switch (d.auth) {
-    case 'password':
-      return { ...base, username: d.username };
+    case 'sfCli':
+      return { ...base, alias: d.alias };
+    case 'oauthClientCredentials':
+      return { ...base, clientId: d.clientId };
     case 'oauthWeb':
       return { ...base, clientId: d.clientId, callbackPort: Number(d.callbackPort) };
     case 'oauthJwt':
@@ -246,18 +248,29 @@ export function ConnectionsPanel({ root }: { root: string }) {
               ))}
             </select>
           </label>
-          <label>
-            Login URL <input value={d.loginUrl} onChange={set('loginUrl')} required />
-          </label>
+          {d.auth !== 'sfCli' && (
+            <label>
+              {d.auth === 'oauthClientCredentials' ? 'My Domain URL' : 'Login URL'}{' '}
+              <input value={d.loginUrl} onChange={set('loginUrl')} required />
+            </label>
+          )}
           <label>
             API version <input value={d.apiVersion} onChange={set('apiVersion')} required />
           </label>
-          {d.auth !== 'oauthWeb' && (
+          {d.auth === 'sfCli' && (
+            <label>
+              CLI alias <input value={d.alias} onChange={set('alias')} required />
+              <span className="muted">
+                Uses the session from: sf org login web --alias {d.alias || '<alias>'}
+              </span>
+            </label>
+          )}
+          {d.auth === 'oauthJwt' && (
             <label>
               Username <input value={d.username} onChange={set('username')} required />
             </label>
           )}
-          {d.auth !== 'password' && (
+          {d.auth !== 'sfCli' && (
             <label>
               Client ID (consumer key){' '}
               <input value={d.clientId} onChange={set('clientId')} required />
@@ -270,7 +283,7 @@ export function ConnectionsPanel({ root }: { root: string }) {
           )}
           {d.auth === 'oauthJwt' && (
             <label>
-              Certificate key path <input value={d.certPath} onChange={set('certPath')} required />
+              Private key file <input value={d.certPath} onChange={set('certPath')} required />
             </label>
           )}
           {SECRET_FIELDS[d.auth].map((f) => (

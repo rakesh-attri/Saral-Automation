@@ -116,6 +116,7 @@ export async function authorizeWeb(
     throw e;
   }
   const code = await cb.code;
+  const clientSecret = await secrets.get(secretRefOf(c), 'clientSecret');
   const t = await requestToken(
     c.loginUrl,
     {
@@ -124,6 +125,7 @@ export async function authorizeWeb(
       client_id: c.clientId,
       redirect_uri: redirectUri(c.callbackPort),
       code_verifier: pkce.verifier,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
     },
     opts.fetch,
   );

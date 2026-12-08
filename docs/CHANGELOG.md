@@ -13,10 +13,12 @@
 - Spec's "edit raw test" deferred: M1 viewer is read-only by request. No Dev-org e2e for M1.
 
 ## M2 — Connections, keychain, frontdoor login (2026-12-08)
-- `packages/model`: connections gain `apiVersion` (default 62.0) and `secretRef` on every type; typed secret keys per auth (`password`/`securityToken`, `refreshToken`, `privateKey`).
-- `packages/metadata` (jsforce v3): `connect()` for username/password+token, OAuth JWT bearer (RS256 assertion, key from keychain or `certPath`) and OAuth Web (refresh token); `authorizeWeb()` runs the web-server flow with PKCE S256 and a local `localhost:<callbackPort>/callback` redirect, storing the refresh token. `testConnection()` returns org name, org id, user, API version. Secrets only via `KeytarSecretStore` (service `SaralAutomation`); errors redact secrets and `sid`.
+- Connection types: OAuth Web (PKCE S256 + local loopback redirect, refresh token in keychain), OAuth JWT Bearer (key file or keychain key), OAuth Client Credentials (My Domain URL required), Salesforce CLI alias (`sf org display`, falling back to `sf org auth show-access-token` when the CLI hides the token; ANSI colour stripped from CLI output).
+- Username/password/security-token login removed (SOAP `login()` and the OAuth password flow): Salesforce is retiring SOAP `login()`, and the Dev org rejects it with "SOAP Login Disabled". `auth: password` YAML no longer validates.
+- `packages/model`: connections gain `apiVersion` (default 62.0) and `secretRef` on every type; typed secret keys per auth; CLI aliases restricted to letters, digits and `. @ + - _`.
+- `packages/metadata` (jsforce v3): `connect()`, `authorizeWeb()`, `testConnection()` (org name, org id, user, API version), `KeytarSecretStore` (service `SaralAutomation`); errors redact secrets and `sid`.
 - `packages/engine`: `launchLoggedIn()` starts Chromium with a Playwright persistent context and logs in through `frontdoor.jsp?sid=…` straight to Lightning home.
-- Studio: Connections panel (add / edit / rename / delete, write-only secret fields, Test connection result card, Authorize… for OAuth web, Open browser). New `connection:*` IPC channels; secret values never cross to the renderer. keytar is rebuilt for Electron on install (`@electron/rebuild`), and jsforce / playwright / keytar stay external to the main bundle.
-- e2e: `pnpm e2e` (`e2e/m2-connection.spec.ts`) connects with `SARAL_SF_USERNAME`, `SARAL_SF_PASSWORD`, `SARAL_SF_TOKEN` (optional `SARAL_SF_LOGIN_URL`) and asserts Lightning home is open; it skips when the variables are missing. Run `pnpm e2e:install` once for Chromium.
+- Studio: Connections panel (add / edit / rename / delete, write-only secret fields, Test connection result card, Authorize… for OAuth web, Open browser); `connection:*` IPC channels; secret values never reach the renderer. keytar is rebuilt for Electron on install; jsforce / playwright / keytar stay external to the main bundle.
+- Docs: `docs/connections-setup.md` (External Client App setup, callback `http://localhost:<port>/callback`, scopes `api refresh_token web`); spec §4 Connections updated.
+- e2e (`pnpm e2e`): uses `SARAL_SF_CLI_ALIAS`, else `SARAL_SF_CLIENT_ID` + `SARAL_SF_USERNAME` + `SARAL_SF_JWT_KEY_FILE`; skips otherwise. **Passed against the Dev org via CLI alias**; the JWT path is covered by unit tests only.
 - Deferred: "login as" user and Experience Cloud / portal users.
-- Not yet verified against the Dev org: the e2e was skipped in this environment (no `SARAL_SF_*` set).

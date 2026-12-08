@@ -11,4 +11,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # packages/locators unit tests drive a real Chromium against HTML fixtures.
+      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test

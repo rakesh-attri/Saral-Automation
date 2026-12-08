@@ -1,1 +1,58 @@
+import type { PageContext, Target } from '@saral/model';
+import type { Page } from 'playwright';
+import { adapterFor, type AdapterContext, type FieldAdapter } from './adapters';
+import { pageLocale, type LocaleInfo } from './locale';
+import { resolve } from './resolve';
+import type { ResolveOptions, Resolved } from './types';
+
 export const PACKAGE_NAME = '@saral/locators';
+export * from './types';
+export * from './scope';
+export * from './strategies';
+export * from './resolve';
+export * from './adapters';
+export * from './locale';
+export * from './deepQuery';
+
+export interface FieldHandle {
+  resolved: Resolved;
+  adapter: FieldAdapter;
+  set(value: string): Promise<void>;
+  setByIndex(index: number): Promise<string>;
+  clear(): Promise<void>;
+  read(): Promise<string>;
+}
+
+export interface FieldHandleOptions extends ResolveOptions {
+  locale?: LocaleInfo;
+  /** Per-action timeout for the adapter. Default 10 s. */
+  actionTimeoutMs?: number;
+}
+
+/** Resolves an `sfField` target and binds the type adapter chosen from its metadata. */
+export async function fieldHandle(
+  target: Extract<Target, { kind: 'sfField' }>,
+  pageContext: PageContext,
+  page: Page,
+  opts: FieldHandleOptions = {},
+): Promise<FieldHandle> {
+  const resolved = await resolve(target, pageContext, page, opts);
+  const adapter = await adapterFor(resolved.field, resolved);
+  const ctx: AdapterContext = {
+    page,
+    resolved,
+    locale: opts.locale ?? (await pageLocale(page)),
+    timeoutMs: opts.actionTimeoutMs ?? 10_000,
+  };
+  return {
+    resolved,
+    adapter,
+    set: (v) => adapter.set(ctx, v),
+    setByIndex: (i) => {
+      if (!adapter.setByIndex) throw new Error(`${adapter.kind} fields have no index selection`);
+      return adapter.setByIndex(ctx, i);
+    },
+    clear: () => adapter.clear(ctx),
+    read: () => adapter.read(ctx),
+  };
+}

@@ -184,6 +184,9 @@ importers:
       '@saral/engine':
         specifier: workspace:*
         version: link:packages/engine
+      '@saral/locators':
+        specifier: workspace:*
+        version: link:packages/locators
       '@saral/metadata':
         specifier: workspace:*
         version: link:packages/metadata
@@ -308,6 +311,13 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/locators:
+    dependencies:
+      '@saral/model':
+        specifier: workspace:*
+        version: link:../model
+      playwright:
+        specifier: ^1.65.2
+        version: 1.65.2
     devDependencies:
       '@types/node':
         specifier: ^26.6.11

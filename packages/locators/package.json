@@ -9,6 +9,10 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
+  "dependencies": {
+    "@saral/model": "workspace:*",
+    "playwright": "^1.65.2"
+  },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "vitest": "^5.1.2"

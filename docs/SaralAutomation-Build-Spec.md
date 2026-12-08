@@ -92,7 +92,7 @@ my-project/
 ## 4. Metadata engine (`packages/metadata`)
 
 ### Connections
-Username/password + token, OAuth Web flow (PKCE, local redirect), OAuth JWT (cert), "login as" user, Experience Cloud / portal user. Refresh tokens and passwords go to the OS keychain via `keytar`.
+OAuth Web Server flow (PKCE, local loopback redirect `http://localhost:<port>/callback`, refresh token stored), OAuth JWT Bearer (key file path + consumer key + username), OAuth Client Credentials (My Domain URL + consumer key/secret), and Salesforce CLI alias (instance URL from `sf org display --target-org <alias> --json`, access token from `sf org auth show-access-token` when the CLI hides it). Later: "login as" user, Experience Cloud / portal user. Username/password/security-token login (SOAP `login()` or the OAuth password flow) is not supported — Salesforce is retiring it. Refresh tokens, consumer secrets and private keys go to the OS keychain via `keytar`. Setup guide: `docs/connections-setup.md`.
 
 ### What to fetch per org
 | Data | API |

@@ -1,0 +1,89 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ConnectionDto, SaralBridge } from '../../../shared/ipc';
+import { ConnectionsPanel } from './ConnectionsPanel';
+
+const dto: ConnectionDto = {
+  path: 'connections/AdminDev.yaml',
+  connection: {
+    name: 'AdminDev',
+    auth: 'oauthJwt',
+    loginUrl: 'https://login.salesforce.com',
+    apiVersion: '62.0',
+    clientId: 'CID',
+    username: 'admin@example.dev',
+    certPath: 'certs/server.key',
+  },
+  storedSecrets: [],
+};
+
+function install(over: Partial<SaralBridge>) {
+  window.saral = {
+    listConnections: vi.fn().mockResolvedValue([dto]),
+    saveConnection: vi.fn().mockResolvedValue(dto),
+    testConnection: vi.fn(),
+    ...over,
+  } as unknown as SaralBridge;
+}
+
+describe('ConnectionsPanel', () => {
+  it('tests a connection and shows org name, id, user and API version', async () => {
+    install({
+      testConnection: vi.fn().mockResolvedValue({
+        orgName: 'Acme Dev',
+        orgId: '00D000000000001',
+        username: 'admin@example.dev',
+        apiVersion: '62.0',
+        instanceUrl: 'https://acme.my.salesforce.com',
+      }),
+    });
+    render(<ConnectionsPanel root="/p" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText('Acme Dev')).toBeInTheDocument();
+    expect(screen.getByText('00D000000000001')).toBeInTheDocument();
+    expect(screen.getAllByText('admin@example.dev').length).toBeGreaterThan(0);
+    expect(screen.getByText('62.0')).toBeInTheDocument();
+    expect(window.saral.testConnection).toHaveBeenCalledWith('/p', 'AdminDev');
+  });
+
+  it('adds a client-credentials connection; the secret goes to save, write-only', async () => {
+    install({ listConnections: vi.fn().mockResolvedValue([]) });
+    const onFilesChanged = vi.fn();
+    render(<ConnectionsPanel root="/p" onFilesChanged={onFilesChanged} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Mine' } });
+    fireEvent.change(screen.getByLabelText(/^Type/), {
+      target: { value: 'oauthClientCredentials' },
+    });
+    fireEvent.change(screen.getByLabelText(/^My Domain URL/), {
+      target: { value: 'https://acme.my.salesforce.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Client ID/), { target: { value: 'CID' } });
+    fireEvent.change(screen.getByLabelText(/^Consumer secret/), { target: { value: 'cs' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(onFilesChanged).toHaveBeenCalledTimes(1));
+    expect(window.saral.saveConnection).toHaveBeenCalledWith('/p', {
+      connection: {
+        name: 'Mine',
+        auth: 'oauthClientCredentials',
+        loginUrl: 'https://acme.my.salesforce.com',
+        apiVersion: '62.0',
+        clientId: 'CID',
+      },
+      secrets: { clientSecret: 'cs' },
+    });
+  });
+
+  it('shows errors from main without the IPC prefix', async () => {
+    install({
+      testConnection: vi
+        .fn()
+        .mockRejectedValue(
+          new Error("Error invoking remote method 'connection:test': Error: No clientSecret"),
+        ),
+    });
+    render(<ConnectionsPanel root="/p" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^No clientSecret$/);
+  });
+});

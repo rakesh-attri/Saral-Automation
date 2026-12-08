@@ -10,7 +10,15 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@saral/model": "workspace:*",
+    "better-sqlite3": "^13.2.0",
+    "jsforce": "^3.13.4",
+    "keytar": "^7.9.0",
+    "zod": "^4.6.7"
   }
 }

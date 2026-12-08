@@ -1,0 +1,333 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import type { ConnectionDto, OrgInfoDto } from '../../../shared/ipc';
+
+type Auth = 'oauthWeb' | 'oauthJwt' | 'oauthClientCredentials' | 'sfCli';
+
+interface Draft {
+  name: string;
+  auth: Auth;
+  loginUrl: string;
+  apiVersion: string;
+  username: string;
+  clientId: string;
+  callbackPort: string;
+  certPath: string;
+  alias: string;
+}
+
+const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
+  oauthWeb: [{ key: 'clientSecret', label: 'Consumer secret (only if the app requires it)' }],
+  oauthJwt: [{ key: 'privateKey', label: 'Private key (PEM, optional � else read from key file)' }],
+  oauthClientCredentials: [{ key: 'clientSecret', label: 'Consumer secret' }],
+  sfCli: [],
+};
+
+const AUTH_LABEL: Record<Auth, string> = {
+  oauthWeb: 'OAuth web (browser sign-in)',
+  oauthJwt: 'OAuth JWT (certificate)',
+  oauthClientCredentials: 'OAuth client credentials',
+  sfCli: 'Salesforce CLI alias',
+};
+
+const empty: Draft = {
+  name: '',
+  auth: 'sfCli',
+  loginUrl: 'https://login.salesforce.com',
+  apiVersion: '62.0',
+  username: '',
+  clientId: '',
+  callbackPort: '1717',
+  certPath: '',
+  alias: '',
+};
+
+function toDraft(d: ConnectionDto): Draft {
+  const c = d.connection;
+  return {
+    ...empty,
+    name: c.name,
+    auth: c.auth,
+    loginUrl: c.loginUrl,
+    apiVersion: c.apiVersion,
+    username: 'username' in c ? c.username : '',
+    clientId: 'clientId' in c ? c.clientId : '',
+    callbackPort: c.auth === 'oauthWeb' ? String(c.callbackPort) : '1717',
+    certPath: c.auth === 'oauthJwt' ? c.certPath : '',
+    alias: c.auth === 'sfCli' ? c.alias : '',
+  };
+}
+
+function toConnection(d: Draft): Record<string, unknown> {
+  const base = {
+    name: d.name.trim(),
+    auth: d.auth,
+    loginUrl: d.loginUrl,
+    apiVersion: d.apiVersion,
+  };
+  switch (d.auth) {
+    case 'sfCli':
+      return { ...base, alias: d.alias };
+    case 'oauthClientCredentials':
+      return { ...base, clientId: d.clientId };
+    case 'oauthWeb':
+      return { ...base, clientId: d.clientId, callbackPort: Number(d.callbackPort) };
+    case 'oauthJwt':
+      return { ...base, clientId: d.clientId, username: d.username, certPath: d.certPath };
+  }
+}
+
+const message = (e: unknown) =>
+  String((e as Error).message ?? e).replace(
+    /^Error invoking remote method '[^']+': (Error: )?/,
+    '',
+  );
+
+interface Props {
+  root: string;
+  /** Called after a connection file is added, renamed or deleted, so the explorer can refresh. */
+  onFilesChanged?: () => void;
+}
+
+export function ConnectionsPanel({ root, onFilesChanged }: Props) {
+  const [items, setItems] = useState<ConnectionDto[]>([]);
+  const [editing, setEditing] = useState<{
+    draft: Draft;
+    previous?: string;
+    stored: string[];
+  } | null>(null);
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<{ name: string; org: OrgInfoDto } | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+
+  const refresh = () =>
+    window.saral.listConnections(root).then(setItems, (e) => setError(message(e)));
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the project changes
+  }, [root]);
+
+  const run = async (label: string, fn: () => Promise<void>) => {
+    setBusy(label);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const save = (ev: FormEvent) => {
+    ev.preventDefault();
+    if (!editing) return;
+    void run('save', async () => {
+      const filled = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''));
+      await window.saral.saveConnection(root, {
+        connection: toConnection(editing.draft),
+        secrets: filled,
+        ...(editing.previous ? { previousName: editing.previous } : {}),
+      });
+      setEditing(null);
+      setSecrets({});
+      await refresh();
+      onFilesChanged?.();
+    });
+  };
+
+  const set = (k: keyof Draft) => (e: { target: { value: string } }) =>
+    setEditing((s) => (s ? { ...s, draft: { ...s.draft, [k]: e.target.value } } : s));
+
+  const d = editing?.draft;
+  return (
+    <div className="connections" role="region" aria-label="Connections">
+      <h2>Connections</h2>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <ul className="conn-list">
+        {items.map((it) => {
+          const c = it.connection;
+          return (
+            <li key={c.name}>
+              <strong>{c.name}</strong> <span className="muted">{AUTH_LABEL[c.auth]}</span>
+              {'username' in c && <span className="muted"> · {c.username}</span>}
+              <span className="spacer" />
+              <button
+                disabled={!!busy}
+                onClick={() =>
+                  void run(`test:${c.name}`, async () => {
+                    setInfo({ name: c.name, org: await window.saral.testConnection(root, c.name) });
+                  })
+                }
+              >
+                {busy === `test:${c.name}` ? 'Testing…' : 'Test connection'}
+              </button>
+              {c.auth === 'oauthWeb' && (
+                <button
+                  disabled={!!busy}
+                  onClick={() =>
+                    void run(`auth:${c.name}`, async () => {
+                      await window.saral.authorizeConnection(root, c.name);
+                      await refresh();
+                    })
+                  }
+                >
+                  {it.storedSecrets.includes('refreshToken') ? 'Re-authorize…' : 'Authorize…'}
+                </button>
+              )}
+              <button
+                disabled={!!busy}
+                onClick={() =>
+                  void run(`open:${c.name}`, async () => {
+                    const r = await window.saral.openOrgBrowser(root, c.name);
+                    setOpened(`${c.name}: browser open at ${r.url}`);
+                  })
+                }
+              >
+                Open browser
+              </button>
+              <button
+                disabled={!!busy}
+                onClick={() => {
+                  setSecrets({});
+                  setEditing({ draft: toDraft(it), previous: c.name, stored: it.storedSecrets });
+                }}
+              >
+                Edit
+              </button>
+              <button
+                disabled={!!busy}
+                onClick={() =>
+                  void run(`del:${c.name}`, async () => {
+                    if (!window.confirm(`Delete connection ${c.name} and its keychain entries?`))
+                      return;
+                    await window.saral.deleteConnection(root, c.name);
+                    await refresh();
+                    onFilesChanged?.();
+                  })
+                }
+              >
+                Delete
+              </button>
+            </li>
+          );
+        })}
+        {items.length === 0 && <li className="muted">No connections yet.</li>}
+      </ul>
+      {!editing && (
+        <button onClick={() => setEditing({ draft: { ...empty }, stored: [] })}>
+          Add connection
+        </button>
+      )}
+
+      {info && (
+        <dl className="org-info" aria-label="Connection result">
+          <dt>Connection</dt>
+          <dd>{info.name}</dd>
+          <dt>Org name</dt>
+          <dd>{info.org.orgName}</dd>
+          <dt>Org ID</dt>
+          <dd>{info.org.orgId}</dd>
+          <dt>User</dt>
+          <dd>{info.org.username}</dd>
+          <dt>API version</dt>
+          <dd>{info.org.apiVersion}</dd>
+        </dl>
+      )}
+      {opened && <p className="muted">{opened}</p>}
+
+      {editing && d && (
+        <form className="conn-form" onSubmit={save} aria-label="Connection form">
+          <label>
+            Name <input value={d.name} onChange={set('name')} required />
+          </label>
+          <label>
+            Type{' '}
+            <select value={d.auth} onChange={set('auth')}>
+              {(Object.keys(AUTH_LABEL) as Auth[]).map((a) => (
+                <option key={a} value={a}>
+                  {AUTH_LABEL[a]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {d.auth !== 'sfCli' && (
+            <label>
+              {d.auth === 'oauthClientCredentials' ? 'My Domain URL' : 'Login URL'}{' '}
+              <input value={d.loginUrl} onChange={set('loginUrl')} required />
+            </label>
+          )}
+          <label>
+            API version <input value={d.apiVersion} onChange={set('apiVersion')} required />
+          </label>
+          {d.auth === 'sfCli' && (
+            <label>
+              CLI alias <input value={d.alias} onChange={set('alias')} required />
+              <span className="muted">
+                Uses the session from: sf org login web --alias {d.alias || '<alias>'}
+              </span>
+            </label>
+          )}
+          {d.auth === 'oauthJwt' && (
+            <label>
+              Username <input value={d.username} onChange={set('username')} required />
+            </label>
+          )}
+          {d.auth !== 'sfCli' && (
+            <label>
+              Client ID (consumer key){' '}
+              <input value={d.clientId} onChange={set('clientId')} required />
+            </label>
+          )}
+          {d.auth === 'oauthWeb' && (
+            <label>
+              Callback port <input value={d.callbackPort} onChange={set('callbackPort')} required />
+            </label>
+          )}
+          {d.auth === 'oauthJwt' && (
+            <label>
+              Private key file <input value={d.certPath} onChange={set('certPath')} required />
+            </label>
+          )}
+          {SECRET_FIELDS[d.auth].map((f) => (
+            <label key={f.key}>
+              {f.label}{' '}
+              {f.key === 'privateKey' ? (
+                <textarea
+                  value={secrets[f.key] ?? ''}
+                  onChange={(e) => setSecrets((s) => ({ ...s, [f.key]: e.target.value }))}
+                />
+              ) : (
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={secrets[f.key] ?? ''}
+                  placeholder={
+                    editing.stored.includes(f.key) ? 'Stored in keychain — leave blank to keep' : ''
+                  }
+                  onChange={(e) => setSecrets((s) => ({ ...s, [f.key]: e.target.value }))}
+                />
+              )}
+            </label>
+          ))}
+          <p className="muted">
+            Secrets are saved only in the OS keychain, never in project files.
+          </p>
+          <div>
+            <button type="submit" disabled={!!busy}>
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

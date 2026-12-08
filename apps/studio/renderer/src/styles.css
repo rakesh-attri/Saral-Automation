@@ -113,3 +113,124 @@ button {
 .problems code {
   color: #b42318;
 }
+.connections .conn-list {
+  list-style: none;
+  padding: 0;
+}
+.connections .conn-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+.connections .spacer {
+  flex: 1;
+}
+.conn-form {
+  display: grid;
+  gap: 8px;
+  max-width: 520px;
+  margin-top: 12px;
+}
+.conn-form label {
+  display: grid;
+  gap: 2px;
+}
+.org-info {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  background: #f0f7f0;
+  border: 1px solid #c8e1c8;
+}
+.org-info dd {
+  margin: 0;
+}
+.small {
+  font-size: 12px;
+}
+.org-browser {
+  display: grid;
+  grid-template-columns: minmax(320px, 2fr) 3fr;
+  gap: 16px;
+  height: 100%;
+}
+.org-browser-tree {
+  overflow: auto;
+  border-right: 1px solid #e5e7eb;
+  padding-right: 12px;
+}
+.org-browser-tree .toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.org-browser-tree input[type='search'] {
+  width: 100%;
+  padding: 4px 8px;
+  margin-bottom: 8px;
+  box-sizing: border-box;
+}
+.org-browser-detail {
+  overflow: auto;
+}
+.org-browser-detail dt {
+  font-weight: 600;
+  margin-top: 6px;
+}
+.org-browser-detail dd {
+  margin-left: 0;
+}
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.chip {
+  font-size: 11px;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: 8px;
+  background: #e8eefb;
+  color: #1f3f7a;
+}
+.picklist {
+  padding-left: 18px;
+}
+.layout-section table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.layout-section td {
+  border: 1px solid #e5e7eb;
+  padding: 4px 6px;
+  vertical-align: top;
+  width: 50%;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 30%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dialog {
+  background: #fff;
+  border-radius: 6px;
+  padding: 16px 20px;
+  width: 460px;
+}
+.dialog .radio {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

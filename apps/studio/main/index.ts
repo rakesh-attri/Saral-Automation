@@ -1,10 +1,16 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { KeytarSecretStore } from '@saral/metadata';
+import { launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
 import { fileRecentStore } from './recent';
-import type { IpcChannel } from '../shared/ipc';
+import { METADATA_PROGRESS, type IpcChannel } from '../shared/ipc';
+
+/** One browser per connection profile: a persistent profile dir can only be open once. */
+const browsers = new Map<string, LoggedInBrowser>();
 
 function registerIpc(): void {
+  const secrets = new KeytarSecretStore();
   const handlers = createHandlers({
     getAppInfo: () => ({
       name: 'SaralAutomation Studio',
@@ -26,6 +32,28 @@ function registerIpc(): void {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     recent: fileRecentStore(join(app.getPath('userData'), 'recent-projects.json')),
+    metadata: {
+      secrets,
+      emit: (e) => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.send(METADATA_PROGRESS, e);
+      },
+    },
+    connections: {
+      secrets,
+      openExternal: (url) => shell.openExternal(url),
+      launchBrowser: async (session, profile) => {
+        await browsers
+          .get(profile)
+          ?.context.close()
+          .catch(() => undefined);
+        const b = await launchLoggedIn(session, {
+          userDataDir: join(app.getPath('userData'), 'browser', profile),
+        });
+        browsers.set(profile, b);
+        b.context.on('close', () => browsers.delete(profile));
+        return new URL(b.page.url()).pathname;
+      },
+    },
   });
   for (const [channel, handler] of Object.entries(handlers) as [
     IpcChannel,

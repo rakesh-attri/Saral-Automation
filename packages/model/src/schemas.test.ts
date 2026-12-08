@@ -56,9 +56,19 @@ describe('schemas', () => {
   });
 
   it('rejects secrets in connections', () => {
-    const ok = { name: 'A', auth: 'password', username: 'u@x.dev' };
+    const ok = { name: 'A', auth: 'oauthWeb', clientId: 'CID' };
     expect(ConnectionSchema.safeParse(ok).success).toBe(true);
-    expect(ConnectionSchema.safeParse({ ...ok, password: 'hunter2' }).success).toBe(false);
+    expect(ConnectionSchema.safeParse({ ...ok, clientSecret: 'hunter2' }).success).toBe(false);
+    expect(ConnectionSchema.safeParse({ name: 'P', auth: 'password', username: 'u' }).success).toBe(
+      false,
+    );
+    expect(
+      ConnectionSchema.safeParse({ name: 'C', auth: 'sfCli', alias: 'dev; rm -rf' }).success,
+    ).toBe(false);
+    expect(
+      ConnectionSchema.safeParse({ name: 'C', auth: 'oauthClientCredentials', clientId: 'x' })
+        .success,
+    ).toBe(false);
     expect(
       ConnectionSchema.safeParse({
         name: 'J',

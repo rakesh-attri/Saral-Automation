@@ -88,8 +88,19 @@ export const ValueSchema = z.strictObject({
   expr: z.string(),
 });
 
+export const AssertOpSchema = z.enum([
+  'equals',
+  'contains',
+  'matches',
+  'notEquals',
+  'notContains',
+  'empty',
+  'notEmpty',
+]);
+export type AssertOp = z.infer<typeof AssertOpSchema>;
+
 export const AssertionSchema = z.strictObject({
-  op: z.enum(['equals', 'contains', 'matches', 'notEquals', 'empty', 'notEmpty']),
+  op: AssertOpSchema,
   expected: z.string().optional(),
   saveTo: z.string().optional(),
 });
@@ -102,11 +113,28 @@ export const FlagsSchema = z.strictObject({
   typeSlowly: z.boolean().default(false),
   clearBeforeSet: z.boolean().default(false),
 });
+export type WaitMode = z.infer<typeof WaitModeSchema>;
+
+/** Parameters for non-auto waits: element/text take an expression, sleep takes `ms`. */
+export const CustomWaitSchema = z.strictObject({
+  kind: z.enum(['element', 'text', 'sleep', 'pageLoad', 'lightningIdle']),
+  /** Element: a semantic target is not available here, so text/label to wait for. */
+  value: z.string().optional(),
+  ms: z.number().int().nonnegative().optional(),
+});
+export type CustomWait = z.infer<typeof CustomWaitSchema>;
+
 export const WaitsSchema = z.strictObject({
   before: WaitModeSchema.default('auto'),
   after: WaitModeSchema.default('auto'),
   timeoutMs: z.number().int().positive().default(30000),
+  pollMs: z.number().int().positive().default(100),
+  /** Wait for the field to settle after `set` (dependent picklists, formula refresh). */
+  waitForRefresh: z.boolean().default(false),
+  beforeCustom: CustomWaitSchema.optional(),
+  afterCustom: CustomWaitSchema.optional(),
 });
+export type Waits = z.infer<typeof WaitsSchema>;
 export const StepOptionsSchema = z.strictObject({
   screenshot: z.enum(['never', 'onFailure', 'always', 'beforeAfter']).default('onFailure'),
   continueOnFail: z.boolean().default(false),
@@ -114,7 +142,12 @@ export const StepOptionsSchema = z.strictObject({
   disabled: z.boolean().default(false),
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
+  /** Store the step's result (read value, record id, query rows…) in this test variable. */
+  saveTo: z.string().optional(),
+  scrollIntoView: z.boolean().default(true),
+  highlight: z.boolean().default(false),
 });
+export type StepOptions = z.infer<typeof StepOptionsSchema>;
 
 const stepBase = { id: StepIdSchema, label: z.string().optional() };
 
@@ -125,11 +158,130 @@ export const UiActionStepSchema = z.strictObject({
   interaction: InteractionSchema,
   value: ValueSchema.optional(),
   assertion: AssertionSchema.optional(),
+  /** Read attribute / assert state: attribute name or state (visible, enabled, required, readOnly). */
+  attribute: z.string().optional(),
+  /** Context-menu item label (rightClick), drag target (dragTo). */
+  menuItem: z.string().optional(),
+  dragTarget: TargetSchema.optional(),
   flags: FlagsSchema.prefault({}),
   waits: WaitsSchema.prefault({}),
   options: StepOptionsSchema.prefault({}),
 });
 export type UiActionStep = z.infer<typeof UiActionStepSchema>;
+
+const common = {
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none' }),
+  options: StepOptionsSchema.prefault({}),
+};
+
+export const UiConnectStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.connect'),
+  connection: NameSchema,
+  ...common,
+  // Login (session + browser launch + frontdoor) takes longer than a normal step.
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 120000 }),
+});
+export type UiConnectStep = z.infer<typeof UiConnectStepSchema>;
+
+export const NavigateTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('app'), app: NameSchema }),
+  z.strictObject({ kind: z.literal('objectHome'), object: ApiNameSchema }),
+  z.strictObject({
+    kind: z.literal('new'),
+    object: ApiNameSchema,
+    recordType: z.string().nullable().default(null),
+  }),
+  z.strictObject({
+    kind: z.literal('record'),
+    object: ApiNameSchema,
+    /** Expression: literal id or `{variable}`. */
+    recordId: z.string().min(1),
+    mode: z.enum(['view', 'edit']).default('view'),
+  }),
+  z.strictObject({ kind: z.literal('url'), url: z.string().min(1) }),
+]);
+export type NavigateTarget = z.infer<typeof NavigateTargetSchema>;
+
+export const UiNavigateStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.navigate'),
+  connection: NameSchema,
+  to: NavigateTargetSchema,
+  ...common,
+});
+export type UiNavigateStep = z.infer<typeof UiNavigateStepSchema>;
+
+export const SfCreateStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.create'),
+  connection: NameSchema,
+  object: ApiNameSchema,
+  /** Field API name → expression. */
+  fields: z.record(z.string(), z.string()),
+  ...common,
+});
+export type SfCreateStep = z.infer<typeof SfCreateStepSchema>;
+
+export const SfQueryStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.query'),
+  connection: NameSchema,
+  soql: z.string().min(1),
+  ...common,
+});
+export type SfQueryStep = z.infer<typeof SfQueryStepSchema>;
+
+export const SfDeleteStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.delete'),
+  connection: NameSchema,
+  object: ApiNameSchema,
+  /** Expression yielding one id, a list of ids, or `;`-separated ids. */
+  ids: z.string().min(1),
+  ...common,
+});
+export type SfDeleteStep = z.infer<typeof SfDeleteStepSchema>;
+
+export const VariableScopeSchema = z.enum(['test', 'callable', 'plan', 'env']);
+export type VariableScope = z.infer<typeof VariableScopeSchema>;
+
+export const SetValuesStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('setValues'),
+  values: z
+    .array(
+      z.strictObject({
+        name: z.string().regex(/^[A-Za-z_][\w]*$/, 'Variable names are letters, digits and _'),
+        expr: z.string(),
+        scope: VariableScopeSchema.default('test'),
+      }),
+    )
+    .min(1),
+  ...common,
+});
+export type SetValuesStep = z.infer<typeof SetValuesStepSchema>;
+
+export const AssertStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('assert'),
+  actual: z.string(),
+  op: AssertOpSchema,
+  expected: z.string().optional(),
+  message: z.string().optional(),
+  ...common,
+});
+export type AssertStep = z.infer<typeof AssertStepSchema>;
+
+export type LeafStep =
+  | UiActionStep
+  | UiConnectStep
+  | UiNavigateStep
+  | SfCreateStep
+  | SfQueryStep
+  | SfDeleteStep
+  | SetValuesStep
+  | AssertStep;
 
 export interface UiOnScreenStep {
   id: string;
@@ -146,7 +298,7 @@ export interface GroupStep {
   name: string;
   steps: Step[];
 }
-export type Step = UiOnScreenStep | UiActionStep | GroupStep;
+export type Step = UiOnScreenStep | GroupStep | LeafStep;
 
 type StepArray = z.ZodDefault<z.ZodArray<z.ZodType<Step, unknown>>>;
 
@@ -170,7 +322,18 @@ const GroupObject = z.strictObject({
 });
 
 /** Discriminated on `type` so errors point inside the matching step instead of at the whole step. */
-const StepUnion = z.discriminatedUnion('type', [UiOnScreenObject, UiActionStepSchema, GroupObject]);
+const StepUnion = z.discriminatedUnion('type', [
+  UiOnScreenObject,
+  GroupObject,
+  UiActionStepSchema,
+  UiConnectStepSchema,
+  UiNavigateStepSchema,
+  SfCreateStepSchema,
+  SfQueryStepSchema,
+  SfDeleteStepSchema,
+  SetValuesStepSchema,
+  AssertStepSchema,
+]);
 
 export const UiOnScreenStepSchema = UiOnScreenObject as unknown as z.ZodType<
   UiOnScreenStep,
@@ -183,7 +346,19 @@ export const StepSchema: z.ZodType<Step, unknown> = StepUnion as unknown as z.Zo
   unknown
 >;
 
-export const STEP_TYPES = ['ui.onScreen', 'ui.action', 'group'] as const;
+export const STEP_TYPES = [
+  'ui.onScreen',
+  'group',
+  'ui.action',
+  'ui.connect',
+  'ui.navigate',
+  'sf.create',
+  'sf.query',
+  'sf.delete',
+  'setValues',
+  'assert',
+] as const;
+export type StepType = (typeof STEP_TYPES)[number];
 
 export function isContainer(step: Step): step is UiOnScreenStep | GroupStep {
   return 'steps' in step;

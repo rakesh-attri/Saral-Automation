@@ -1,0 +1,143 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve as resolvePath } from 'node:path';
+import { KeytarSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
+import type { Connection, TestCase, VariableScope } from '@saral/model';
+import type { LoggedInBrowser } from './browser';
+import { RunContext, type RunEvent, type RunSettings } from './context';
+import type { ExprFunction } from './expr';
+import {
+  findProjectRoot,
+  loadConnection,
+  loadEnvironment,
+  loadProject,
+  loadTestCase,
+} from './project';
+import type { ExecutorRegistry } from './registry';
+import type { TestResult } from './result';
+import { runSteps } from './runner';
+import { VariableStore } from './variables';
+
+export interface RunOptions {
+  registry: ExecutorRegistry;
+  /** Default: the folder above the test holding `saral.project.yaml`. */
+  projectRoot?: string;
+  /** Default: OS keychain. */
+  secrets?: SecretStore;
+  /** Connection definitions by name, overriding `connections/*.yaml` (CI, e2e). */
+  connections?: Record<string, Connection>;
+  /** Default: project browser setting. */
+  headless?: boolean;
+  /** Results folder. Default `<project>/results/<timestamp>-<testId>`. */
+  outDir?: string;
+  autoRetries?: number;
+  retryDelayMs?: number;
+  actionTimeoutMs?: number;
+  userDataDir?: string;
+  /** Extra variables per scope (plan/callable values from callers). */
+  variables?: Partial<Record<VariableScope, Record<string, unknown>>>;
+  functions?: Record<string, ExprFunction>;
+  onEvent?: (e: RunEvent) => void;
+  /** Reuse an open browser (Builder); it is not closed after the run. */
+  browser?: { connection: string; browser: LoggedInBrowser };
+  /** Override metadata loading (Builder shares its open cache; tests use fakes). */
+  openMetadata?: (connection: string) => Promise<MetadataService>;
+  /** Leave launched browsers open (debugging). */
+  keepBrowserOpen?: boolean;
+}
+
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+
+/** Runs an already-loaded test case. */
+export async function runTestCase(
+  test: TestCase,
+  opts: RunOptions & {
+    projectRoot: string;
+    environment?: string | null;
+    file?: string | null;
+    connectionAliases?: Record<string, string>;
+    browserHeadless?: boolean;
+  },
+): Promise<TestResult> {
+  const outDir = opts.outDir ?? join(opts.projectRoot, 'results', `${stamp()}-${test.id}`);
+  await mkdir(outDir, { recursive: true });
+  const settings: RunSettings = {
+    autoRetries: opts.autoRetries ?? 0,
+    retryDelayMs: opts.retryDelayMs ?? 1000,
+    headless: opts.headless ?? opts.browserHeadless ?? false,
+    outDir,
+    actionTimeoutMs: opts.actionTimeoutMs ?? 30_000,
+    ...(opts.userDataDir ? { userDataDir: opts.userDataDir } : {}),
+  };
+  const vars = new VariableStore(opts.variables ?? {});
+  for (const [k, v] of Object.entries(test.parameters ?? {}))
+    if (vars.get(k) === undefined) vars.set(k, v, 'test');
+  const ctx = new RunContext({
+    test,
+    registry: opts.registry,
+    secrets: opts.secrets ?? new KeytarSecretStore(),
+    projectRoot: opts.projectRoot,
+    settings,
+    variables: vars,
+    connectionAliases: opts.connectionAliases ?? {},
+    resolveConnection: async (name) =>
+      opts.connections?.[name] ?? loadConnection(opts.projectRoot, name),
+    runSteps,
+    ...(opts.functions ? { functions: opts.functions } : {}),
+    ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
+    ...(opts.browser ? { browser: opts.browser } : {}),
+    ...(opts.openMetadata ? { openMetadata: opts.openMetadata } : {}),
+  });
+  const started = new Date();
+  let out: Awaited<ReturnType<typeof runSteps>> = { results: [], failed: false };
+  let error: TestResult['error'];
+  try {
+    out = await runSteps(test.steps, ctx);
+  } catch (e) {
+    const err = e as Error;
+    error = { name: err.name, message: ctx.redact(err.message) };
+  } finally {
+    if (!opts.keepBrowserOpen) await ctx.close();
+  }
+  const result: TestResult = {
+    testId: test.id,
+    name: test.name,
+    file: opts.file ?? null,
+    environment: opts.environment ?? null,
+    status: out.failed || error ? 'failed' : 'passed',
+    startedAt: started.toISOString(),
+    durationMs: Date.now() - started.getTime(),
+    steps: out.results,
+    variables: ctx.vars.scope('test'),
+    ...(error ? { error } : {}),
+    outDir,
+  };
+  await writeFile(join(outDir, 'result.json'), JSON.stringify(result, null, 2));
+  return result;
+}
+
+/**
+ * Loads `<test>.test.yaml`, the environment and its connections, and runs the test.
+ * Returns a structured result per step (screenshots in `<outDir>/screenshots`).
+ */
+export async function runTest(
+  testPath: string,
+  environment: string | null,
+  opts: RunOptions,
+): Promise<TestResult> {
+  const file = resolvePath(testPath);
+  const root = opts.projectRoot ?? (await findProjectRoot(dirname(file)));
+  const project = await loadProject(root);
+  const envName = environment ?? project.defaultEnvironment ?? null;
+  const env = envName ? await loadEnvironment(root, envName) : null;
+  const test = await loadTestCase(file, root);
+  const variables = { ...opts.variables, env: { ...env?.variables, ...opts.variables?.env } };
+  return runTestCase(test, {
+    ...opts,
+    projectRoot: root,
+    environment: envName,
+    file,
+    connectionAliases: env?.connections ?? {},
+    browserHeadless: project.browser.headless,
+    variables,
+  });
+}

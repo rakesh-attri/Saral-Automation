@@ -40,12 +40,38 @@ export function describeStep(s: Step): string {
         return `${cap(s.interaction)} ${target} ${s.assertion.op}${s.assertion.expected !== undefined ? ` "${s.assertion.expected}"` : ''}`;
       return `${cap(s.interaction)} ${target}`;
     }
+    case 'ui.connect':
+      return `Connect: ${s.connection}`;
+    case 'ui.navigate': {
+      const t = s.to;
+      const where =
+        t.kind === 'app'
+          ? `app ${t.app}`
+          : t.kind === 'objectHome'
+            ? `${t.object} home`
+            : t.kind === 'new'
+              ? `new ${t.object}`
+              : t.kind === 'record'
+                ? `${t.object} ${t.recordId}`
+                : t.url;
+      return `Navigate: ${where}`;
+    }
+    case 'sf.create':
+      return `Create ${s.object} (${s.connection})`;
+    case 'sf.query':
+      return `Query: ${s.soql}`;
+    case 'sf.delete':
+      return `Delete ${s.object} ${s.ids}`;
+    case 'setValues':
+      return `Set ${s.values.map((v) => `${v.name} = "${v.expr}"`).join(', ')}`;
+    case 'assert':
+      return `Assert ${s.actual} ${s.op}${s.expected !== undefined ? ` "${s.expected}"` : ''}`;
   }
 }
 
 function StepNode({ step }: { step: Step }) {
   const children = 'steps' in step ? step.steps : [];
-  const disabled = step.type === 'ui.action' && step.options.disabled;
+  const disabled = 'options' in step && step.options.disabled;
   return (
     <li role="treeitem" aria-selected={false} className={disabled ? 'disabled' : undefined}>
       <span className={`step ${step.type.replace('.', '-')}`}>

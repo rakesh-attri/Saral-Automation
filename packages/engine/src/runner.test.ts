@@ -1,0 +1,194 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { MemorySecretStore } from '@saral/metadata';
+import { TestCaseSchema, type Step } from '@saral/model';
+import {
+  AssertionFailedError,
+  ExecutorRegistry,
+  VariableStore,
+  assertValue,
+  check,
+  flattenResults,
+  runTestCase,
+  withTimeout,
+  type StepExecutor,
+} from './index';
+
+/** Fake executors keyed on step types, so the runner can be tested without a browser. */
+function registry(behaviour: (step: Step, attempt: number) => Promise<unknown>) {
+  const attempts = new Map<string, number>();
+  const leaf = (type: Step['type']): StepExecutor => ({
+    type,
+    schema: z.any(),
+    async execute(step, ctx) {
+      const n = (attempts.get(step.id) ?? 0) + 1;
+      attempts.set(step.id, n);
+      if (step.type === 'setValues')
+        for (const v of step.values) ctx.setVar(v.name, ctx.value(v.expr), v.scope);
+      return { output: await behaviour(step, n) };
+    },
+  });
+  const container = (type: Step['type']): StepExecutor => ({
+    type,
+    schema: z.any(),
+    async execute(step, ctx) {
+      const { results, failed } = await ctx.runSteps((step as { steps: Step[] }).steps);
+      return { children: results, failed };
+    },
+  });
+  return {
+    attempts,
+    registry: new ExecutorRegistry()
+      .register(leaf('setValues'))
+      .register(leaf('assert'))
+      .register(container('group')),
+  };
+}
+
+const sv = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  type: 'setValues',
+  values: [{ name: id, expr: `v-${id}` }],
+  ...extra,
+});
+
+async function run(
+  steps: unknown[],
+  behaviour: (s: Step, n: number) => Promise<unknown>,
+  opts = {},
+) {
+  const test = TestCaseSchema.parse({ id: 't_run', name: 'Runner', steps });
+  const r = registry(behaviour);
+  const root = await mkdtemp(join(tmpdir(), 'saral-runner-'));
+  const result = await runTestCase(test, {
+    registry: r.registry,
+    projectRoot: root,
+    secrets: new MemorySecretStore(),
+    retryDelayMs: 1,
+    ...opts,
+  });
+  return { result, attempts: r.attempts };
+}
+
+describe('runner', () => {
+  it('runs steps in order, stores outputs and variables', async () => {
+    const { result } = await run(
+      [sv('s_a'), sv('s_b', { options: { saveTo: 'out' } })],
+      async (s) => s.id,
+    );
+    expect(result.status).toBe('passed');
+    expect(result.steps.map((s) => s.status)).toEqual(['passed', 'passed']);
+    expect(result.variables).toMatchObject({ s_a: 'v-s_a', s_b: 'v-s_b', out: 's_b' });
+    expect(result.steps[1]?.output).toBe('s_b');
+  });
+
+  it('stops at the first failure; continueOnFail keeps going but the test fails', async () => {
+    const boom = async (s: Step) => {
+      if (s.id.startsWith('s_x')) throw new Error(`bad ${s.id}`);
+    };
+    const stop = await run([sv('s_x1'), sv('s_b')], boom);
+    expect(stop.result.status).toBe('failed');
+    expect(stop.result.steps).toHaveLength(1);
+    expect(stop.result.steps[0]?.error?.message).toBe('bad s_x1');
+    const cont = await run([sv('s_x1', { options: { continueOnFail: true } }), sv('s_b')], boom);
+    expect(cont.result.steps.map((s) => s.status)).toEqual(['failed', 'passed']);
+    expect(cont.result.status).toBe('failed');
+  });
+
+  it('retries per step and from the auto-retry setting', async () => {
+    const flaky = async (s: Step, n: number) => {
+      if (n < 3) throw new Error(`flaky ${s.id}`);
+    };
+    const own = await run([sv('s_a', { options: { retries: 2 } })], flaky);
+    expect(own.result.steps[0]).toMatchObject({ status: 'passed', attempts: 3 });
+    const none = await run([sv('s_a')], flaky);
+    expect(none.result.steps[0]).toMatchObject({ status: 'failed', attempts: 1 });
+    const auto = await run([sv('s_a')], flaky, { autoRetries: 2 });
+    expect(auto.result.steps[0]).toMatchObject({ status: 'passed', attempts: 3 });
+  });
+
+  it('times out slow steps', async () => {
+    const { result } = await run(
+      [sv('s_a', { waits: { timeoutMs: 50 } })],
+      () => new Promise((r) => setTimeout(r, 1000)),
+    );
+    expect(result.steps[0]?.error?.name).toBe('StepTimeoutError');
+  });
+
+  it('skips disabled steps and nests container results', async () => {
+    const { result } = await run(
+      [
+        {
+          id: 's_g',
+          type: 'group',
+          name: 'G',
+          steps: [sv('s_a'), sv('s_b', { options: { disabled: true } })],
+        },
+        { id: 's_g2', type: 'group', name: 'G2', steps: [sv('s_x')] },
+      ],
+      async (s) => {
+        if (s.id === 's_x') throw new Error('child failed');
+      },
+    );
+    expect(result.steps[0]?.children.map((c) => c.status)).toEqual(['passed', 'skipped']);
+    expect(result.steps[1]?.status).toBe('failed');
+    expect(flattenResults(result.steps).map((s) => s.id)).toEqual([
+      's_g',
+      's_a',
+      's_b',
+      's_g2',
+      's_x',
+    ]);
+  });
+
+  it('evaluates expressions against env and test variables', async () => {
+    const { result } = await run(
+      [
+        {
+          id: 's_a',
+          type: 'setValues',
+          values: [{ name: 'greeting', expr: 'Hi {who} {Upper(who)}' }],
+        },
+      ],
+      async () => undefined,
+      { variables: { env: { who: 'ada' } } },
+    );
+    expect(result.variables['greeting']).toBe('Hi ada ADA');
+  });
+
+  it('withTimeout resolves fast work', async () => {
+    await expect(withTimeout(Promise.resolve(1), 100)).resolves.toBe(1);
+  });
+});
+
+describe('variables', () => {
+  it('looks up test → callable → plan → env; case-insensitive fallback', () => {
+    const v = new VariableStore({ env: { a: 'env', b: 'env' }, plan: { a: 'plan' } });
+    v.set('a', 'test');
+    expect(v.get('a')).toBe('test');
+    expect(v.get('b')).toBe('env');
+    expect(v.get('B')).toBe('env');
+    expect(v.scopeOf('a')).toBe('test');
+    expect(v.snapshot()).toEqual({ a: 'test', b: 'env' });
+    expect(v.get('zzz')).toBeUndefined();
+  });
+});
+
+describe('assertions', () => {
+  it('compares as trimmed text', () => {
+    expect(check(' New ', 'equals', 'New')).toBe(true);
+    expect(check(5, 'equals', '5')).toBe(true);
+    expect(check('abc', 'contains', 'b')).toBe(true);
+    expect(check('abc', 'notContains', 'x')).toBe(true);
+    expect(check('abc', 'matches', '^a.c$')).toBe(true);
+    expect(check('', 'empty')).toBe(true);
+    expect(check('x', 'notEmpty')).toBe(true);
+    expect(check('x', 'notEquals', 'y')).toBe(true);
+    expect(() => assertValue('Open', 'equals', 'New', 'Status')).toThrow(
+      new AssertionFailedError('Status: expected "Open" to equal "New"', 'Open', 'New'),
+    );
+  });
+});

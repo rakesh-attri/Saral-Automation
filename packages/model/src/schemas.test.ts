@@ -50,6 +50,71 @@ describe('schemas', () => {
     expect(StepSchema.safeParse({ ...action, id: 'bad id' }).success).toBe(false);
   });
 
+  it('parses the M5 step types with defaults', () => {
+    const steps = [
+      { id: 's_c', type: 'ui.connect', connection: 'A' },
+      {
+        id: 's_n',
+        type: 'ui.navigate',
+        connection: 'A',
+        to: { kind: 'record', object: 'Lead', recordId: '{id}' },
+      },
+      { id: 's_q', type: 'sf.query', connection: 'A', soql: 'SELECT Id FROM Lead' },
+      { id: 's_k', type: 'sf.create', connection: 'A', object: 'Lead', fields: { LastName: 'X' } },
+      { id: 's_d', type: 'sf.delete', connection: 'A', object: 'Lead', ids: '{id}' },
+      { id: 's_v', type: 'setValues', values: [{ name: 'x', expr: '1' }] },
+      { id: 's_a', type: 'assert', actual: '{x}', op: 'notContains', expected: '2' },
+    ].map((x) => StepSchema.parse(x));
+    expect(steps.map((x) => x.type)).toEqual([
+      'ui.connect',
+      'ui.navigate',
+      'sf.query',
+      'sf.create',
+      'sf.delete',
+      'setValues',
+      'assert',
+    ]);
+    const nav = steps[1];
+    if (nav?.type !== 'ui.navigate' || nav.to.kind !== 'record') throw new Error('bad parse');
+    expect(nav.to.mode).toBe('view');
+    expect(nav.waits).toMatchObject({ before: 'none', after: 'none' });
+    const sv = steps[5];
+    if (sv?.type !== 'setValues') throw new Error('bad parse');
+    expect(sv.values[0]?.scope).toBe('test');
+    expect(() => StepSchema.parse({ id: 's_v', type: 'setValues', values: [] })).toThrow();
+    expect(() =>
+      StepSchema.parse({ id: 's_v', type: 'setValues', values: [{ name: 'bad name', expr: '' }] }),
+    ).toThrow(/Variable names/);
+    expect(() =>
+      StepSchema.parse({
+        id: 's_n',
+        type: 'ui.navigate',
+        connection: 'A',
+        to: { kind: 'nowhere' },
+      }),
+    ).toThrow();
+  });
+
+  it('accepts custom waits and step options', () => {
+    const s = StepSchema.parse({
+      ...action,
+      waits: {
+        before: 'custom',
+        beforeCustom: { kind: 'text', value: 'Saved' },
+        after: 'sleep',
+        afterCustom: { kind: 'sleep', ms: 500 },
+      },
+      options: { saveTo: 'v', highlight: true },
+    });
+    if (s.type !== 'ui.action') throw new Error('bad parse');
+    expect(s.waits).toMatchObject({
+      pollMs: 100,
+      waitForRefresh: false,
+      beforeCustom: { kind: 'text' },
+    });
+    expect(s.options).toMatchObject({ saveTo: 'v', highlight: true, scrollIntoView: true });
+  });
+
   it('rejects duplicate step ids', () => {
     const r = TestCaseSchema.safeParse({ id: 't_1', name: 'x', steps: [action, action] });
     expect(r.success).toBe(false);

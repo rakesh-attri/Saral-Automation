@@ -1,0 +1,194 @@
+import type { FieldMeta, LayoutMeta, LayoutMode, PageContext, Target } from '@saral/model';
+import type { Locator, Page } from 'playwright';
+import { activeScope } from './scope';
+import { BUTTON_CHAIN, FIELD_CHAIN, compoundKey } from './strategies';
+import type { MetadataSource, ResolveOptions, Resolved, StrategyName } from './types';
+
+export class LocatorNotFoundError extends Error {
+  constructor(
+    readonly target: Target,
+    readonly tried: StrategyName[],
+    detail: string,
+  ) {
+    super(`Could not locate ${describeTarget(target)} (tried ${tried.join(' → ')}): ${detail}`);
+    this.name = 'LocatorNotFoundError';
+  }
+}
+
+export function describeTarget(t: Target): string {
+  switch (t.kind) {
+    case 'sfField':
+      return `field ${t.object}.${t.field}`;
+    case 'sfButton':
+      return `button "${t.name}"`;
+    default:
+      return t.kind;
+  }
+}
+
+export function layoutModeFor(ctx: PageContext): LayoutMode {
+  return ctx.mode === 'edit' ? 'Edit' : ctx.mode === 'view' ? 'View' : 'Create';
+}
+
+/** Label of the layout item that holds `field` (compound items such as "Name" or "Address" included). */
+export function layoutItemLabel(layout: LayoutMeta | null, field: string): string | null {
+  const f = field.toLowerCase();
+  for (const s of layout?.sections ?? [])
+    for (const row of s.rows)
+      for (const item of row)
+        if (item.fields.some((x) => x.toLowerCase() === f)) return item.label || null;
+  return null;
+}
+
+/** Whether `field` shares its layout item with others (Name, Address): resolve a sub-input inside. */
+function isCompound(layout: LayoutMeta | null, field: string): boolean {
+  const f = field.toLowerCase();
+  for (const s of layout?.sections ?? [])
+    for (const row of s.rows)
+      for (const item of row)
+        if (item.fields.some((x) => x.toLowerCase() === f)) return item.fields.length > 1;
+  return false;
+}
+
+interface Labels {
+  field: FieldMeta | null;
+  itemLabel: string | null;
+  fieldLabel: string | null;
+  subField: string | null;
+}
+
+async function labelsFor(
+  object: string,
+  fieldName: string,
+  ctx: PageContext,
+  md: MetadataSource | undefined,
+  override: string | undefined,
+): Promise<Labels> {
+  const field = md ? await md.field(object, fieldName) : null;
+  const rt = ctx.recordType && /^012/.test(ctx.recordType) ? ctx.recordType : null;
+  const layout = md ? await md.layout(object, layoutModeFor(ctx), rt).catch(() => null) : null;
+  const itemLabel = override ?? layoutItemLabel(layout, fieldName);
+  const compound =
+    isCompound(layout, fieldName) || ((!layout || !itemLabel) && compoundKey(fieldName) !== null);
+  return {
+    field,
+    itemLabel,
+    fieldLabel: field?.label ?? null,
+    subField: compound ? compoundKey(field?.apiName ?? fieldName) : null,
+  };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Exactly one visible match, or null. */
+async function single(loc: Locator | null): Promise<Locator | null> {
+  if (!loc) return null;
+  const vis = loc.filter({ visible: true });
+  return (await vis.count()) === 1 ? vis : null;
+}
+
+/**
+ * Resolves a semantic target to a Playwright locator using the ordered strategy chain (spec §5),
+ * inside the active context (topmost modal → active console sub-tab → active page).
+ * Polls the whole chain until one strategy matches exactly one visible element, or times out.
+ */
+export async function resolve(
+  target: Target,
+  pageContext: PageContext,
+  page: Page,
+  opts: ResolveOptions = {},
+): Promise<Resolved> {
+  const timeout = opts.timeoutMs ?? 15_000;
+  const deadline = Date.now() + timeout;
+
+  if (target.kind === 'sfField') {
+    const labels = await labelsFor(
+      target.object,
+      target.field,
+      pageContext,
+      opts.metadata,
+      opts.label,
+    );
+    for (;;) {
+      const scope = await activeScope(page);
+      const tried: StrategyName[] = [];
+      for (const [name, candidates] of FIELD_CHAIN) {
+        for (const c of candidates) {
+          const hit = await single(
+            await c({
+              page,
+              scope: scope.locator,
+              object: target.object,
+              field: target.field,
+              itemLabel: labels.itemLabel,
+              fieldLabel: labels.fieldLabel,
+              pageObject: opts.pageObject,
+            }),
+          );
+          if (hit)
+            return {
+              locator: hit,
+              strategy: name,
+              tried,
+              scope: scope.kind,
+              label: labels.itemLabel ?? labels.fieldLabel,
+              field: labels.field,
+              // accessibleName yields the control itself, already the sub-input.
+              subField: name === 'accessibleName' ? null : labels.subField,
+            };
+        }
+        tried.push(name);
+      }
+      if (Date.now() >= deadline)
+        throw new LocatorNotFoundError(
+          target,
+          tried,
+          `no strategy matched exactly one visible element in the active ${scope.kind}` +
+            ` (labels: ${labels.itemLabel ?? '-'} / ${labels.fieldLabel ?? '-'})`,
+        );
+      await sleep(250);
+    }
+  }
+
+  if (target.kind === 'sfButton') {
+    let overflowOpened = false;
+    for (;;) {
+      const scope = await activeScope(page);
+      const tried: StrategyName[] = [];
+      for (const [name, candidates] of BUTTON_CHAIN) {
+        for (const c of candidates) {
+          const hit = await single(
+            await c({ page, scope: scope.locator, name: target.name, pageObject: opts.pageObject }),
+          );
+          if (hit)
+            return {
+              locator: hit,
+              strategy: name,
+              tried,
+              scope: scope.kind,
+              label: target.name,
+              field: null,
+              subField: null,
+            };
+        }
+        tried.push(name);
+      }
+      if (Date.now() >= deadline)
+        throw new LocatorNotFoundError(target, tried, `not found in the active ${scope.kind}`);
+      // Record actions beyond the first few live in the overflow menu; open it once and retry.
+      if (!overflowOpened) {
+        const more = scope.locator
+          .getByRole('button', { name: /^Show (\d+ )?more actions$/ })
+          .filter({ visible: true });
+        if ((await more.count()) > 0) {
+          overflowOpened = true;
+          await more.first().click();
+          continue;
+        }
+      }
+      await sleep(250);
+    }
+  }
+
+  throw new LocatorNotFoundError(target, [], `target kind "${target.kind}" arrives in M10`);
+}

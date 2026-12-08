@@ -1,0 +1,57 @@
+import type { FieldMeta, LayoutMeta, LayoutMode, PicklistMeta } from '@saral/model';
+import type { Locator, Page } from 'playwright';
+
+/** The metadata the locator engine needs. `MetadataService` from @saral/metadata satisfies it. */
+export interface MetadataSource {
+  field(object: string, field: string): Promise<FieldMeta | null>;
+  layout(object: string, mode: LayoutMode, recordTypeId?: string | null): Promise<LayoutMeta>;
+  picklist?(
+    object: string,
+    field: string,
+    recordTypeId?: string | null,
+  ): Promise<PicklistMeta | null>;
+}
+
+/** Names of the strategies in resolution order (spec §5). */
+export const FIELD_STRATEGIES = [
+  'selectionName',
+  'fieldName',
+  'layoutLabel',
+  'accessibleName',
+  'pageObject',
+] as const;
+export const BUTTON_STRATEGIES = ['buttonName', 'accessibleName', 'pageObject'] as const;
+export type StrategyName = (typeof FIELD_STRATEGIES)[number] | (typeof BUTTON_STRATEGIES)[number];
+
+/** User-defined fallback (from a page object); gets the active scope and returns a locator. */
+export type PageObjectResolver = (scope: Locator, page: Page) => Locator | Promise<Locator>;
+
+export interface ResolveOptions {
+  metadata?: MetadataSource;
+  /** Overall time budget for the strategy chain (polls until one matches). Default 15 s. */
+  timeoutMs?: number;
+  pageObject?: PageObjectResolver;
+  /** Explicit label override (otherwise layout item label, then field label). */
+  label?: string;
+}
+
+export type ScopeKind = 'modal' | 'consoleTab' | 'page';
+
+export interface ScopeInfo {
+  kind: ScopeKind;
+  locator: Locator;
+}
+
+export interface Resolved {
+  /** Host element for the target: the layout item for a field, the button itself for a button. */
+  locator: Locator;
+  strategy: StrategyName;
+  /** Strategies tried before the winner, in order. */
+  tried: StrategyName[];
+  scope: ScopeKind;
+  /** Label used for label-based strategies. */
+  label: string | null;
+  field: FieldMeta | null;
+  /** Compound sub-field key (`firstName`, `street`, …) when the field lives inside Name / Address. */
+  subField: string | null;
+}

@@ -14,12 +14,15 @@
     "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
     "test": "vitest run",
     "e2e": "playwright test",
-    "e2e:install": "playwright install chromium"
+    "e2e:install": "playwright install chromium",
+    "e2e:cleanup": "node scripts/e2e-cleanup.mjs",
+    "e2e:robustness": "node scripts/robustness-variants.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.65.2",
     "@saral/engine": "workspace:*",
+    "@saral/locators": "workspace:*",
     "@saral/metadata": "workspace:*",
     "@saral/model": "workspace:*",
     "@types/node": "^26.6.11",

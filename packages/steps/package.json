@@ -4,13 +4,24 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ui": "./src/ui.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@saral/engine": "workspace:*",
+    "@saral/locators": "workspace:*",
+    "@saral/metadata": "workspace:*",
+    "@saral/model": "workspace:*",
+    "playwright": "^1.65.2",
+    "react": "^19.3.1",
+    "zod": "^4.6.7"
   }
 }

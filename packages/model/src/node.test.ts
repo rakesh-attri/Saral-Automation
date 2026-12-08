@@ -21,7 +21,8 @@ describe('project fs', () => {
     expect(p.errors.map(String)).toEqual([]);
     expect(p.project?.name).toBe('Sample Project');
     const lead = p.tests['tests/lead/CreateLead.test.yaml'];
-    expect(lead?.steps).toHaveLength(2);
+    expect(lead?.steps).toHaveLength(12);
+    expect(lead?.steps.map((s) => s.type)).toContain('sf.delete');
     expect(Object.keys(p.plans)).toEqual(['plans/smoke.plan.yaml']);
   });
 

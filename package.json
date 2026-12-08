@@ -25,6 +25,7 @@
     "@saral/locators": "workspace:*",
     "@saral/metadata": "workspace:*",
     "@saral/model": "workspace:*",
+    "@saral/steps": "workspace:*",
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",

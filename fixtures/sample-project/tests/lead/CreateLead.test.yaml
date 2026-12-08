@@ -1,8 +1,26 @@
 id: t_lead01
 name: Create Lead
-description: Creates a Lead through the New Lead form and checks its status.
+description: >-
+  Creates a Lead through the New Lead form, checks it on the record page and through the API,
+  then deletes it.
 tags: [smoke, lead]
 steps:
+  - id: s_1a00
+    type: ui.connect
+    connection: AdminDev
+  - id: s_1a01
+    type: setValues
+    values:
+      - { name: lastName, expr: 'Tester {UniqueId()}' }
+      - { name: leadStatus, expr: 'Open - Not Contacted' }
+  - id: s_1a02
+    type: ui.navigate
+    connection: AdminDev
+    to: { kind: app, app: devedapp__Developer_Edition }
+  - id: s_1a03
+    type: ui.navigate
+    connection: AdminDev
+    to: { kind: new, object: Lead }
   - id: s_7f2a
     type: ui.onScreen
     connection: AdminDev
@@ -16,7 +34,7 @@ steps:
         type: ui.action
         target: { kind: sfField, object: Lead, field: LastName, section: null }
         interaction: set
-        value: { type: text, expr: 'Tester {UniqueId()}' }
+        value: { type: text, expr: '{lastName}' }
       - id: s_7f2c
         type: ui.action
         target: { kind: sfField, object: Lead, field: Company, section: null }
@@ -26,7 +44,7 @@ steps:
         type: ui.action
         target: { kind: sfField, object: Lead, field: Status, section: null }
         interaction: set
-        value: { type: picklist, expr: 'New' }
+        value: { type: picklist, expr: '{leadStatus}' }
         flags: { tabOff: false, pressEnter: false }
         waits: { before: auto, after: auto, timeoutMs: 30000 }
         options: { screenshot: onFailure, continueOnFail: false, retries: inherit, disabled: false }
@@ -34,6 +52,7 @@ steps:
         type: ui.action
         target: { kind: sfButton, object: Lead, name: SaveEdit }
         interaction: click
+        options: { screenshot: always, saveTo: leadId }
   - id: s_8a01
     type: ui.onScreen
     connection: AdminDev
@@ -46,4 +65,37 @@ steps:
         type: ui.action
         target: { kind: sfField, object: Lead, field: Status }
         interaction: assert
-        assertion: { op: equals, expected: 'New' }
+        assertion: { op: equals, expected: '{leadStatus}' }
+  - id: s_9b01
+    type: sf.query
+    connection: AdminDev
+    soql: "SELECT Id, LastName, Company, Status FROM Lead WHERE Id = '{leadId}'"
+    options: { saveTo: rows }
+  - id: s_9b02
+    type: assert
+    actual: '{Count(rows)}'
+    op: equals
+    expected: '1'
+    message: Lead exists
+  - id: s_9b03
+    type: assert
+    actual: '{rows.0.LastName} / {rows.0.Company} / {rows.0.Status}'
+    op: equals
+    expected: '{lastName} / {leadCompany} / {leadStatus}'
+    message: Lead fields saved
+  - id: s_9b04
+    type: sf.delete
+    connection: AdminDev
+    object: Lead
+    ids: '{leadId}'
+  - id: s_9b05
+    type: sf.query
+    connection: AdminDev
+    soql: "SELECT Id FROM Lead WHERE Id = '{leadId}'"
+    options: { saveTo: remaining }
+  - id: s_9b06
+    type: assert
+    actual: '{Count(remaining)}'
+    op: equals
+    expected: '0'
+    message: Lead deleted

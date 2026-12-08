@@ -1,1 +1,62 @@
+import {
+  ExecutorRegistry,
+  runTest as engineRunTest,
+  type RunOptions,
+  type TestResult,
+} from '@saral/engine';
+import { assert } from './assert/execute';
+import { group } from './group';
+import { sfCreate } from './sf-create/execute';
+import { sfDelete } from './sf-delete/execute';
+import { sfQuery } from './sf-query/execute';
+import { setValues } from './set-values/execute';
+import { uiAction } from './ui-action/execute';
+import { uiConnect } from './ui-connect/execute';
+import { uiNavigate } from './ui-navigate/execute';
+import { uiOnScreen } from './ui-on-screen/execute';
+
 export const PACKAGE_NAME = '@saral/steps';
+export {
+  uiConnect,
+  uiNavigate,
+  uiOnScreen,
+  uiAction,
+  sfCreate,
+  sfQuery,
+  sfDelete,
+  setValues,
+  assert,
+  group,
+};
+export { navigatePath } from './ui-navigate/execute';
+export { urlMatches, RECORD_URL } from './ui-on-screen/execute';
+export { stateOf, waitForSave } from './ui-action/execute';
+export { plainRecords, idList } from './sf-api';
+export type { StepUi } from './types';
+
+/** Registry with every built-in step type. */
+export function builtinRegistry(): ExecutorRegistry {
+  return new ExecutorRegistry()
+    .register(uiConnect)
+    .register(uiNavigate)
+    .register(uiOnScreen)
+    .register(uiAction)
+    .register(sfCreate)
+    .register(sfQuery)
+    .register(sfDelete)
+    .register(setValues)
+    .register(assert)
+    .register(group);
+}
+
+/** `runTest(path, env)` with the built-in steps. */
+export function runTest(
+  testPath: string,
+  environment: string | null,
+  opts: Partial<RunOptions> = {},
+): Promise<TestResult> {
+  return engineRunTest(testPath, environment, {
+    ...opts,
+    registry: opts.registry ?? builtinRegistry(),
+  });
+}

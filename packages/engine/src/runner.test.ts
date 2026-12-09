@@ -144,6 +144,18 @@ describe('runner', () => {
     ]);
   });
 
+  it('skips a disabled container without running its children', async () => {
+    const { result } = await run(
+      [{ id: 's_g', type: 'group', name: 'G', disabled: true, steps: [sv('s_a')] }, sv('s_b')],
+      async (s) => {
+        if (s.id === 's_a') throw new Error('should not run');
+      },
+    );
+    expect(result.status).toBe('passed');
+    expect(result.steps.map((s) => s.status)).toEqual(['skipped', 'passed']);
+    expect(result.steps[0]?.children).toEqual([]);
+  });
+
   it('evaluates expressions against env and test variables', async () => {
     const { result } = await run(
       [

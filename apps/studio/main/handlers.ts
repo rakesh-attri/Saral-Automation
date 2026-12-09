@@ -8,6 +8,7 @@ import { MemorySecretStore } from '@saral/metadata';
 import { createMetadataManager, type MetadataDeps } from './metadata';
 import { createBuilderHost, type BuilderDeps } from './builder';
 import { createTest, saveTest } from './tests';
+import { createDocumentStore, type DocumentStore } from './documents';
 
 export interface RecentStore {
   list(): Promise<string[]>;
@@ -22,7 +23,9 @@ export interface HandlerDeps {
   connections?: ConnectionDeps;
   metadata?: MetadataDeps;
   /** Builder host; `metadata` and `secrets` are wired from the handlers' own services. */
-  builder?: Omit<BuilderDeps, 'metadata' | 'secrets'>;
+  builder?: Omit<BuilderDeps, 'metadata' | 'secrets' | 'docs'>;
+  /** Open test documents, shared by tree edits and the Builder. */
+  docs?: DocumentStore;
 }
 
 const noRecent: RecentStore = { list: async () => [], add: async () => undefined };
@@ -35,12 +38,14 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     deps.metadata ?? { secrets: deps.connections?.secrets ?? new MemorySecretStore() },
   );
   const svc = md.service;
+  const docs = deps.docs ?? createDocumentStore({ emit: () => undefined });
   const builder = createBuilderHost({
     profileRoot: '.saral-builder-profiles',
     emit: () => undefined,
     ...deps.builder,
     secrets: deps.connections?.secrets ?? deps.metadata?.secrets ?? new MemorySecretStore(),
     metadata: svc,
+    docs,
   });
 
   const open = async (root: string) => {
@@ -97,6 +102,13 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     },
     'test:create': (root, input) => createTest(root, input),
     'test:save': (root, rel, test) => saveTest(root, rel, test),
+    'doc:open': (root, rel) => docs.open(root, rel),
+    'doc:apply': (root, rel, op) => docs.apply(root, rel, op),
+    'doc:undo': (root, rel) => docs.undo(root, rel),
+    'doc:redo': (root, rel) => docs.redo(root, rel),
+    'doc:save': (root, rel) => docs.save(root, rel),
+    'doc:discard': (root, rel) => docs.discard(root, rel ?? undefined),
+    'doc:dirty': (root) => docs.dirty(root).map((d) => d.relPath),
     'builder:launch': (root, conn, rel) => builder.launch(root, conn, rel),
     'builder:state': () => builder.state(),
     'builder:setTest': (rel) => builder.setTest(rel),

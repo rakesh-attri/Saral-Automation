@@ -9,6 +9,7 @@ import {
   UiActionStepSchema,
   UiNavigateStepSchema,
   UiOnScreenStepSchema,
+  describeType,
   ensureConnect,
   insertStep,
   insertTopLevel,
@@ -22,7 +23,7 @@ import {
 } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
 import { editsFromDraft, stepFromEdits } from '@saral/steps/builder';
-import { loadFile, loadProject, saveFile } from '@saral/model/node';
+import { loadProject } from '@saral/model/node';
 import { builtinRegistry } from '@saral/steps';
 import type {
   AcceptNavInput,
@@ -33,6 +34,7 @@ import type {
   LocatorTestDto,
 } from '../shared/ipc';
 import { testRelPath } from './tests';
+import { createDocumentStore, type DocumentStore } from './documents';
 
 /** What the host needs from a Builder session (the engine's `BuilderSession`, or a fake in tests). */
 export interface BuilderLike {
@@ -57,6 +59,8 @@ export interface BuilderDeps {
   emit: (e: BuilderEvent) => void;
   headless?: boolean;
   start?: (opts: BuilderSessionOptions) => Promise<BuilderLike>;
+  /** Open test documents; Builder edits land there (undoable, saved with the test). */
+  docs?: DocumentStore;
 }
 
 interface Active {
@@ -75,6 +79,7 @@ const RECORD_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 /** Hosts at most one Builder session (one Chromium window) for the open project. */
 export function createBuilderHost(deps: BuilderDeps) {
   const start = deps.start ?? ((o: BuilderSessionOptions) => BuilderSession.start(o));
+  const docs = deps.docs ?? createDocumentStore({ emit: () => undefined });
   let active: Active | null = null;
   // Add requests run one at a time: each reads, edits and saves the test file.
   let queue: Promise<unknown> = Promise.resolve();
@@ -97,13 +102,14 @@ export function createBuilderHost(deps: BuilderDeps) {
     queue = p.catch(() => undefined);
     return p;
   };
-  const edit = <R extends { test: TestCase }>(fn: (a: Active, test: TestCase) => R | Promise<R>) =>
+  /** An undoable edit of the Builder's test document (not written to disk until saved). */
+  const edit = <R extends { test: TestCase }>(
+    label: string | ((r: R) => string),
+    fn: (a: Active, test: TestCase) => R | Promise<R>,
+  ) =>
     serial(async (): Promise<R> => {
       const a = need();
-      const before = await loadFile(a.root, a.relPath, 'test');
-      const r = await fn(a, before);
-      if (r.test !== before) await saveFile(a.root, a.relPath, 'test', r.test);
-      return r;
+      return docs.edit(a.root, a.relPath, label, (test) => fn(a, test));
     });
 
   /** Offers to store the saved record's id (default {LastRecordId}). */
@@ -120,7 +126,9 @@ export function createBuilderHost(deps: BuilderDeps) {
     try {
       const e = editsFromDraft(draft);
       if (!e) return;
-      const r = await edit((a, test) => {
+      const t = e.target;
+      const name = t.kind === 'sfButton' || t.kind === 'sfAction' ? ` "${t.name}"` : '';
+      const r = await edit(`Record click${name}`, (a, test) => {
         const step = UiActionStepSchema.parse({ ...stepFromEdits(e), id: newStepId(test) });
         const ins = insertStep(test, step, {
           selectedId: a.cursor,
@@ -130,13 +138,11 @@ export function createBuilderHost(deps: BuilderDeps) {
         a.cursor = ins.stepId;
         return { test: ins.test, stepId: ins.stepId, relPath: a.relPath };
       });
-      const t = e.target;
       deps.emit({
         kind: 'recorded',
         relPath: r.relPath,
         stepId: r.stepId,
-        status:
-          `Recorded click ${t.kind === 'sfButton' || t.kind === 'sfAction' ? `"${t.name}"` : ''}`.trim(),
+        status: `Recorded click${name}`,
       });
       const rec = saved ? await saved : null;
       if (rec && active) offerSave(r.stepId, rec.object, rec.recordId);
@@ -195,12 +201,11 @@ export function createBuilderHost(deps: BuilderDeps) {
 
     /** Every Builder test starts by connecting: inserts `ui.connect` when missing. */
     async ensureConnect(): Promise<void> {
-      const r = await edit((a, test) => {
+      await edit('Add UI Connect', (a, test) => {
         const c = ensureConnect(test, a.connection);
         if (c.added && !a.cursor) a.cursor = c.stepId;
-        return { test: c.test, added: c.added, relPath: a.relPath };
+        return { test: c.test };
       });
-      if (r.added) deps.emit({ kind: 'testChanged', relPath: r.relPath });
     },
 
     setCursor(stepId: string | null): void {
@@ -219,7 +224,7 @@ export function createBuilderHost(deps: BuilderDeps) {
       input: AcceptNavInput,
       selectedId: string | null,
     ): Promise<{ test: TestCase; stepId: string }> {
-      return edit((a, test) => {
+      return edit(input.kind === 'navigate' ? 'Add UI Navigate' : 'Add On-Screen', (a, test) => {
         const page = PageContextSchema.parse(input.page);
         const id = newStepId(test);
         let step: Step;
@@ -256,7 +261,7 @@ export function createBuilderHost(deps: BuilderDeps) {
     ): Promise<{ test: TestCase }> {
       if (!VAR_NAME.test(name)) throw new Error('Variable names are letters, digits and _');
       if (!RECORD_ID.test(recordId)) throw new Error(`"${recordId}" is not a Salesforce record id`);
-      return edit((a, test) => {
+      return edit(`Store record id in ${name}`, (a, test) => {
         const next = setStepOption(test, stepId, { saveTo: name });
         a.session.setVar(name, recordId);
         return { test: next };
@@ -284,18 +289,22 @@ export function createBuilderHost(deps: BuilderDeps) {
     add(input: BuilderAddInput): Promise<BuilderAddResult> {
       return serial(async (): Promise<BuilderAddResult> => {
         const a = need();
-        const test = await loadFile(a.root, a.relPath, 'test');
-        const step = UiActionStepSchema.parse({
-          ...(input.step as object),
-          id: newStepId(test),
+        const r = await docs.edit(a.root, a.relPath, `Add ${describeType('ui.action')}`, (test) => {
+          const step = UiActionStepSchema.parse({
+            ...(input.step as object),
+            id: newStepId(test),
+          });
+          return {
+            ...insertStep(test, step, {
+              selectedId: input.selectedId,
+              pageContext: input.pageContext,
+              connection: a.connection,
+              wrap: input.wrap,
+            }),
+            step,
+          };
         });
-        const r = insertStep(test, step, {
-          selectedId: input.selectedId,
-          pageContext: input.pageContext,
-          connection: a.connection,
-          wrap: input.wrap,
-        });
-        await saveFile(a.root, a.relPath, 'test', r.test);
+        const step = r.step;
         a.cursor = r.stepId;
         if (!input.run) return { test: r.test, stepId: r.stepId, status: 'Added', passed: null };
         const done = await a.session.doStep(r.onScreen, step);

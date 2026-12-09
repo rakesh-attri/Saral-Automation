@@ -295,6 +295,8 @@ export interface UiOnScreenStep {
   type: 'ui.onScreen';
   connection: string;
   page: PageContext;
+  /** Skips the whole container when true (leaves use `options.disabled`). */
+  disabled?: boolean | undefined;
   steps: Step[];
 }
 export interface GroupStep {
@@ -302,6 +304,7 @@ export interface GroupStep {
   label?: string | undefined;
   type: 'group';
   name: string;
+  disabled?: boolean | undefined;
   steps: Step[];
 }
 export type Step = UiOnScreenStep | GroupStep | LeafStep;
@@ -313,6 +316,7 @@ const UiOnScreenObject = z.strictObject({
   type: z.literal('ui.onScreen'),
   connection: NameSchema,
   page: PageContextSchema,
+  disabled: z.boolean().optional(),
   get steps(): StepArray {
     return z.array(StepSchema).default([]);
   },
@@ -322,6 +326,7 @@ const GroupObject = z.strictObject({
   ...stepBase,
   type: z.literal('group'),
   name: NameSchema,
+  disabled: z.boolean().optional(),
   get steps(): StepArray {
     return z.array(StepSchema).default([]);
   },

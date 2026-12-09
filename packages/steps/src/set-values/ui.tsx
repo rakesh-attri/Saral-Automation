@@ -6,5 +6,6 @@ export const ui: StepUi<SetValuesStep> = {
   type: 'setValues',
   title: 'Set Values',
   category: 'Data',
+  keywords: ['variable', 'assign'],
   Summary: ({ step }) => <span>{describe(step)}</span>,
 };

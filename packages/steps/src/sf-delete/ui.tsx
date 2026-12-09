@@ -6,5 +6,6 @@ export const ui: StepUi<SfDeleteStep> = {
   type: 'sf.delete',
   title: 'Salesforce Delete',
   category: 'Salesforce API',
+  keywords: ['remove', 'record', 'api'],
   Summary: ({ step }) => <span>{describe(step)}</span>,
 };

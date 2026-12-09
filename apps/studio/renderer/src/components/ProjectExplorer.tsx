@@ -37,6 +37,8 @@ interface Props {
   files: ProjectFileDto[];
   selected: string | null;
   onSelect: (path: string) => void;
+  /** Tests with unsaved changes. */
+  dirty?: ReadonlySet<string> | undefined;
 }
 
 function Folder({
@@ -44,6 +46,7 @@ function Folder({
   dir,
   selected,
   onSelect,
+  dirty,
 }: { label: string; dir: Dir } & Omit<Props, 'files'>) {
   const [open, setOpen] = useState(true);
   return (
@@ -54,7 +57,14 @@ function Folder({
       {open && (
         <ul role="group">
           {[...dir.dirs].map(([name, d]) => (
-            <Folder key={name} label={name} dir={d} selected={selected} onSelect={onSelect} />
+            <Folder
+              key={name}
+              label={name}
+              dir={d}
+              selected={selected}
+              onSelect={onSelect}
+              dirty={dirty}
+            />
           ))}
           {dir.files.map((f) => (
             <li key={f.path} role="treeitem" aria-selected={selected === f.path}>
@@ -64,6 +74,12 @@ function Folder({
                 title={f.path}
               >
                 {f.path.split('/').pop()}
+                {dirty?.has(f.path) && (
+                  <span className="dirty" aria-label="unsaved changes">
+                    {' '}
+                    ●
+                  </span>
+                )}
                 {f.hasError && (
                   <span className="badge" aria-label="has errors">
                     !
@@ -78,7 +94,7 @@ function Folder({
   );
 }
 
-export function ProjectExplorer({ files, selected, onSelect }: Props) {
+export function ProjectExplorer({ files, selected, onSelect, dirty }: Props) {
   const groups = useMemo(
     () =>
       GROUPS.map((g) => ({
@@ -93,7 +109,14 @@ export function ProjectExplorer({ files, selected, onSelect }: Props) {
   return (
     <ul role="tree" aria-label="Project explorer" className="tree">
       {groups.map((g) => (
-        <Folder key={g.label} label={g.label} dir={g.dir} selected={selected} onSelect={onSelect} />
+        <Folder
+          key={g.label}
+          label={g.label}
+          dir={g.dir}
+          selected={selected}
+          onSelect={onSelect}
+          dirty={dirty}
+        />
       ))}
     </ul>
   );

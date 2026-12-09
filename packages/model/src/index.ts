@@ -11,3 +11,5 @@ export * from './schemas/metadata';
 export * from './kinds';
 export * from './yaml';
 export * from './edit';
+export * from './tree';
+export * from './doc';

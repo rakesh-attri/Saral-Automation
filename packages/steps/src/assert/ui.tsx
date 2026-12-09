@@ -6,5 +6,6 @@ export const ui: StepUi<AssertStep> = {
   type: 'assert',
   title: 'Assert',
   category: 'Assertions',
+  keywords: ['check', 'verify', 'expect'],
   Summary: ({ step }) => <span>{describe(step)}</span>,
 };

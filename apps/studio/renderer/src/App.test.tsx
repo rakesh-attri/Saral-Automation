@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectSnapshot, ReadTestResult, SaralBridge } from '../../shared/ipc';
+import type { OpenDocResult, ProjectSnapshot, ReadTestResult, SaralBridge } from '../../shared/ipc';
 import { App } from './App';
 
 const snapshot: ProjectSnapshot = {
@@ -61,6 +61,18 @@ const leadTest: ReadTestResult = {
   },
 };
 
+const leadDoc: OpenDocResult = {
+  ok: true,
+  state: {
+    root: '/p',
+    relPath: 'tests/lead/CreateLead.test.yaml',
+    test: leadTest.ok ? leadTest.test : (undefined as never),
+    dirty: false,
+    canUndo: false,
+    canRedo: false,
+  },
+};
+
 function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
   return {
     getAppInfo: vi.fn().mockResolvedValue({
@@ -75,6 +87,14 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     openProject: vi.fn().mockResolvedValue(snapshot),
     pickAndCreateProject: vi.fn().mockResolvedValue(snapshot),
     readTest: vi.fn().mockResolvedValue(leadTest),
+    docOpen: vi.fn().mockResolvedValue(leadDoc),
+    docApply: vi.fn(),
+    docUndo: vi.fn(),
+    docRedo: vi.fn(),
+    docSave: vi.fn(),
+    docDiscard: vi.fn().mockResolvedValue(null),
+    docDirty: vi.fn().mockResolvedValue([]),
+    onDocEvent: () => () => undefined,
     listConnections: vi.fn().mockResolvedValue([]),
     saveConnection: vi.fn(),
     deleteConnection: vi.fn(),
@@ -128,7 +148,7 @@ describe('Studio', () => {
     expect(window.saral.pickAndCreateProject).toHaveBeenCalledWith('Mine');
   });
 
-  it('opens a project, shows explorer, problems and the read-only step tree', async () => {
+  it('opens a project, shows explorer, problems and the step tree', async () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Open folder…' }));
     const explorer = await screen.findByRole('tree', { name: 'Project explorer' });
@@ -141,12 +161,12 @@ describe('Studio', () => {
     const steps = await screen.findByRole('tree', { name: 'Steps' });
     expect(steps).toHaveTextContent('On screen: Lead · New (AdminDev)');
     expect(steps).toHaveTextContent('Set Status = "New"');
-    expect(window.saral.readTest).toHaveBeenCalledWith('/p', 'tests/lead/CreateLead.test.yaml');
+    expect(window.saral.docOpen).toHaveBeenCalledWith('/p', 'tests/lead/CreateLead.test.yaml');
   });
 
   it('shows validation errors for an invalid test', async () => {
     window.saral = mockBridge({
-      readTest: vi.fn().mockResolvedValue({ ok: false, error: snapshot.errors[0] }),
+      docOpen: vi.fn().mockResolvedValue({ ok: false, error: snapshot.errors[0] }),
     });
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Open folder…' }));

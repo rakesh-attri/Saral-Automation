@@ -11,7 +11,7 @@ import {
   type BuilderEdits,
 } from '@saral/steps/builder';
 import type { BuilderStateDto } from '../../../shared/ipc';
-import { describePage } from './TestViewer';
+import { describePage } from './StepTree';
 
 interface Props {
   builder: BuilderStateDto;

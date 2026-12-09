@@ -1,10 +1,42 @@
 /** Step UI descriptors (React); kept out of the main entry so Node runners don't load React. */
-export { ui as uiConnectUi } from './ui-connect/ui';
-export { ui as uiNavigateUi } from './ui-navigate/ui';
-export { ui as uiOnScreenUi } from './ui-on-screen/ui';
-export { ui as uiActionUi } from './ui-action/ui';
-export { ui as sfCreateUi } from './sf-create/ui';
-export { ui as sfQueryUi } from './sf-query/ui';
-export { ui as sfDeleteUi } from './sf-delete/ui';
-export { ui as setValuesUi } from './set-values/ui';
-export { ui as assertUi } from './assert/ui';
+import type { Step } from '@saral/model';
+import type { StepUi } from './types';
+import { ui as uiConnectUi } from './ui-connect/ui';
+import { ui as uiNavigateUi } from './ui-navigate/ui';
+import { ui as uiOnScreenUi } from './ui-on-screen/ui';
+import { ui as uiActionUi } from './ui-action/ui';
+import { ui as sfCreateUi } from './sf-create/ui';
+import { ui as sfQueryUi } from './sf-query/ui';
+import { ui as sfDeleteUi } from './sf-delete/ui';
+import { ui as setValuesUi } from './set-values/ui';
+import { ui as assertUi } from './assert/ui';
+import { ui as groupUi } from './group/ui';
+
+export type { StepUi } from './types';
+export {
+  uiConnectUi,
+  uiNavigateUi,
+  uiOnScreenUi,
+  uiActionUi,
+  sfCreateUi,
+  sfQueryUi,
+  sfDeleteUi,
+  setValuesUi,
+  assertUi,
+  groupUi,
+};
+
+/** Every step type the step palette offers, in palette order. */
+export const stepUis: readonly StepUi<Step>[] = [
+  uiConnectUi,
+  uiNavigateUi,
+  uiOnScreenUi,
+  uiActionUi,
+  sfCreateUi,
+  sfQueryUi,
+  sfDeleteUi,
+  setValuesUi,
+  assertUi,
+  groupUi,
+  // Cast: each descriptor is typed for its own step; the palette only reads type/title/category.
+] as unknown as readonly StepUi<Step>[];

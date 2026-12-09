@@ -10,6 +10,7 @@ import type { PageContext, UiOnScreenStep } from '@saral/model';
 import { loadFile, saveFile } from '@saral/model/node';
 import type { DraftStep } from '@saral/recorder';
 import { createHandlers } from './handlers';
+import { createDocumentStore } from './documents';
 
 const SAMPLE = resolve(import.meta.dirname, '../../../fixtures/sample-project');
 const temps: string[] = [];
@@ -112,6 +113,14 @@ describe('Builder host', () => {
     expect(doStep).toHaveBeenCalledOnce();
     // Both steps share one On-Screen container after the Connect step.
     expect(b.test.steps.map((s) => s.type)).toEqual(['ui.connect', 'ui.onScreen']);
+    // Builder edits stay in the document until saved, and are undoable.
+    expect(await readFile(join(root, rel), 'utf8')).not.toContain('field: Company');
+    expect(await h['doc:dirty'](root)).toEqual([rel]);
+    const undone = await h['doc:undo'](root, rel);
+    expect(undone.redoLabel).toBe('Add UI Action');
+    expect(JSON.stringify(undone.test)).not.toContain('Company');
+    expect((await h['doc:redo'](root, rel)).dirty).toBe(true);
+    expect((await h['doc:save'](root, rel)).dirty).toBe(false);
     const yaml = await readFile(join(root, rel), 'utf8');
     expect(yaml).toContain('field: LastName');
     expect(yaml).toContain('field: Company');
@@ -135,10 +144,13 @@ describe('Builder host', () => {
     const events: BuilderEvent[] = [];
     const { session, doStep } = fakeSession();
     let opts: BuilderSessionOptions | undefined;
+    const changes: string[] = [];
+    const docs = createDocumentStore({ emit: (e) => changes.push(e.relPath) });
     const host = createBuilderHost({
       secrets: {} as never,
       metadata: async () => ({}) as MetadataService,
       profileRoot: root,
+      docs,
       emit: (e) => events.push(e),
       start: async (o) => {
         opts = o;
@@ -148,12 +160,13 @@ describe('Builder host', () => {
     const rel = 'tests/lead/Empty.test.yaml';
     await saveFile(root, rel, 'test', { id: 't_e', name: 'Empty', tags: [], steps: [] });
     await host.launch(root, 'AdminDev', rel);
-    let t = await loadFile(root, rel, 'test');
+    let t = await docs.read(root, rel);
     expect(t.steps.map((s) => s.type)).toEqual(['ui.connect']);
-    expect(events.some((e) => e.kind === 'testChanged')).toBe(true);
+    expect(changes).toContain(rel);
+    expect((await loadFile(root, rel, 'test')).steps).toEqual([]);
     // Launching again does not add a second Connect.
     await host.launch(root, 'AdminDev', rel);
-    expect((await loadFile(root, rel, 'test')).steps).toHaveLength(1);
+    expect((await docs.read(root, rel)).steps).toHaveLength(1);
 
     const st = await host.setRecordClicks(true);
     expect(st.recordClicks).toBe(true);
@@ -198,6 +211,7 @@ describe('Builder host', () => {
     await host.storeRecordId(offer.stepId, 'LastRecordId', offer.recordId);
     await expect(host.storeRecordId(offer.stepId, 'bad name', offer.recordId)).rejects.toThrow();
 
+    await docs.save(root, rel);
     t = await loadFile(root, rel, 'test');
     expect(t.steps.map((s) => s.type)).toEqual([
       'ui.connect',

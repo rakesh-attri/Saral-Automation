@@ -9,10 +9,14 @@ import type {
   ModelIssue,
   ObjectMeta,
   ObjectSummary,
+  PageContext,
   PicklistMeta,
   ReloadMode,
+  Target,
   TestCase,
 } from '@saral/model';
+import type { LocatorCandidate } from '@saral/locators';
+import type { DraftStep } from '@saral/recorder';
 
 /**
  * Single source of truth for the Studio IPC surface.
@@ -60,7 +64,73 @@ export interface IpcContract {
     args: [root: string, conn: string, mode: ReloadMode];
     result: ReloadResultDto;
   };
+  'test:create': { args: [root: string, input: NewTestInput]; result: string };
+  'test:save': { args: [root: string, relPath: string, test: unknown]; result: TestCase };
+  'builder:launch': {
+    args: [root: string, conn: string, relPath: string];
+    result: BuilderStateDto;
+  };
+  'builder:state': { args: []; result: BuilderStateDto | null };
+  'builder:setTest': { args: [relPath: string]; result: BuilderStateDto };
+  'builder:close': { args: []; result: null };
+  'builder:add': { args: [input: BuilderAddInput]; result: BuilderAddResult };
+  'builder:testLocator': {
+    args: [target: Target, page: PageContext];
+    result: LocatorTestDto;
+  };
+  'builder:refreshLocators': {
+    args: [target: Target, page: PageContext];
+    result: LocatorCandidate[];
+  };
 }
+
+export interface NewTestInput {
+  name: string;
+  /** Folder under `tests/`, e.g. `lead`. */
+  folder: string;
+  /** Adds a UI Connect step for this connection. */
+  connection: string | null;
+}
+
+export interface BuilderStateDto {
+  root: string;
+  connection: string;
+  relPath: string;
+  url: string;
+}
+
+export interface BuilderAddInput {
+  /** `ui.action` input built by `stepFromEdits`; validated in main. */
+  step: unknown;
+  pageContext: PageContext;
+  wrap: boolean;
+  /** Insertion point in the test tree. */
+  selectedId: string | null;
+  /** Add & Do: execute through the engine after saving. */
+  run: boolean;
+}
+
+export interface BuilderAddResult {
+  test: TestCase;
+  stepId: string;
+  /** Status line, e.g. "Done · field Lead.Status → selectionName in modal (picklist)". */
+  status: string;
+  passed: boolean | null;
+}
+
+export interface LocatorTestDto {
+  strategy: string | null;
+  count: number;
+  message: string;
+}
+
+/** Pushed from main on `builder:event`. */
+export type BuilderEvent =
+  | { kind: 'draft'; draft: DraftStep }
+  | { kind: 'status'; message: string; error?: boolean }
+  | { kind: 'closed' };
+
+export const BUILDER_EVENT = 'builder:event';
 
 export interface MetadataStatusDto {
   orgId: string;
@@ -183,6 +253,15 @@ export const bridgeChannels = {
   metadataComponents: 'metadata:components',
   metadataSearch: 'metadata:search',
   reloadMetadata: 'metadata:reload',
+  createTest: 'test:create',
+  saveTest: 'test:save',
+  launchBuilder: 'builder:launch',
+  builderState: 'builder:state',
+  builderSetTest: 'builder:setTest',
+  closeBuilder: 'builder:close',
+  builderAdd: 'builder:add',
+  builderTestLocator: 'builder:testLocator',
+  builderRefreshLocators: 'builder:refreshLocators',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;
@@ -195,6 +274,8 @@ export type SaralBridge = {
 } & {
   /** Subscribes to warm-up progress; returns an unsubscribe function. */
   onMetadataProgress: (cb: (e: MetadataProgressEvent) => void) => () => void;
+  /** Subscribes to Builder drafts and status; returns an unsubscribe function. */
+  onBuilderEvent: (cb: (e: BuilderEvent) => void) => () => void;
 };
 
 export type Subscribe = (channel: string, cb: (payload: unknown) => void) => () => void;
@@ -210,5 +291,7 @@ export function createBridge(
   }
   bridge['onMetadataProgress'] = (cb: (e: MetadataProgressEvent) => void) =>
     subscribe(METADATA_PROGRESS, (p) => cb(p as MetadataProgressEvent));
+  bridge['onBuilderEvent'] = (cb: (e: BuilderEvent) => void) =>
+    subscribe(BUILDER_EVENT, (p) => cb(p as BuilderEvent));
   return bridge as SaralBridge;
 }

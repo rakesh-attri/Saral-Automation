@@ -1,0 +1,70 @@
+import { UiActionStepSchema } from '@saral/model';
+import type { DraftStep } from '@saral/recorder';
+import { describe, expect, it } from 'vitest';
+import { editsFromDraft, interactionsFor, isEditable, stepFromEdits } from './builder';
+
+const page = { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null } as const;
+const draft = (over: Partial<DraftStep> = {}): DraftStep => ({
+  action: 'addStep',
+  pageContext: page,
+  subContext: [],
+  target: { kind: 'sfField', object: 'Lead', field: 'Status', section: null },
+  field: null,
+  picklistValues: ['Open'],
+  valueType: 'picklist',
+  interaction: 'set',
+  value: 'Open',
+  locatorCandidates: [],
+  ...over,
+});
+
+describe('Builder draft → ui.action', () => {
+  it('filters interactions by target and editability', () => {
+    expect(interactionsFor(draft().target, 'picklist', true)).toEqual(
+      expect.arrayContaining(['set', 'setByIndex', 'clear', 'assert']),
+    );
+    expect(interactionsFor(draft().target, 'text', false)).not.toContain('set');
+    expect(interactionsFor(draft().target, 'list', true)).toContain('select');
+    const btn = interactionsFor({ kind: 'sfButton', name: 'SaveEdit' }, 'text', true);
+    expect(btn[0]).toBe('click');
+    expect(btn).not.toContain('set');
+  });
+
+  it('knows view mode is read-only', () => {
+    expect(isEditable(draft())).toBe(true);
+    expect(isEditable(draft({ pageContext: { ...page, mode: 'view' } }))).toBe(false);
+  });
+
+  it('produces a minimal, schema-valid, selector-free step', () => {
+    const e = editsFromDraft(draft());
+    expect(e).not.toBeNull();
+    if (!e) return;
+    const s = UiActionStepSchema.parse(stepFromEdits({ ...e, value: '{status}' }));
+    expect(s.value).toEqual({ type: 'picklist', expr: '{status}' });
+    expect(JSON.stringify(stepFromEdits(e))).not.toMatch(/xpath|css=|locator\(/i);
+    expect(stepFromEdits(e)).not.toHaveProperty('options');
+  });
+
+  it('maps assertions, waits and options', () => {
+    const e = editsFromDraft(draft({ interaction: 'assert', action: 'addAssertion' }));
+    if (!e) throw new Error('no edits');
+    expect(e.expected).toBe('Open');
+    const s = UiActionStepSchema.parse(
+      stepFromEdits({
+        ...e,
+        flags: { ...e.flags, tabOff: true },
+        waits: { ...e.waits, after: 'sleep', sleepMs: 500 },
+        options: { ...e.options, saveTo: 'st', screenshot: 'always', tags: 'a, b' },
+      }),
+    );
+    expect(s.assertion).toEqual({ op: 'equals', expected: 'Open', saveTo: 'st' });
+    expect(s.flags.tabOff).toBe(true);
+    expect(s.waits.afterCustom).toEqual({ kind: 'sleep', ms: 500 });
+    expect(s.options.tags).toEqual(['a', 'b']);
+    expect(s.options.saveTo).toBeUndefined();
+  });
+
+  it('has no edits for unknown targets', () => {
+    expect(editsFromDraft(draft({ target: { kind: 'unknown', description: 'div' } }))).toBeNull();
+  });
+});

@@ -6,6 +6,8 @@ import { readTest, snapshotProject } from './project';
 import { createConnectionService, type ConnectionDeps } from './connections';
 import { MemorySecretStore } from '@saral/metadata';
 import { createMetadataManager, type MetadataDeps } from './metadata';
+import { createBuilderHost, type BuilderDeps } from './builder';
+import { createTest, saveTest } from './tests';
 
 export interface RecentStore {
   list(): Promise<string[]>;
@@ -19,6 +21,8 @@ export interface HandlerDeps {
   recent?: RecentStore;
   connections?: ConnectionDeps;
   metadata?: MetadataDeps;
+  /** Builder host; `metadata` and `secrets` are wired from the handlers' own services. */
+  builder?: Omit<BuilderDeps, 'metadata' | 'secrets'>;
 }
 
 const noRecent: RecentStore = { list: async () => [], add: async () => undefined };
@@ -31,6 +35,13 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     deps.metadata ?? { secrets: deps.connections?.secrets ?? new MemorySecretStore() },
   );
   const svc = md.service;
+  const builder = createBuilderHost({
+    profileRoot: '.saral-builder-profiles',
+    emit: () => undefined,
+    ...deps.builder,
+    secrets: deps.connections?.secrets ?? deps.metadata?.secrets ?? new MemorySecretStore(),
+    metadata: svc,
+  });
 
   const open = async (root: string) => {
     if (!(await isProjectDir(root))) throw new Error(`No saral.project.yaml in ${root}`);
@@ -84,5 +95,17 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       if (mode !== 'reconnect') await md.rewarm(root, conn);
       return r;
     },
+    'test:create': (root, input) => createTest(root, input),
+    'test:save': (root, rel, test) => saveTest(root, rel, test),
+    'builder:launch': (root, conn, rel) => builder.launch(root, conn, rel),
+    'builder:state': () => builder.state(),
+    'builder:setTest': (rel) => builder.setTest(rel),
+    'builder:close': async () => {
+      await builder.close();
+      return null;
+    },
+    'builder:add': (input) => builder.add(input),
+    'builder:testLocator': (target, page) => builder.testLocator(target, page),
+    'builder:refreshLocators': (target, page) => builder.refreshLocators(target, page),
   };
 }

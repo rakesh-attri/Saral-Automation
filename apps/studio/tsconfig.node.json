@@ -1,5 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["node", "electron-vite/node"] },
+  "compilerOptions": {
+    "types": ["node", "electron-vite/node"],
+    // Workspace packages (locators, steps) include page-side code typed against the DOM.
+    "lib": ["ES2022", "DOM"]
+  },
   "include": ["main", "preload", "shared", "electron.vite.config.ts", "vitest.config.ts"]
 }

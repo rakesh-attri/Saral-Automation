@@ -8,7 +8,16 @@ export default defineConfig({
     // jsforce, playwright and keytar (native, rebuilt for Electron) stay external.
     plugins: [
       externalizeDepsPlugin({
-        exclude: ['@saral/model', '@saral/metadata', '@saral/engine', 'zod', 'yaml'],
+        exclude: [
+          '@saral/model',
+          '@saral/metadata',
+          '@saral/engine',
+          '@saral/locators',
+          '@saral/recorder',
+          '@saral/steps',
+          'zod',
+          'yaml',
+        ],
       }),
     ],
     build: { rollupOptions: { input: { index: resolve(__dirname, 'main/index.ts') } } },

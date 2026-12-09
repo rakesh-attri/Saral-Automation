@@ -192,3 +192,59 @@ export async function resolve(
 
   throw new LocatorNotFoundError(target, [], `target kind "${target.kind}" arrives in M10`);
 }
+
+/** One row of the Builder's locator preview: what a strategy matches right now. */
+export interface LocatorCandidate {
+  strategy: StrategyName;
+  /** Human-readable description of the query (preview only; never persisted in steps). */
+  query: string;
+  /** Visible matches in the active scope. */
+  count: number;
+}
+
+/**
+ * Evaluates every candidate of the strategy chain once (no polling) and reports how many visible
+ * elements each matches. The first row with `count === 1` is what `resolve` would pick.
+ */
+export async function listCandidates(
+  target: Target,
+  pageContext: PageContext,
+  page: Page,
+  opts: ResolveOptions = {},
+): Promise<LocatorCandidate[]> {
+  const scope = await activeScope(page);
+  const out: LocatorCandidate[] = [];
+  const add = async (strategy: StrategyName, loc: Locator | null) => {
+    if (!loc) return;
+    const count = await loc
+      .filter({ visible: true })
+      .count()
+      .catch(() => 0);
+    out.push({ strategy, query: String(loc), count });
+  };
+  if (target.kind === 'sfField') {
+    const l = await labelsFor(target.object, target.field, pageContext, opts.metadata, opts.label);
+    for (const [name, candidates] of FIELD_CHAIN)
+      for (const c of candidates)
+        await add(
+          name,
+          await c({
+            page,
+            scope: scope.locator,
+            object: target.object,
+            field: target.field,
+            itemLabel: l.itemLabel,
+            fieldLabel: l.fieldLabel,
+            pageObject: opts.pageObject,
+          }),
+        );
+  } else if (target.kind === 'sfButton') {
+    for (const [name, candidates] of BUTTON_CHAIN)
+      for (const c of candidates)
+        await add(
+          name,
+          await c({ page, scope: scope.locator, name: target.name, pageObject: opts.pageObject }),
+        );
+  }
+  return out;
+}

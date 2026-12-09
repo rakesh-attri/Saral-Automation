@@ -1,5 +1,5 @@
-import { chromium, type Browser, type Page } from 'playwright';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   autoWait,
   lightningIdle,
@@ -8,16 +8,34 @@ import {
   trackLightning,
 } from './waits';
 
+// Each test gets its own context and page, closed afterwards, and every delayed page action is
+// tracked and awaited, so nothing from one test can fire into the next. Launch gets a generous hook
+// timeout: under a full parallel `vitest run` many workers start Chromium at once.
 let browser: Browser;
+let context: BrowserContext;
 let page: Page;
+let pending: Promise<unknown>[] = [];
+
+/** Runs `fn` against this test's page after `ms`; awaited in afterEach. */
+function later(ms: number, fn: (p: Page) => Promise<unknown>): void {
+  const p = page;
+  pending.push(new Promise((r) => setTimeout(r, ms)).then(() => fn(p)).catch(() => undefined));
+}
+
 beforeAll(async () => {
   browser = await chromium.launch();
-});
+}, 120_000);
 afterAll(async () => {
   await browser?.close();
 });
+afterEach(async () => {
+  await Promise.all(pending);
+  pending = [];
+  await context?.close();
+});
 beforeEach(async () => {
-  page = await browser.newPage();
+  context = await browser.newContext();
+  page = await context.newPage();
   // Slow fake Aura endpoint on a routed origin.
   await page.route('https://sf.test/**', async (route) => {
     if (route.request().url().includes('/aura')) await new Promise((r) => setTimeout(r, 600));
@@ -43,7 +61,7 @@ describe('lightningIdle', () => {
   it('waits for visible spinners and gives up (false) at the timeout', async () => {
     await page.setContent('<div class="slds-spinner" id="s">…</div>');
     expect(await lightningIdle(page, { timeoutMs: 400, quietMs: 0 })).toBe(false);
-    setTimeout(() => void page.evaluate(() => document.getElementById('s')?.remove()), 200);
+    later(200, (p) => p.evaluate(() => document.getElementById('s')?.remove()));
     expect(await lightningIdle(page, { timeoutMs: 3000, quietMs: 0 })).toBe(true);
   });
 
@@ -58,21 +76,19 @@ describe('autoWait', () => {
     await page.setContent(
       '<button id="b" disabled style="display:none;position:absolute;left:0">Go</button>',
     );
-    setTimeout(
-      () =>
-        void page.evaluate(() => {
-          const b = document.getElementById('b') as HTMLButtonElement;
-          b.style.display = 'block';
-          let x = 0;
-          const t = setInterval(() => {
-            b.style.left = `${(x += 10)}px`;
-            if (x >= 100) {
-              clearInterval(t);
-              (b as HTMLButtonElement).disabled = false;
-            }
-          }, 20);
-        }),
-      100,
+    later(100, (p) =>
+      p.evaluate(() => {
+        const b = document.getElementById('b') as HTMLButtonElement;
+        b.style.display = 'block';
+        let x = 0;
+        const t = setInterval(() => {
+          b.style.left = `${(x += 10)}px`;
+          if (x >= 100) {
+            clearInterval(t);
+            (b as HTMLButtonElement).disabled = false;
+          }
+        }, 20);
+      }),
     );
     await autoWait(page.locator('#b'), { timeoutMs: 5000 });
     expect(await page.locator('#b').isEnabled()).toBe(true);
@@ -92,7 +108,7 @@ describe('runWait', () => {
     await runWait(page, { mode: 'sleep', custom: { kind: 'sleep', ms: 150 }, timeoutMs: 1000 });
     expect(Date.now() - t0).toBeGreaterThanOrEqual(140);
     await page.setContent('<label for="i">First Name</label><input id="i">');
-    setTimeout(() => void page.evaluate(() => document.body.append('Saved!')), 100);
+    later(100, (p) => p.evaluate(() => document.body.append('Saved!')));
     await runWait(page, {
       mode: 'custom',
       custom: { kind: 'text', value: '{w}' },

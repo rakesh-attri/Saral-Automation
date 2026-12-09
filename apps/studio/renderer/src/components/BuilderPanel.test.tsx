@@ -1,10 +1,17 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftStep } from '@saral/recorder';
 import type { SaralBridge } from '../../../shared/ipc';
 import { BuilderPanel } from './BuilderPanel';
+import { BuilderRecording } from './BuilderRecording';
 
-const builder = { root: '/p', connection: 'AdminDev', relPath: 'tests/a.test.yaml', url: 'u' };
+const builder = {
+  root: '/p',
+  connection: 'AdminDev',
+  relPath: 'tests/a.test.yaml',
+  url: 'u',
+  recordClicks: false,
+};
 const field = (apiName: string, label: string, dataType: string) => ({
   apiName,
   label,
@@ -133,5 +140,89 @@ describe('BuilderPanel', () => {
       />,
     );
     expect(screen.getByText(/Right-click an element/)).toBeInTheDocument();
+  });
+});
+
+describe('BuilderRecording', () => {
+  const list = { kind: 'sfList', object: 'Lead', recordType: null } as const;
+  const view = { kind: 'sfRecord', object: 'Lead', mode: 'view', recordType: null } as const;
+  it('toggles Record clicks, accepts / ignores proposals and stores the record id', async () => {
+    const acceptNav = vi.fn().mockResolvedValue({ test: { steps: [] }, stepId: 's_n1' });
+    const store = vi.fn().mockResolvedValue({ test: { steps: [] } });
+    const setClicks = vi.fn().mockResolvedValue({ ...builder, recordClicks: true });
+    window.saral = {
+      builderAcceptNav: acceptNav,
+      builderStoreRecordId: store,
+      builderSetRecordClicks: setClicks,
+    } as unknown as SaralBridge;
+    const onBuilder = vi.fn();
+    const dismiss = vi.fn();
+    const dismissOffer = vi.fn();
+    const onAdded = vi.fn();
+    render(
+      <BuilderRecording
+        builder={builder}
+        proposals={[
+          {
+            id: 'p1',
+            kind: 'navigate',
+            to: { kind: 'list', object: 'Lead', filter: 'Recent' },
+            page: list,
+            label: 'Navigate · Lead · List (Recent)',
+          },
+          {
+            id: 'p2',
+            kind: 'navigate',
+            to: { kind: 'record', object: 'Lead', recordId: '00Q000000000001AAA', mode: 'view' },
+            page: view,
+            hardCodedId: true,
+            label: 'x',
+          },
+        ]}
+        offers={[{ stepId: 's_save', object: 'Lead', recordId: '00Q000000000001AAA' }]}
+        selectedStepId="s_sel"
+        onBuilder={onBuilder}
+        onDismissProposal={dismiss}
+        onDismissOffer={dismissOffer}
+        onAdded={onAdded}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText('Record clicks'));
+    await waitFor(() =>
+      expect(onBuilder).toHaveBeenCalledWith(expect.objectContaining({ recordClicks: true })),
+    );
+    expect(setClicks).toHaveBeenCalledWith(true);
+
+    // Hard-coded id warns until a variable is used.
+    const rec = screen.getByRole('group', { name: /Proposal Navigate · Lead · View/ });
+    expect(rec).toHaveTextContent('Hard-coded record id');
+    fireEvent.change(screen.getByDisplayValue('00Q000000000001AAA'), {
+      target: { value: '{LastRecordId}' },
+    });
+    expect(rec).not.toHaveTextContent('Hard-coded record id');
+
+    const card = screen.getByRole('group', { name: 'Proposal Navigate · Lead · List (Recent)' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(acceptNav).toHaveBeenCalledOnce());
+    expect(acceptNav.mock.calls[0]).toEqual([
+      { kind: 'navigate', to: { kind: 'list', object: 'Lead', filter: 'Recent' }, page: list },
+      's_sel',
+    ]);
+    expect(dismiss).toHaveBeenCalledWith('p1');
+    expect(onAdded).toHaveBeenCalledWith(expect.anything(), 's_n1');
+
+    // Flip to On screen: no navigate target is sent.
+    fireEvent.click(within(rec).getByLabelText('On screen'));
+    fireEvent.click(within(rec).getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(acceptNav).toHaveBeenCalledTimes(2));
+    expect(acceptNav.mock.calls[1]?.[0]).toEqual({ kind: 'onScreen', page: view });
+
+    const offer = screen.getByRole('group', { name: 'Store record id' });
+    expect(within(offer).getByLabelText('Variable name')).toHaveValue('LastRecordId');
+    fireEvent.click(within(offer).getByRole('button', { name: 'Store' }));
+    await waitFor(() =>
+      expect(store).toHaveBeenCalledWith('s_save', 'LastRecordId', '00Q000000000001AAA'),
+    );
+    expect(dismissOffer).toHaveBeenCalledWith('s_save');
   });
 });

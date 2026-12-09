@@ -311,3 +311,30 @@ button {
   display: flex;
   flex-direction: column;
 }
+
+.builder-recording {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #ddd;
+}
+.builder-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid #b9d9d7;
+  border-radius: 4px;
+  background: #f3faf9;
+}
+.builder-card .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.builder-card .warn {
+  display: block;
+  color: #8a5300;
+  font-size: 12px;
+}

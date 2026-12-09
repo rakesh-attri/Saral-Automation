@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { navigatePath } from './execute';
+import { QUALIFIED_APP, navigatePath } from './execute';
 import { describe as describeStep } from './schema';
 import { UiNavigateStepSchema } from '@saral/model';
 
@@ -25,6 +25,18 @@ describe('navigatePath', () => {
       ),
     ).toBe('/lightning/r/Lead/00Q000000000001AAA/edit');
     expect(navigatePath({ kind: 'url', url: '/apex/Foo' })).toBe('/apex/Foo');
+    expect(navigatePath({ kind: 'list', object: 'Lead', filter: 'Recent' })).toBe(
+      '/lightning/o/Lead/list?filterName=Recent',
+    );
+    expect(navigatePath({ kind: 'list', object: 'Lead' })).toBe('/lightning/o/Lead/list');
+    expect(navigatePath({ kind: 'app', app: 'Sales' }, { appId: '06m000000000001' })).toBe(
+      '/lightning/app/06m000000000001',
+    );
+  });
+  it('tells qualified app names from plain ones', () => {
+    expect(QUALIFIED_APP.test('standard__Sales')).toBe(true);
+    expect(QUALIFIED_APP.test('06m5g000001ABCDAA1')).toBe(true);
+    expect(QUALIFIED_APP.test('Sales')).toBe(false);
   });
   it('rejects values that are not record ids', () => {
     expect(() =>

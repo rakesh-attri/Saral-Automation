@@ -1,10 +1,10 @@
 import type { BrowserContext, Frame, Locator } from 'playwright';
-import { RawCaptureSchema, type CaptureAction, type RawCapture } from './capture';
+import { RawCaptureSchema, type MenuAction, type RawCapture, type RecorderState } from './capture';
 import { RECORDER_SCRIPT } from './inject';
 
 export type CaptureHandler = (capture: RawCapture, frame: Frame) => void | Promise<void>;
 
-const MENU_LABEL: Record<CaptureAction, string> = {
+const MENU_LABEL: Record<MenuAction, string> = {
   addStep: 'Add to test',
   addAssertion: 'Add assertion',
   refreshLocators: 'Refresh locators',
@@ -14,6 +14,9 @@ const MENU_LABEL: Record<CaptureAction, string> = {
 export interface AttachedRecorder {
   /** Turns hover highlight and the right-click menu on/off in every open page. */
   setEnabled(on: boolean): Promise<void>;
+  /** Records left-clicks on buttons (captures with action `click`) in every page, now and later. */
+  setRecordClicks(on: boolean): Promise<void>;
+  readonly state: Readonly<RecorderState>;
 }
 
 /**
@@ -33,20 +36,30 @@ export async function attachRecorder(
     }
     await onCapture(parsed.data, source.frame);
   });
+  const state: RecorderState = { enabled: true, recordClicks: false };
+  await context.exposeBinding('__saralState', () => ({ ...state }));
   await context.addInitScript({ content: RECORDER_SCRIPT });
   // Pages already open before attaching (the Builder's first page) get it right away.
   for (const p of context.pages())
     for (const f of p.frames()) await f.evaluate(RECORDER_SCRIPT).catch(() => undefined);
-  let enabled = true;
   return {
+    state,
     async setEnabled(on) {
-      enabled = on;
+      state.enabled = on;
+      for (const p of context.pages())
+        for (const f of p.frames())
+          await f
+            .evaluate((v) => (window as unknown as RecorderWindow).__saralRecorder?.enable(v), on)
+            .catch(() => undefined);
+    },
+    async setRecordClicks(on) {
+      state.recordClicks = on;
       for (const p of context.pages())
         for (const f of p.frames())
           await f
             .evaluate(
-              (v) => (window as unknown as RecorderWindow).__saralRecorder?.enable(v),
-              enabled,
+              (v) => (window as unknown as RecorderWindow).__saralRecorder?.setRecordClicks(v),
+              on,
             )
             .catch(() => undefined);
     },
@@ -54,7 +67,7 @@ export async function attachRecorder(
 }
 
 interface RecorderWindow {
-  __saralRecorder?: { enable(on: boolean): void };
+  __saralRecorder?: { enable(on: boolean): void; setRecordClicks(on: boolean): void };
 }
 
 /**
@@ -63,7 +76,7 @@ interface RecorderWindow {
  */
 export async function recordViaMenu(
   target: Locator,
-  action: CaptureAction = 'addStep',
+  action: MenuAction = 'addStep',
 ): Promise<void> {
   await target.scrollIntoViewIfNeeded();
   await target.click({ button: 'right' });
@@ -72,4 +85,10 @@ export async function recordViaMenu(
     .locator('saral-recorder')
     .getByRole('menuitem', { name: MENU_LABEL[action], exact: true })
     .click();
+}
+
+/** A plain left-click, recorded as a button click when "Record clicks" is on. */
+export async function recordViaClick(target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+  await target.click();
 }

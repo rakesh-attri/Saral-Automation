@@ -49,11 +49,13 @@ export function describeStep(s: Step): string {
           ? `app ${t.app}`
           : t.kind === 'objectHome'
             ? `${t.object} home`
-            : t.kind === 'new'
-              ? `new ${t.object}`
-              : t.kind === 'record'
-                ? `${t.object} ${t.recordId}`
-                : t.url;
+            : t.kind === 'list'
+              ? `${t.object} list${t.filter ? ` (${t.filter})` : ''}`
+              : t.kind === 'new'
+                ? `new ${t.object}`
+                : t.kind === 'record'
+                  ? `${t.object} ${t.recordId} (${t.mode})`
+                  : t.url;
       return `Navigate: ${where}`;
     }
     case 'sf.create':

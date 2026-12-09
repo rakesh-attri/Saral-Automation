@@ -107,5 +107,13 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'builder:add': (input) => builder.add(input),
     'builder:testLocator': (target, page) => builder.testLocator(target, page),
     'builder:refreshLocators': (target, page) => builder.refreshLocators(target, page),
+    'builder:acceptNav': (proposal, selectedId) => builder.acceptNav(proposal, selectedId),
+    'builder:storeRecordId': (stepId, name, recordId) =>
+      builder.storeRecordId(stepId, name, recordId),
+    'builder:setRecordClicks': (on) => builder.setRecordClicks(on),
+    'builder:setCursor': (stepId) => {
+      builder.setCursor(stepId);
+      return null;
+    },
   };
 }

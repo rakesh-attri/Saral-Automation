@@ -1,13 +1,25 @@
 import { z } from 'zod';
 
-/** What the user chose in the recorder's right-click menu. */
+/**
+ * What the user chose in the recorder's right-click menu, or `click` for a left-click on a button
+ * recorded while "Record clicks" is on.
+ */
 export const CaptureActionSchema = z.enum([
   'addStep',
   'addAssertion',
   'refreshLocators',
   'inspect',
+  'click',
 ]);
 export type CaptureAction = z.infer<typeof CaptureActionSchema>;
+/** Right-click menu actions. */
+export type MenuAction = Exclude<CaptureAction, 'click'>;
+
+/** Recorder switches, read by every new document through the `__saralState` binding. */
+export interface RecorderState {
+  enabled: boolean;
+  recordClicks: boolean;
+}
 
 const AncestorSchema = z.strictObject({
   tag: z.string(),

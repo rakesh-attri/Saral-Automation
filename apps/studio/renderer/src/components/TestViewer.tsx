@@ -69,19 +69,41 @@ export function describeStep(s: Step): string {
   }
 }
 
-function StepNode({ step }: { step: Step }) {
+interface Selection {
+  selectedId?: string | null | undefined;
+  onSelect?: ((id: string | null) => void) | undefined;
+}
+
+function StepNode({ step, selectedId, onSelect }: { step: Step } & Selection) {
   const children = 'steps' in step ? step.steps : [];
   const disabled = 'options' in step && step.options.disabled;
+  const selected = selectedId === step.id;
   return (
-    <li role="treeitem" aria-selected={false} className={disabled ? 'disabled' : undefined}>
-      <span className={`step ${step.type.replace('.', '-')}`}>
+    <li
+      role="treeitem"
+      aria-selected={selected}
+      className={
+        [disabled && 'disabled', selected && 'selected'].filter(Boolean).join(' ') || undefined
+      }
+    >
+      <span
+        className={`step ${step.type.replace('.', '-')}`}
+        onClick={
+          onSelect
+            ? (e) => {
+                e.stopPropagation();
+                onSelect(selected ? null : step.id);
+              }
+            : undefined
+        }
+      >
         {step.label ?? describeStep(step)}
         <span className="muted"> {step.id}</span>
       </span>
       {children.length > 0 && (
         <ul role="group">
           {children.map((c) => (
-            <StepNode key={c.id} step={c} />
+            <StepNode key={c.id} step={c} selectedId={selectedId} onSelect={onSelect} />
           ))}
         </ul>
       )}
@@ -89,7 +111,23 @@ function StepNode({ step }: { step: Step }) {
   );
 }
 
-export function TestViewer({ root, path }: { root: string; path: string }) {
+interface ViewerProps extends Selection {
+  root: string;
+  path: string;
+  /** Bump to reload from disk (e.g. after the Builder added a step). */
+  version?: number;
+  /** Shown instead of "read-only" when the Builder edits this test. */
+  recording?: boolean;
+}
+
+export function TestViewer({
+  root,
+  path,
+  version = 0,
+  recording,
+  selectedId,
+  onSelect,
+}: ViewerProps) {
   const [result, setResult] = useState<ReadTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -97,7 +135,7 @@ export function TestViewer({ root, path }: { root: string; path: string }) {
       .readTest(root, path)
       .then(setResult)
       .catch((e: unknown) => setError(String(e)));
-  }, [root, path]);
+  }, [root, path, version]);
 
   if (error)
     return (
@@ -113,12 +151,13 @@ export function TestViewer({ root, path }: { root: string; path: string }) {
       <h2>{test.name}</h2>
       <p className="muted">
         {path} · {test.id}
-        {test.tags.length > 0 && ` · ${test.tags.join(', ')}`} · read-only
+        {test.tags.length > 0 && ` · ${test.tags.join(', ')}`} ·{' '}
+        {recording ? 'recording — new steps go after the selected step' : 'read-only'}
       </p>
       {test.description && <p>{test.description}</p>}
       <ul role="tree" aria-label="Steps" className="tree steps">
         {test.steps.map((s) => (
-          <StepNode key={s.id} step={s} />
+          <StepNode key={s.id} step={s} selectedId={selectedId ?? null} onSelect={onSelect} />
         ))}
       </ul>
     </article>

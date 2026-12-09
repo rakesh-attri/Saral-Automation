@@ -4,7 +4,7 @@ import { KeytarSecretStore } from '@saral/metadata';
 import { launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
 import { fileRecentStore } from './recent';
-import { METADATA_PROGRESS, type IpcChannel } from '../shared/ipc';
+import { BUILDER_EVENT, METADATA_PROGRESS, type IpcChannel } from '../shared/ipc';
 
 /** One browser per connection profile: a persistent profile dir can only be open once. */
 const browsers = new Map<string, LoggedInBrowser>();
@@ -36,6 +36,12 @@ function registerIpc(): void {
       secrets,
       emit: (e) => {
         for (const w of BrowserWindow.getAllWindows()) w.webContents.send(METADATA_PROGRESS, e);
+      },
+    },
+    builder: {
+      profileRoot: join(app.getPath('userData'), 'builder'),
+      emit: (e) => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.send(BUILDER_EVENT, e);
       },
     },
     connections: {

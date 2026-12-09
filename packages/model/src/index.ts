@@ -10,3 +10,4 @@ export * from './schemas/testPlan';
 export * from './schemas/metadata';
 export * from './kinds';
 export * from './yaml';
+export * from './edit';

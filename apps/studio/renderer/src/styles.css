@@ -234,3 +234,80 @@ button {
   justify-content: flex-end;
   gap: 8px;
 }
+.workspace.with-builder {
+  grid-template: 'h h b' auto 'a e b' 1fr / 280px 1fr 380px;
+}
+.builder-panel {
+  grid-area: b;
+  overflow: auto;
+  border-left: 1px solid #e5e7eb;
+  padding: 8px 12px;
+  background: #fff;
+}
+.builder-panel header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.builder-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.builder-panel label.check,
+.dialog label.check {
+  flex-direction: row;
+  align-items: center;
+}
+.builder-section summary {
+  font-weight: 600;
+  padding: 6px 0;
+  cursor: pointer;
+  border-top: 1px solid #eef0f3;
+}
+.builder-footer {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.chips .chip {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #eef2f7;
+  font-size: 12px;
+}
+.locator table {
+  font-size: 12px;
+  border-collapse: collapse;
+}
+.locator td {
+  padding: 2px 4px;
+  border-bottom: 1px solid #eef0f3;
+}
+.locator tr.hit {
+  background: #e6f2f1;
+}
+.breadcrumbs {
+  font-size: 12px;
+  color: #6b7280;
+}
+.tree li.selected > .step {
+  background: #dbeafe;
+}
+.tree .step {
+  cursor: default;
+}
+.dialog {
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dialog label {
+  display: flex;
+  flex-direction: column;
+}

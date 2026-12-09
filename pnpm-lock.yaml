@@ -193,6 +193,9 @@ importers:
       '@saral/model':
         specifier: workspace:*
         version: link:packages/model
+      '@saral/recorder':
+        specifier: workspace:*
+        version: link:packages/recorder
       '@saral/steps':
         specifier: workspace:*
         version: link:packages/steps
@@ -229,12 +232,21 @@ importers:
       '@saral/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@saral/locators':
+        specifier: workspace:*
+        version: link:../../packages/locators
       '@saral/metadata':
         specifier: workspace:*
         version: link:../../packages/metadata
       '@saral/model':
         specifier: workspace:*
         version: link:../../packages/model
+      '@saral/recorder':
+        specifier: workspace:*
+        version: link:../../packages/recorder
+      '@saral/steps':
+        specifier: workspace:*
+        version: link:../../packages/steps
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
@@ -308,6 +320,9 @@ importers:
       '@saral/model':
         specifier: workspace:*
         version: link:../model
+      '@saral/recorder':
+        specifier: workspace:*
+        version: link:../recorder
       chevrotain:
         specifier: ^13.2.0
         version: 13.2.0
@@ -398,6 +413,19 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/recorder:
+    dependencies:
+      '@saral/locators':
+        specifier: workspace:*
+        version: link:../locators
+      '@saral/model':
+        specifier: workspace:*
+        version: link:../model
+      playwright:
+        specifier: ^1.65.2
+        version: 1.65.2
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -429,6 +457,9 @@ importers:
       '@saral/model':
         specifier: workspace:*
         version: link:../model
+      '@saral/recorder':
+        specifier: workspace:*
+        version: link:../recorder
       playwright:
         specifier: ^1.65.2
         version: 1.65.2

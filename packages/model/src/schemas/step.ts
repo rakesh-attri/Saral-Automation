@@ -188,6 +188,12 @@ export const NavigateTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('app'), app: NameSchema }),
   z.strictObject({ kind: z.literal('objectHome'), object: ApiNameSchema }),
   z.strictObject({
+    kind: z.literal('list'),
+    object: ApiNameSchema,
+    /** List view API name (`filterName`), e.g. `Recent`, `AllOpenLeads`. */
+    filter: z.string().min(1).optional(),
+  }),
+  z.strictObject({
     kind: z.literal('new'),
     object: ApiNameSchema,
     recordType: z.string().nullable().default(null),

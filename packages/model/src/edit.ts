@@ -74,6 +74,78 @@ export interface InsertResult {
 }
 
 /**
+ * Makes sure the test starts by connecting `connection`: inserts a `ui.connect` at index 0 unless a
+ * top-level one for that connection already exists. Returns the test unchanged when nothing is added.
+ */
+export function ensureConnect(
+  test: TestCase,
+  connection: string,
+): { test: TestCase; added: boolean; stepId: string } {
+  const hit = test.steps.find((s) => s.type === 'ui.connect' && s.connection === connection);
+  if (hit) return { test, added: false, stepId: hit.id };
+  const next: TestCase = structuredClone(test);
+  const step: Step = {
+    id: newStepId(next),
+    type: 'ui.connect',
+    connection,
+    waits: { before: 'none', after: 'none', timeoutMs: 120000, pollMs: 100, waitForRefresh: false },
+    options: {
+      screenshot: 'onFailure',
+      continueOnFail: false,
+      retries: 'inherit',
+      disabled: false,
+      scrollIntoView: true,
+      highlight: false,
+    },
+  };
+  next.steps.unshift(step);
+  return { test: next, added: true, stepId: step.id };
+}
+
+/**
+ * Inserts a step that starts a new page (navigate / On-Screen) at the level of the selection:
+ * after the selected step's enclosing top-level On-Screen (or after the selected step itself when it
+ * is not inside an On-Screen), otherwise at the end. Returns a new test.
+ */
+export function insertTopLevel(
+  test: TestCase,
+  step: Step,
+  selectedId?: string | null,
+): { test: TestCase; stepId: string } {
+  const next: TestCase = structuredClone(test);
+  const leaf = structuredClone(step);
+  const sel = selectedId ? findStep(next.steps, selectedId) : null;
+  if (sel) {
+    // Climb out of the enclosing On-Screen: a page change never nests inside another page.
+    const anchor =
+      sel.step.type !== 'ui.onScreen' && sel.onScreen
+        ? (findStep(next.steps, sel.onScreen.id) ?? sel)
+        : sel;
+    anchor.siblings.splice(anchor.index + 1, 0, leaf);
+    return { test: next, stepId: leaf.id };
+  }
+  next.steps.push(leaf);
+  return { test: next, stepId: leaf.id };
+}
+
+/** Merges `patch` into the `options` of step `stepId`. Throws when the step has no options. */
+export function setStepOption(
+  test: TestCase,
+  stepId: string,
+  patch: Record<string, unknown>,
+): TestCase {
+  const next: TestCase = structuredClone(test);
+  const hit = findStep(next.steps, stepId);
+  if (!hit || !('options' in hit.step)) throw new Error(`Step ${stepId} not found`);
+  const s = hit.step as { options: Record<string, unknown> };
+  // `undefined` in the patch removes the option.
+  s.options = Object.fromEntries(
+    Object.entries({ ...s.options, ...patch }).filter(([, v]) => v !== undefined),
+  );
+  return next;
+}
+
+/**
  * Inserts a UI leaf step (spec §6.1 step 7): after the selected step, or as the last child of the
  * selected container; with no selection, into the last top-level On-Screen step. When the
  * insertion point is not inside an On-Screen step on the same page, the step is wrapped in a new

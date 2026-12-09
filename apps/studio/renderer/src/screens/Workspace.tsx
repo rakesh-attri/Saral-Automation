@@ -7,6 +7,8 @@ import { ErrorList } from '../components/ErrorList';
 import { ConnectionsPanel } from '../components/ConnectionsPanel';
 import { OrgBrowser } from '../components/OrgBrowser';
 import { BuilderPanel } from '../components/BuilderPanel';
+import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/BuilderRecording';
+import type { NavProposal } from '@saral/recorder/navigation';
 import { NewTestDialog } from '../components/NewTestDialog';
 
 interface Props {
@@ -29,18 +31,41 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [connections, setConnections] = useState<string[]>([]);
   const [launchConn, setLaunchConn] = useState('');
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [proposals, setProposals] = useState<NavProposal[]>([]);
+  const [offers, setOffers] = useState<SaveOffer[]>([]);
   const kind = project.files.find((f) => f.path === selected)?.kind;
 
   useEffect(() => {
     void window.saral.builderState().then((s) => s?.root === project.root && setBuilder(s));
     return window.saral.onBuilderEvent((e) => {
-      if (e.kind === 'draft') {
-        setDraft(e.draft);
-        setDraftSeq((n) => n + 1);
-      } else if (e.kind === 'closed') {
-        setBuilder(null);
-        setDraft(null);
-      } else setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
+      switch (e.kind) {
+        case 'draft':
+          setDraft(e.draft);
+          setDraftSeq((n) => n + 1);
+          break;
+        case 'closed':
+          setBuilder(null);
+          setDraft(null);
+          setProposals([]);
+          setOffers([]);
+          break;
+        case 'navigation':
+          setProposals((ps) => [...ps, e.proposal].slice(-MAX_PROPOSALS));
+          break;
+        case 'saveOffer':
+          setOffers((os) => [...os.filter((o) => o.stepId !== e.stepId), e]);
+          break;
+        case 'recorded':
+          setStepId(e.stepId);
+          setVersion((v) => v + 1);
+          setMessage({ text: e.status });
+          break;
+        case 'testChanged':
+          setVersion((v) => v + 1);
+          break;
+        case 'status':
+          setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
+      }
     });
   }, [project.root]);
 
@@ -65,6 +90,11 @@ export function Workspace({ project, onClose, onReload }: Props) {
     } catch (e) {
       setMessage({ text: String((e as Error).message ?? e), error: true });
     }
+  };
+
+  const selectStep = (id: string | null) => {
+    setStepId(id);
+    if (builder) void window.saral.builderSetCursor(id);
   };
 
   const selectFile = (path: string | null) => {
@@ -139,7 +169,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
             version={version}
             recording={builder?.relPath === selected}
             selectedId={stepId}
-            onSelect={setStepId}
+            onSelect={selectStep}
           />
         ) : selected ? (
           <p className="muted">
@@ -162,10 +192,27 @@ export function Workspace({ project, onClose, onReload }: Props) {
             setStepId(id);
             setVersion((v) => v + 1);
           }}
+          recording={
+            <BuilderRecording
+              builder={builder}
+              proposals={proposals}
+              offers={offers}
+              selectedStepId={builder.relPath === selected ? stepId : null}
+              onBuilder={setBuilder}
+              onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
+              onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
+              onAdded={(_test, id) => {
+                setStepId(id);
+                setVersion((v) => v + 1);
+              }}
+            />
+          }
           onClose={() =>
             void window.saral.closeBuilder().then(() => {
               setBuilder(null);
               setDraft(null);
+              setProposals([]);
+              setOffers([]);
             })
           }
         />

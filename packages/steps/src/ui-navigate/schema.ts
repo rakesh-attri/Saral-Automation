@@ -7,6 +7,8 @@ export function describeTarget(t: NavigateTarget): string {
       return `app ${t.app}`;
     case 'objectHome':
       return `${t.object} home`;
+    case 'list':
+      return `${t.object} list${t.filter ? ` (${t.filter})` : ''}`;
     case 'new':
       return `new ${t.object}${t.recordType ? ` (${t.recordType})` : ''}`;
     case 'record':

@@ -2,13 +2,18 @@ import { mkdir } from 'node:fs/promises';
 import { connect, redact, type MetadataService, type SecretStore } from '@saral/metadata';
 import { listCandidates, resolve, type LocatorCandidate, type StrategyName } from '@saral/locators';
 import type { Connection, PageContext, Step, Target, UiOnScreenStep } from '@saral/model';
+import { activeScope } from '@saral/locators';
 import {
   attachRecorder,
   interpret,
+  proposeNavigation,
   type AttachedRecorder,
   type DraftStep,
+  type NavProposal,
+  type NavState,
   type RawCapture,
 } from '@saral/recorder';
+import type { Page } from 'playwright';
 import { launchLoggedIn, type LoggedInBrowser } from './browser';
 import { RunContext } from './context';
 import type { ExprFunction } from './expr';
@@ -30,7 +35,35 @@ export interface BuilderSessionOptions {
   outDir: string;
   functions?: Record<string, ExprFunction>;
   onDraft: (draft: DraftStep, capture: RawCapture) => void;
+  /** A page change the user may record as `ui.navigate` / `ui.onScreen` (accept / ignore). */
+  onNavigation?: (proposal: NavProposal) => void;
+  /**
+   * A left-click on a button while "Record clicks" is on (never for clicks the engine makes). For a
+   * Save button, `saved` resolves with the new/updated record id once the record page shows.
+   */
+  onRecordedClick?: (draft: DraftStep, saved: Promise<SavedRecord | null> | null) => void;
   onError?: (message: string) => void;
+  /** Navigation settle time before a URL change is proposed (ms). */
+  navDebounceMs?: number;
+}
+
+export interface SavedRecord {
+  object: string;
+  recordId: string;
+}
+
+/** Page change within this time after a recorded click / Add & Do counts as caused by it. */
+const ACTION_WINDOW_MS = 8000;
+const SAVE_BUTTON = /^save(edit)?$/i;
+const RECORD_VIEW = /\/lightning\/r\/(?:(\w+)\/)?([a-zA-Z0-9]{15,18})\/view/;
+
+/** Whether a draft is a Save on a new / edit / clone form (same rule as the ui.action executor). */
+export function isSaveDraft(d: Pick<DraftStep, 'target' | 'pageContext'>): boolean {
+  return (
+    d.target.kind === 'sfButton' &&
+    SAVE_BUTTON.test(d.target.name) &&
+    ['new', 'edit', 'clone'].includes(d.pageContext.mode ?? '')
+  );
 }
 
 export interface DoResult {
@@ -55,6 +88,14 @@ export class BuilderSession {
   readonly ctx: RunContext;
   private readonly recorder: AttachedRecorder;
   private readonly opts: BuilderSessionOptions;
+  /** Engine is executing (Add & Do): its own clicks are not recorded. */
+  private busyUntil = 0;
+  private busy = false;
+  private lastActionAt = 0;
+  private nav: NavState | null = null;
+  private navTimer: ReturnType<typeof setTimeout> | null = null;
+  private closed = false;
+  private prefixes: Promise<Map<string, string>> | null = null;
 
   private constructor(
     opts: BuilderSessionOptions,
@@ -98,12 +139,18 @@ export class BuilderSession {
       ...(opts.functions ? { functions: opts.functions } : {}),
     });
     const token = session.accessToken;
+    let self: BuilderSession | null = null;
     const recorder = await attachRecorder(
       browser.context,
       async (capture, frame) => {
         try {
+          if (capture.action === 'click') {
+            await self?.onClick(capture, frame.page());
+            return;
+          }
           const page = frame.page();
-          const draft = await interpret(capture, { metadata: opts.metadata, page });
+          const c = (await self?.withObject(capture)) ?? capture;
+          const draft = await interpret(c, { metadata: opts.metadata, page });
           opts.onDraft(draft, capture);
         } catch (e) {
           opts.onError?.(redact((e as Error).message, [token]));
@@ -111,7 +158,150 @@ export class BuilderSession {
       },
       (e) => opts.onError?.(e.message),
     );
-    return new BuilderSession(opts, browser, recorder, ctx);
+    self = new BuilderSession(opts, browser, recorder, ctx);
+    await self.watchNavigation();
+    return self;
+  }
+
+  /** Recorded left-click: only buttons, never the engine's own clicks. */
+  private async onClick(capture: RawCapture, page: Page): Promise<void> {
+    if (this.busy || Date.now() < this.busyUntil || !this.opts.onRecordedClick) return;
+    // No live locator candidates: the click has already changed the page.
+    const draft = await interpret(await this.withObject(capture), {
+      metadata: this.opts.metadata,
+    });
+    if (draft.target.kind !== 'sfButton' && draft.target.kind !== 'sfAction') return;
+    this.lastActionAt = Date.now();
+    const saved = isSaveDraft(draft) ? this.waitForSavedRecord(page, draft) : null;
+    this.opts.onRecordedClick(draft, saved);
+  }
+
+  /**
+   * Lightning sometimes shows records as `/lightning/r/{id}/view` (no object): adds the object
+   * from the id's key prefix so page contexts stay semantic.
+   */
+  async normalizeUrl(url: string): Promise<string> {
+    const u = new URL(url);
+    const m = /^\/lightning\/r\/([a-zA-Z0-9]{15,18})\/(view|edit|clone)\b/.exec(u.pathname);
+    if (!m?.[1]) return url;
+    this.prefixes ??= this.opts.metadata
+      .listObjects()
+      .then((os) => new Map(os.flatMap((o) => (o.keyPrefix ? [[o.keyPrefix, o.apiName]] : []))))
+      .catch(() => new Map<string, string>());
+    const object = (await this.prefixes).get(m[1].slice(0, 3));
+    if (!object) return url;
+    u.pathname = u.pathname.replace(`/lightning/r/${m[1]}/`, `/lightning/r/${object}/${m[1]}/`);
+    return u.toString();
+  }
+
+  private async withObject(c: RawCapture): Promise<RawCapture> {
+    const url = await this.normalizeUrl(c.url);
+    return url === c.url ? c : { ...c, url, frameUrl: c.frameUrl === c.url ? url : c.frameUrl };
+  }
+
+  /** After a recorded Save: the record page with no form modal open → its id; null on timeout. */
+  async waitForSavedRecord(
+    page: Page,
+    draft: Pick<DraftStep, 'pageContext'>,
+    timeoutMs = 30_000,
+  ): Promise<SavedRecord | null> {
+    const before = page.url();
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline && !this.closed && !page.isClosed()) {
+      await new Promise((r) => setTimeout(r, 250));
+      const m = RECORD_VIEW.exec(new URL(page.url()).pathname);
+      if (!m?.[2]) continue;
+      // Edit forms open as a modal over the view page: wait for it to close (URL may not change).
+      if (draft.pageContext.mode === 'edit' && page.url() === before) {
+        const scope = await activeScope(page).catch(() => null);
+        if (!scope || scope.kind === 'modal') continue;
+      }
+      const recordId = m[2];
+      const object = m[1] ?? draft.pageContext.object ?? '';
+      this.ctx.setVar('LastRecordId', recordId);
+      return { object, recordId };
+    }
+    return null;
+  }
+
+  // ---- navigation recording -----------------------------------------------------------------
+
+  /** Proposes `ui.navigate` / `ui.onScreen` for main-frame URL changes in every tab. */
+  private async watchNavigation(): Promise<void> {
+    const ctx = this.browser.context;
+    const watch = (p: Page) =>
+      p.on('framenavigated', (f) => {
+        if (f === p.mainFrame()) this.scheduleNav(p);
+      });
+    for (const p of ctx.pages()) watch(p);
+    ctx.on('page', (p) => {
+      watch(p);
+      this.scheduleNav(p);
+    });
+    // Where the session starts (after login) is the baseline, not a proposal.
+    this.nav = (await this.readNav(this.page, false)).state;
+  }
+
+  private scheduleNav(p: Page): void {
+    if (this.navTimer) clearTimeout(this.navTimer);
+    this.navTimer = setTimeout(() => {
+      this.navTimer = null;
+      void this.emitNav(p);
+    }, this.opts.navDebounceMs ?? 600);
+  }
+
+  private async emitNav(p: Page): Promise<void> {
+    if (this.closed || p.isClosed() || !this.opts.onNavigation) return;
+    try {
+      const causedByAction = this.busy || Date.now() - this.lastActionAt < ACTION_WINDOW_MS;
+      const r = await this.readNav(p, causedByAction);
+      this.nav = r.state;
+      if (r.proposal) this.opts.onNavigation(r.proposal);
+    } catch (e) {
+      this.opts.onError?.(`Navigation recording: ${(e as Error).message}`);
+    }
+  }
+
+  private async readNav(p: Page, causedByAction: boolean) {
+    const url = await this.normalizeUrl(p.url());
+    if (!/^https?:/.test(url)) return { state: this.nav as NavState, proposal: null };
+    const md = this.opts.metadata;
+    const appLabel = await p
+      .locator('one-appnav .appName, .slds-context-bar .appName')
+      .first()
+      .textContent({ timeout: 1000 })
+      .then((t) => (t ?? '').replace(/\s+/g, ' ').trim())
+      .catch(() => '');
+    let app: { name: string; label: string } | null = null;
+    if (appLabel) {
+      const apps = await md.components('app').catch(() => []);
+      const hit = apps.find((a) => a.label === appLabel);
+      app = hit ? { name: hit.name, label: hit.label } : null;
+    }
+    const obj = /\/lightning\/o\/(\w+)\/new/.exec(new URL(url).pathname)?.[1];
+    const recordTypes =
+      obj && new URL(url).searchParams.get('recordTypeId')
+        ? await md
+            .getObject(obj)
+            .then((o) => o.recordTypes.map((r) => ({ id: r.id, name: r.name })))
+            .catch(() => [])
+        : [];
+    return proposeNavigation(url, {
+      prev: this.nav,
+      causedByAction,
+      vars: this.ctx.vars.snapshot(),
+      recordTypes,
+      app,
+    });
+  }
+
+  /** Sets a Builder variable (e.g. the stored record id) so later proposals can use it. */
+  setVar(name: string, value: unknown): void {
+    this.ctx.setVar(name, value);
+  }
+
+  async setRecordClicks(on: boolean): Promise<void> {
+    await this.recorder.setRecordClicks(on);
   }
 
   get page() {
@@ -126,7 +316,17 @@ export class BuilderSession {
    */
   async doStep(onScreen: UiOnScreenStep, step: Step): Promise<DoResult> {
     const wrapper: UiOnScreenStep = { ...onScreen, steps: [step] };
-    const outer = await runStep(wrapper, this.ctx);
+    this.busy = true;
+    let outer: StepResult;
+    try {
+      outer = await runStep(wrapper, this.ctx);
+    } finally {
+      this.busy = false;
+      // Click captures from the engine's own click can arrive just after the step returns.
+      // (They normally arrive while `busy` is still set; this only covers a late delivery.)
+      this.busyUntil = Date.now() + 150;
+      this.lastActionAt = Date.now();
+    }
     const result = outer.children?.[0] ?? outer;
     const resolved = [...result.logs].reverse().find((l) => l.includes(' → '));
     const status =
@@ -164,6 +364,8 @@ export class BuilderSession {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
+    if (this.navTimer) clearTimeout(this.navTimer);
     await this.ctx.close();
     await this.browser.context.close().catch(() => undefined);
   }

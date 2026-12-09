@@ -19,6 +19,8 @@ interface Props {
   selectedStepId: string | null;
   onAdded: (test: TestCase, stepId: string) => void;
   onClose: () => void;
+  /** Recording controls (Record clicks, proposals, save offers) kept across draft remounts. */
+  recording?: ReactNode;
 }
 
 const INTERACTION_LABEL: Record<Interaction, string> = {
@@ -92,7 +94,14 @@ function Check({
  * Builder side panel (spec §6.3): five sections and Add / Add & Do.
  * Remount it (React `key`) for each new draft: the form state starts from the draft.
  */
-export function BuilderPanel({ builder, draft, selectedStepId, onAdded, onClose }: Props) {
+export function BuilderPanel({
+  builder,
+  draft,
+  selectedStepId,
+  onAdded,
+  onClose,
+  recording,
+}: Props) {
   const [edits, setEdits] = useState<BuilderEdits | null>(() =>
     draft ? editsFromDraft(draft) : null,
   );
@@ -142,10 +151,12 @@ export function BuilderPanel({ builder, draft, selectedStepId, onAdded, onClose 
           <span className="spacer" />
           <button onClick={onClose}>Close Builder</button>
         </header>
+        {recording}
         <p className="muted">
           Builder is running on <code>{builder.connection}</code>, recording into{' '}
           <code>{builder.relPath}</code>. Right-click an element in the browser and choose{' '}
-          <em>Add to test</em>.
+          <em>Add to test</em>. Page changes show up above as proposals; turn on{' '}
+          <em>Record clicks</em> to record button clicks.
         </p>
       </aside>
     );
@@ -195,6 +206,7 @@ export function BuilderPanel({ builder, draft, selectedStepId, onAdded, onClose 
         <span className="spacer" />
         <button onClick={onClose}>Close Builder</button>
       </header>
+      {recording}
       <form onSubmit={onSubmit}>
         <Section title="Page Structure">
           <PageStructure

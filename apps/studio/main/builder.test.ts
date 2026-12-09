@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MetadataService } from '@saral/metadata';
 import type { BuilderEvent } from '../shared/ipc';
 import { createBuilderHost, type BuilderLike } from './builder';
+import type { BuilderSessionOptions } from '@saral/engine';
+import type { PageContext, UiOnScreenStep } from '@saral/model';
+import { loadFile, saveFile } from '@saral/model/node';
+import type { DraftStep } from '@saral/recorder';
 import { createHandlers } from './handlers';
 
 const SAMPLE = resolve(import.meta.dirname, '../../../fixtures/sample-project');
@@ -35,6 +39,8 @@ function fakeSession() {
     close,
     testLocator: async () => ({ strategy: 'selectionName', count: 1, message: 'ok' }),
     refreshLocators: async () => [],
+    setRecordClicks: vi.fn(async () => undefined),
+    setVar: vi.fn(),
     browser: { context: { on: () => undefined } },
   };
   return { session, doStep, close };
@@ -122,6 +128,114 @@ describe('Builder host', () => {
     ).rejects.toThrow();
     await h['builder:close']();
     expect(await h['builder:state']()).toBeNull();
+  });
+
+  it('records navigation, clicks and record ids into an empty test', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const { session, doStep } = fakeSession();
+    let opts: BuilderSessionOptions | undefined;
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      emit: (e) => events.push(e),
+      start: async (o) => {
+        opts = o;
+        return session;
+      },
+    });
+    const rel = 'tests/lead/Empty.test.yaml';
+    await saveFile(root, rel, 'test', { id: 't_e', name: 'Empty', tags: [], steps: [] });
+    await host.launch(root, 'AdminDev', rel);
+    let t = await loadFile(root, rel, 'test');
+    expect(t.steps.map((s) => s.type)).toEqual(['ui.connect']);
+    expect(events.some((e) => e.kind === 'testChanged')).toBe(true);
+    // Launching again does not add a second Connect.
+    await host.launch(root, 'AdminDev', rel);
+    expect((await loadFile(root, rel, 'test')).steps).toHaveLength(1);
+
+    const st = await host.setRecordClicks(true);
+    expect(st.recordClicks).toBe(true);
+    expect(session.setRecordClicks).toHaveBeenCalledWith(true);
+
+    const list = { kind: 'sfList', object: 'Lead', recordType: null } as const;
+    const nav = await host.acceptNav(
+      { kind: 'navigate', to: { kind: 'list', object: 'Lead', filter: 'Recent' }, page: list },
+      null,
+    );
+    await expect(
+      host.acceptNav({ kind: 'navigate', to: { kind: 'url', url: '/x' }, page: list }, null),
+    ).rejects.toThrow(/raw URLs/);
+
+    const draft = (page: PageContext, name: string) =>
+      ({
+        action: 'click',
+        pageContext: page,
+        subContext: [],
+        target: { kind: 'sfButton', object: 'Lead', name },
+        field: null,
+        picklistValues: [],
+        valueType: 'text',
+        interaction: 'click',
+        value: null,
+        locatorCandidates: [],
+      }) as DraftStep;
+    const recorded = () => events.filter((e) => e.kind === 'recorded').length;
+    opts?.onRecordedClick?.(draft(list, 'New'), null);
+    await vi.waitFor(() => expect(recorded()).toBe(1));
+    const on = await host.acceptNav({ kind: 'onScreen', page: lead }, null);
+    // Save recorded in the new On-Screen; the record page shows → save offer.
+    opts?.onRecordedClick?.(
+      draft(lead, 'SaveEdit'),
+      Promise.resolve({ object: 'Lead', recordId: '00Q000000000001AAA' }),
+    );
+    await vi.waitFor(() => expect(events.some((e) => e.kind === 'saveOffer')).toBe(true));
+    const offer = events.find((e) => e.kind === 'saveOffer');
+    if (offer?.kind !== 'saveOffer') throw new Error('no offer');
+    expect(offer).toMatchObject({ object: 'Lead', recordId: '00Q000000000001AAA' });
+    expect(session.setVar).toHaveBeenCalledWith('LastRecordId', '00Q000000000001AAA');
+    await host.storeRecordId(offer.stepId, 'LastRecordId', offer.recordId);
+    await expect(host.storeRecordId(offer.stepId, 'bad name', offer.recordId)).rejects.toThrow();
+
+    t = await loadFile(root, rel, 'test');
+    expect(t.steps.map((s) => s.type)).toEqual([
+      'ui.connect',
+      'ui.navigate',
+      'ui.onScreen',
+      'ui.onScreen',
+    ]);
+    expect(t.steps[1]?.id).toBe(nav.stepId);
+    expect(t.steps[3]?.id).toBe(on.stepId);
+    const kids = (i: number) => (t.steps[i] as UiOnScreenStep).steps;
+    expect(kids(2).map((s) => (s.type === 'ui.action' ? s.target : null))).toEqual([
+      { kind: 'sfButton', object: 'Lead', name: 'New' },
+    ]);
+    const save = kids(3)[0];
+    expect(save?.type === 'ui.action' && save.options.saveTo).toBe('LastRecordId');
+    expect(doStep).not.toHaveBeenCalled();
+    const yaml = await readFile(join(root, rel), 'utf8');
+    expect(yaml).not.toMatch(/\/lightning\/|00Q000/);
+
+    // Add & Do Save with an id output → save offer too.
+    doStep.mockResolvedValueOnce({
+      status: 'Done',
+      result: { status: 'passed', output: '00Q000000000002AAA' } as never,
+    });
+    const n = events.filter((e) => e.kind === 'saveOffer').length;
+    await host.add({
+      step: {
+        id: 's_new',
+        type: 'ui.action',
+        target: { kind: 'sfButton', object: 'Lead', name: 'SaveEdit' },
+        interaction: 'click',
+      },
+      pageContext: lead,
+      wrap: false,
+      selectedId: null,
+      run: true,
+    });
+    expect(events.filter((e) => e.kind === 'saveOffer')).toHaveLength(n + 1);
   });
 
   it('refuses paths outside tests and unknown connections', async () => {

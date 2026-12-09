@@ -8,13 +8,15 @@ const ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 /** Lightning path for a navigation target (values already evaluated). */
 export function navigatePath(
   to: NavigateTarget,
-  values: { recordId?: string; url?: string; recordTypeId?: string | null } = {},
+  values: { recordId?: string; url?: string; recordTypeId?: string | null; appId?: string } = {},
 ): string {
   switch (to.kind) {
     case 'app':
-      return `/lightning/app/${encodeURIComponent(to.app)}`;
+      return `/lightning/app/${encodeURIComponent(values.appId ?? to.app)}`;
     case 'objectHome':
       return `/lightning/o/${to.object}/home`;
+    case 'list':
+      return `/lightning/o/${to.object}/list${to.filter ? `?filterName=${encodeURIComponent(to.filter)}` : ''}`;
     case 'new':
       return `/lightning/o/${to.object}/new${values.recordTypeId ? `?recordTypeId=${values.recordTypeId}` : ''}`;
     case 'record': {
@@ -42,6 +44,20 @@ async function recordTypeId(
       `${object} has no record type "${name}" (${meta.recordTypes.map((r) => r.name).join(', ')})`,
     );
   return rt.id;
+}
+
+/** `ns__Name` or an app id (`06m…`) is used as-is in the URL. */
+export const QUALIFIED_APP = /__|^06m[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?$/;
+
+/** Plain app developer name or label → app id through the metadata app list. */
+async function appId(ctx: RunContext, conn: string, app: string): Promise<string> {
+  const apps = await (await ctx.metadata(conn)).components('app');
+  const lower = app.toLowerCase();
+  const hit =
+    apps.find((a) => a.name.toLowerCase() === lower) ??
+    apps.find((a) => a.label.toLowerCase() === lower);
+  if (!hit) throw new Error(`No Lightning app "${app}" (${apps.map((a) => a.name).join(', ')})`);
+  return hit.id;
 }
 
 /** New-record modal: steps through the record type chooser if Salesforce shows it. */
@@ -80,6 +96,10 @@ export const uiNavigate: StepExecutor<UiNavigateStep> = {
     const values: Parameters<typeof navigatePath>[1] = {};
     if (to.kind === 'record') values.recordId = ctx.text(to.recordId).trim();
     if (to.kind === 'url') values.url = ctx.text(to.url).trim();
+    if (to.kind === 'app') {
+      const app = ctx.text(to.app).trim();
+      if (!QUALIFIED_APP.test(app)) values.appId = await appId(ctx, step.connection, app);
+    }
     if (to.kind === 'new' && to.recordType)
       values.recordTypeId = await recordTypeId(
         ctx,

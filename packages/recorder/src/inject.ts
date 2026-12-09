@@ -20,7 +20,10 @@ export function recorderMain(): void {
   const RELATED =
     'lst-related-list-single-container, article.forceRelatedListCard, lst-related-list-view-manager, .forceRelatedListSingleContainer';
   const HEADER =
-    'records-highlights2, records-lwc-highlights-panel, runtime_platform_actions-actions-ribbon, .forceActionsContainer, .slds-page-header';
+    'records-highlights2, records-lwc-highlights-panel, runtime_platform_actions-actions-ribbon, .forceActionsContainer, .slds-page-header, lst-list-view-manager-header, force-list-view-manager-header';
+  // Global navigation (nav bar, App Launcher, utility bar): never recorded as button clicks.
+  const GLOBAL_NAV =
+    'one-app-nav-bar, .slds-context-bar, one-app-launcher-header, one-appnav, .oneGlobalNav, .slds-global-header, one-utility-bar';
   const FOOTER = '.modal-footer, footer, .slds-modal__footer, .forceModalActionContainer';
   const MENU: RecorderMenuItem[] = [
     { action: 'addStep', label: 'Add to test' },
@@ -31,6 +34,7 @@ export function recorderMain(): void {
 
   /* eslint-disable @typescript-eslint/no-explicit-any -- DOM nodes, see above */
   let enabled = true;
+  let recordClicks = false;
   let host: any = null;
   let box: any = null;
   let menu: any = null;
@@ -112,13 +116,17 @@ export function recorderMain(): void {
     const btnEl = closest(el, 'button, a[role="button"], lightning-button, [role="menuitem"]');
     if (btnEl && !item) {
       const b = btnEl.matches('lightning-button') ? deepFind(btnEl, 'button') || btnEl : btnEl;
-      const area = closest(b, HEADER)
-        ? 'header'
-        : closest(b, MODAL) && closest(b, FOOTER)
-          ? 'modalFooter'
-          : closest(b, 'form, records-lwc-record-layout, records-record-layout-event-broker')
-            ? 'form'
-            : 'other';
+      const inMenu =
+        b.matches('[role="menuitem"]') && closest(b, '.slds-dropdown, lightning-button-menu');
+      const area = closest(b, GLOBAL_NAV)
+        ? 'other'
+        : closest(b, HEADER) || inMenu
+          ? 'header'
+          : closest(b, MODAL) && closest(b, FOOTER)
+            ? 'modalFooter'
+            : closest(b, 'form, records-lwc-record-layout, records-record-layout-event-broker')
+              ? 'form'
+              : 'other';
       button = {
         name: b.getAttribute('name') || null,
         label:
@@ -149,6 +157,9 @@ export function recorderMain(): void {
       modal: modalEl ? { title: clean(modalTitle && modalTitle.textContent) } : null,
       inTableRow: !item && !!closest(el, 'tr[data-row-key-value], tbody tr, [role="row"]'),
     };
+    // Left-click recording: only record-page / list / modal buttons, never global navigation.
+    const btn = button as { area: string } | null;
+    if (action === 'click' && (!btn || btn.area === 'other')) return null;
     if (typeof g.__saralCapture === 'function') g.__saralCapture(data);
     return data;
   };
@@ -235,6 +246,25 @@ export function recorderMain(): void {
     true,
   );
   g.addEventListener('keydown', (e: any) => e.key === 'Escape' && hideMenu(), true);
+  g.addEventListener(
+    'click',
+    (e: any) => {
+      // Records, never blocks: the click goes on to the page.
+      if (!enabled || !recordClicks || e.button !== 0 || isOurs(e)) return;
+      const t = deepTarget(e);
+      if (t) capture(t, 'click');
+    },
+    true,
+  );
+  // Switches survive navigation: every new document asks the host for them.
+  if (typeof g.__saralState === 'function')
+    Promise.resolve(g.__saralState())
+      .then((s: any) => {
+        if (!s) return;
+        recordClicks = !!s.recordClicks;
+        if (s.enabled === false) g.__saralRecorder.enable(false);
+      })
+      .catch(() => undefined);
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   g.__saralRecorder = {
@@ -246,6 +276,10 @@ export function recorderMain(): void {
       }
     },
     isEnabled: () => enabled,
+    setRecordClicks(on: boolean) {
+      recordClicks = on;
+    },
+    isRecordingClicks: () => recordClicks,
     capture,
   };
 }

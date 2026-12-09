@@ -7,6 +7,7 @@ import type {
   LayoutMeta,
   LayoutMode,
   ModelIssue,
+  NavigateTarget,
   ObjectMeta,
   ObjectSummary,
   PageContext,
@@ -16,7 +17,7 @@ import type {
   TestCase,
 } from '@saral/model';
 import type { LocatorCandidate } from '@saral/locators';
-import type { DraftStep } from '@saral/recorder';
+import type { DraftStep, NavProposal } from '@saral/recorder';
 
 /**
  * Single source of truth for the Studio IPC surface.
@@ -82,6 +83,26 @@ export interface IpcContract {
     args: [target: Target, page: PageContext];
     result: LocatorCandidate[];
   };
+  /** Accepted navigation proposal → `ui.navigate` or an empty `ui.onScreen` (not executed). */
+  'builder:acceptNav': {
+    args: [proposal: AcceptNavInput, selectedId: string | null];
+    result: { test: TestCase; stepId: string };
+  };
+  /** Sets `options.saveTo` on a Save step and the variable in the Builder session. */
+  'builder:storeRecordId': {
+    args: [stepId: string, name: string, recordId: string];
+    result: { test: TestCase };
+  };
+  'builder:setRecordClicks': { args: [on: boolean]; result: BuilderStateDto };
+  /** Where recorded clicks go: the step selected in the tree. */
+  'builder:setCursor': { args: [stepId: string | null]; result: null };
+}
+
+/** What the panel sends back for an accepted proposal (validated in main). */
+export interface AcceptNavInput {
+  kind: 'navigate' | 'onScreen';
+  to?: NavigateTarget | undefined;
+  page: PageContext;
 }
 
 export interface NewTestInput {
@@ -97,6 +118,8 @@ export interface BuilderStateDto {
   connection: string;
   relPath: string;
   url: string;
+  /** "Record clicks" toggle. */
+  recordClicks: boolean;
 }
 
 export interface BuilderAddInput {
@@ -128,6 +151,13 @@ export interface LocatorTestDto {
 export type BuilderEvent =
   | { kind: 'draft'; draft: DraftStep }
   | { kind: 'status'; message: string; error?: boolean }
+  | { kind: 'navigation'; proposal: NavProposal }
+  /** A left-click on a button was recorded into the test. */
+  | { kind: 'recorded'; relPath: string; stepId: string; status: string }
+  /** A Save landed on a record: offer to store its id in a variable. */
+  | { kind: 'saveOffer'; stepId: string; object: string; recordId: string }
+  /** The Builder changed the test file (e.g. inserted UI Connect). */
+  | { kind: 'testChanged'; relPath: string }
   | { kind: 'closed' };
 
 export const BUILDER_EVENT = 'builder:event';
@@ -262,6 +292,10 @@ export const bridgeChannels = {
   builderAdd: 'builder:add',
   builderTestLocator: 'builder:testLocator',
   builderRefreshLocators: 'builder:refreshLocators',
+  builderAcceptNav: 'builder:acceptNav',
+  builderStoreRecordId: 'builder:storeRecordId',
+  builderSetRecordClicks: 'builder:setRecordClicks',
+  builderSetCursor: 'builder:setCursor',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;

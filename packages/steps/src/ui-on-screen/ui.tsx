@@ -6,6 +6,7 @@ export const ui: StepUi<UiOnScreenStep> = {
   type: 'ui.onScreen',
   title: 'UI On Screen',
   category: 'UI',
+  keywords: ['page', 'screen'],
   Summary: ({ step }) => (
     <span>
       {describe(step)} <small>({step.connection})</small>

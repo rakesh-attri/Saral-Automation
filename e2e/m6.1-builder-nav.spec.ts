@@ -11,6 +11,7 @@ import { recordViaClick, recordViaMenu, type DraftStep, type NavProposal } from 
 import { runTest } from '@saral/steps';
 import { editsFromDraft, stepFromEdits } from '@saral/steps/builder';
 import { createBuilderHost } from '../apps/studio/main/builder';
+import { createDocumentStore } from '../apps/studio/main/documents';
 import { createTest } from '../apps/studio/main/tests';
 import type { BuilderEvent } from '../apps/studio/shared/ipc';
 import { connectionFromEnv } from './env';
@@ -41,7 +42,10 @@ test('record navigation, clicks and the record id with the Builder, then replay'
 
   const { service } = await openMetadataService(admin, secrets, { projectRoot: root });
   const events: BuilderEvent[] = [];
+  // Builder edits land in the open test document; Save writes the YAML (M7).
+  const docs = createDocumentStore({ emit: () => undefined });
   const host = createBuilderHost({
+    docs,
     secrets,
     metadata: async () => service,
     profileRoot: join(root, '.profiles'),
@@ -75,7 +79,7 @@ test('record navigation, clicks and the record id with the Builder, then replay'
 
   try {
     await host.launch(root, 'AdminDev', rel);
-    expect((await loadFile(root, rel, 'test')).steps.map((s) => s.type)).toEqual(['ui.connect']);
+    expect((await docs.read(root, rel)).steps.map((s) => s.type)).toEqual(['ui.connect']);
     expect((await host.setRecordClicks(true)).recordClicks).toBe(true);
     const page = host.page();
     if (!page) throw new Error('no page');
@@ -143,6 +147,7 @@ test('record navigation, clicks and the record id with the Builder, then replay'
     await host.acceptNav(toView, null);
   } finally {
     await host.close();
+    await docs.save(root, rel);
   }
 
   // Saved YAML: Connect, Navigate(list), On-Screen list[New], On-Screen new[3 fields, Save], view.

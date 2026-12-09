@@ -3,6 +3,7 @@ import type { DraftStep } from '@saral/recorder';
 import type { BuilderStateDto, ProjectSnapshot } from '../../../shared/ipc';
 import { ProjectExplorer } from '../components/ProjectExplorer';
 import { TestViewer } from '../components/TestViewer';
+import { EMPTY_SELECTION, single, type TreeSelection } from '../components/StepTree';
 import { ErrorList } from '../components/ErrorList';
 import { ConnectionsPanel } from '../components/ConnectionsPanel';
 import { OrgBrowser } from '../components/OrgBrowser';
@@ -26,14 +27,31 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
   const [draft, setDraft] = useState<DraftStep | null>(null);
   const [draftSeq, setDraftSeq] = useState(0);
-  const [stepId, setStepId] = useState<string | null>(null);
-  const [version, setVersion] = useState(0);
+  const [selection, setSelection] = useState<TreeSelection>(EMPTY_SELECTION);
+  const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
+  const [closing, setClosing] = useState<string[] | null>(null);
   const [connections, setConnections] = useState<string[]>([]);
   const [launchConn, setLaunchConn] = useState('');
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [proposals, setProposals] = useState<NavProposal[]>([]);
   const [offers, setOffers] = useState<SaveOffer[]>([]);
   const kind = project.files.find((f) => f.path === selected)?.kind;
+  const stepId = selection.focus;
+
+  // Unsaved tests (explorer marker, close-project guard).
+  useEffect(() => {
+    void window.saral.docDirty(project.root).then((rels) => setDirty(new Set(rels)));
+    return window.saral.onDocEvent((e) => {
+      if (e.root !== project.root) return;
+      setDirty((d) => {
+        if (d.has(e.relPath) === e.state.dirty) return d;
+        const next = new Set(d);
+        if (e.state.dirty) next.add(e.relPath);
+        else next.delete(e.relPath);
+        return next;
+      });
+    });
+  }, [project.root]);
 
   useEffect(() => {
     void window.saral.builderState().then((s) => s?.root === project.root && setBuilder(s));
@@ -56,12 +74,8 @@ export function Workspace({ project, onClose, onReload }: Props) {
           setOffers((os) => [...os.filter((o) => o.stepId !== e.stepId), e]);
           break;
         case 'recorded':
-          setStepId(e.stepId);
-          setVersion((v) => v + 1);
+          setSelection(single(e.stepId));
           setMessage({ text: e.status });
-          break;
-        case 'testChanged':
-          setVersion((v) => v + 1);
           break;
         case 'status':
           setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
@@ -92,14 +106,32 @@ export function Workspace({ project, onClose, onReload }: Props) {
     }
   };
 
-  const selectStep = (id: string | null) => {
-    setStepId(id);
-    if (builder) void window.saral.builderSetCursor(id);
+  const select = (s: TreeSelection) => {
+    setSelection(s);
+    if (builder) void window.saral.builderSetCursor(s.focus);
+  };
+  const selectStep = (id: string | null) => select(single(id));
+
+  const closeProject = async () => {
+    const rels = await window.saral.docDirty(project.root);
+    if (rels.length > 0) setClosing(rels);
+    else onClose();
+  };
+  const finishClose = async (saveAll: boolean) => {
+    try {
+      if (saveAll) for (const rel of closing ?? []) await window.saral.docSave(project.root, rel);
+      else await window.saral.docDiscard(project.root, null);
+      setClosing(null);
+      onClose();
+    } catch (e) {
+      setClosing(null);
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
   };
 
   const selectFile = (path: string | null) => {
     setSelected(path);
-    setStepId(null);
+    setSelection(EMPTY_SELECTION);
     // Keep the Builder pointed at the test the user is looking at.
     if (builder && path && project.files.find((f) => f.path === path)?.kind === 'test')
       void window.saral.builderSetTest(path).then(setBuilder);
@@ -131,10 +163,15 @@ export function Workspace({ project, onClose, onReload }: Props) {
         <button onClick={() => setSelected(CONNECTIONS)}>Connections</button>
         <button onClick={() => setSelected(ORG_BROWSER)}>Org Browser</button>
         <button onClick={() => void reload()}>Reload</button>
-        <button onClick={onClose}>Close project</button>
+        <button onClick={() => void closeProject()}>Close project</button>
       </header>
       <aside>
-        <ProjectExplorer files={project.files} selected={selected} onSelect={selectFile} />
+        <ProjectExplorer
+          files={project.files}
+          selected={selected}
+          onSelect={selectFile}
+          dirty={dirty}
+        />
       </aside>
       <section className="editor">
         {message && (
@@ -166,10 +203,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
             key={selected}
             root={project.root}
             path={selected}
-            version={version}
             recording={builder?.relPath === selected}
-            selectedId={stepId}
-            onSelect={selectStep}
+            selection={selection}
+            onSelection={select}
           />
         ) : selected ? (
           <p className="muted">
@@ -177,6 +213,25 @@ export function Workspace({ project, onClose, onReload }: Props) {
           </p>
         ) : (
           <p className="muted">Select a test in the explorer.</p>
+        )}
+        {closing && (
+          <div className="dialog-backdrop">
+            <div className="dialog" role="dialog" aria-label="Unsaved changes">
+              <strong>
+                Save changes to {closing.length} test{closing.length === 1 ? '' : 's'}?
+              </strong>
+              <ul>
+                {closing.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+              <div className="dialog-buttons">
+                <button onClick={() => setClosing(null)}>Cancel</button>
+                <button onClick={() => void finishClose(false)}>Discard</button>
+                <button onClick={() => void finishClose(true)}>Save all</button>
+              </div>
+            </div>
+          </div>
         )}
         {project.errors.length > 0 && (
           <ErrorList title="Project problems" errors={project.errors} />
@@ -188,10 +243,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
           builder={builder}
           draft={draft}
           selectedStepId={builder.relPath === selected ? stepId : null}
-          onAdded={(_test, id) => {
-            setStepId(id);
-            setVersion((v) => v + 1);
-          }}
+          onAdded={(_test, id) => selectStep(id)}
           recording={
             <BuilderRecording
               builder={builder}
@@ -201,10 +253,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
               onBuilder={setBuilder}
               onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
               onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
-              onAdded={(_test, id) => {
-                setStepId(id);
-                setVersion((v) => v + 1);
-              }}
+              onAdded={(_test, id) => selectStep(id)}
             />
           }
           onClose={() =>

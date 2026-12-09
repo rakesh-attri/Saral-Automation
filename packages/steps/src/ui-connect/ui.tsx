@@ -6,5 +6,6 @@ export const ui: StepUi<UiConnectStep> = {
   type: 'ui.connect',
   title: 'UI Connect',
   category: 'UI',
+  keywords: ['login', 'browser'],
   Summary: ({ step }) => <span>{describe(step)}</span>,
 };

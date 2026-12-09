@@ -67,6 +67,16 @@ export interface IpcContract {
   };
   'test:create': { args: [root: string, input: NewTestInput]; result: string };
   'test:save': { args: [root: string, relPath: string, test: unknown]; result: TestCase };
+  /** Open test documents (main holds them with their operation log; files change only on save). */
+  'doc:open': { args: [root: string, relPath: string]; result: OpenDocResult };
+  /** Applies a tree operation (`TreeOp`, validated in main). */
+  'doc:apply': { args: [root: string, relPath: string, op: unknown]; result: DocStateDto };
+  'doc:undo': { args: [root: string, relPath: string]; result: DocStateDto };
+  'doc:redo': { args: [root: string, relPath: string]; result: DocStateDto };
+  'doc:save': { args: [root: string, relPath: string]; result: DocStateDto };
+  /** Drops unsaved changes of one test, or of every test in the project. */
+  'doc:discard': { args: [root: string, relPath: string | null]; result: null };
+  'doc:dirty': { args: [root: string]; result: string[] };
   'builder:launch': {
     args: [root: string, conn: string, relPath: string];
     result: BuilderStateDto;
@@ -156,11 +166,34 @@ export type BuilderEvent =
   | { kind: 'recorded'; relPath: string; stepId: string; status: string }
   /** A Save landed on a record: offer to store its id in a variable. */
   | { kind: 'saveOffer'; stepId: string; object: string; recordId: string }
-  /** The Builder changed the test file (e.g. inserted UI Connect). */
-  | { kind: 'testChanged'; relPath: string }
   | { kind: 'closed' };
 
 export const BUILDER_EVENT = 'builder:event';
+
+/** An open test document and its undo/redo state. */
+export interface DocStateDto {
+  root: string;
+  relPath: string;
+  test: TestCase;
+  dirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel?: string | undefined;
+  redoLabel?: string | undefined;
+  /** Steps to select after an operation. */
+  selection?: string[] | undefined;
+}
+
+export type OpenDocResult = { ok: true; state: DocStateDto } | { ok: false; error: ModelErrorDto };
+
+/** Pushed from main on `doc:event` whenever an open test changes (tree, Builder, undo, save). */
+export interface DocEvent {
+  root: string;
+  relPath: string;
+  state: DocStateDto;
+}
+
+export const DOC_EVENT = 'doc:event';
 
 export interface MetadataStatusDto {
   orgId: string;
@@ -285,6 +318,13 @@ export const bridgeChannels = {
   reloadMetadata: 'metadata:reload',
   createTest: 'test:create',
   saveTest: 'test:save',
+  docOpen: 'doc:open',
+  docApply: 'doc:apply',
+  docUndo: 'doc:undo',
+  docRedo: 'doc:redo',
+  docSave: 'doc:save',
+  docDiscard: 'doc:discard',
+  docDirty: 'doc:dirty',
   launchBuilder: 'builder:launch',
   builderState: 'builder:state',
   builderSetTest: 'builder:setTest',
@@ -310,6 +350,8 @@ export type SaralBridge = {
   onMetadataProgress: (cb: (e: MetadataProgressEvent) => void) => () => void;
   /** Subscribes to Builder drafts and status; returns an unsubscribe function. */
   onBuilderEvent: (cb: (e: BuilderEvent) => void) => () => void;
+  /** Subscribes to test document changes; returns an unsubscribe function. */
+  onDocEvent: (cb: (e: DocEvent) => void) => () => void;
 };
 
 export type Subscribe = (channel: string, cb: (payload: unknown) => void) => () => void;
@@ -327,5 +369,7 @@ export function createBridge(
     subscribe(METADATA_PROGRESS, (p) => cb(p as MetadataProgressEvent));
   bridge['onBuilderEvent'] = (cb: (e: BuilderEvent) => void) =>
     subscribe(BUILDER_EVENT, (p) => cb(p as BuilderEvent));
+  bridge['onDocEvent'] = (cb: (e: DocEvent) => void) =>
+    subscribe(DOC_EVENT, (p) => cb(p as DocEvent));
   return bridge as SaralBridge;
 }

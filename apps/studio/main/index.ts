@@ -4,10 +4,18 @@ import { KeytarSecretStore } from '@saral/metadata';
 import { launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
 import { fileRecentStore } from './recent';
-import { BUILDER_EVENT, METADATA_PROGRESS, type IpcChannel } from '../shared/ipc';
+import { createDocumentStore } from './documents';
+import { BUILDER_EVENT, DOC_EVENT, METADATA_PROGRESS, type IpcChannel } from '../shared/ipc';
 
 /** One browser per connection profile: a persistent profile dir can only be open once. */
 const browsers = new Map<string, LoggedInBrowser>();
+
+/** Open test documents (unsaved edits live here until Save). */
+const docs = createDocumentStore({
+  emit: (e) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send(DOC_EVENT, e);
+  },
+});
 
 function registerIpc(): void {
   const secrets = new KeytarSecretStore();
@@ -31,6 +39,7 @@ function registerIpc(): void {
       const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
+    docs,
     recent: fileRecentStore(join(app.getPath('userData'), 'recent-projects.json')),
     metadata: {
       secrets,
@@ -83,6 +92,29 @@ function createWindow(): void {
     },
   });
   win.once('ready-to-show', () => win.show());
+  // Unsaved tests: Save all / Discard / Cancel before the window closes.
+  let confirmed = false;
+  win.on('close', (event) => {
+    const dirty = docs.dirty();
+    if (confirmed || dirty.length === 0) return;
+    event.preventDefault();
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['Save all', 'Discard', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      message: `Save changes to ${dirty.length} test${dirty.length === 1 ? '' : 's'}?`,
+      detail: dirty.map((d) => d.relPath).join('\n'),
+    });
+    if (choice === 2) return;
+    void (async () => {
+      if (choice === 0) for (const d of dirty) await docs.save(d.root, d.relPath);
+      confirmed = true;
+      win.close();
+    })().catch((err: unknown) => {
+      dialog.showErrorBox('Save failed', String((err as Error).message ?? err));
+    });
+  });
 
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
   if (devUrl) {

@@ -1,0 +1,300 @@
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  TestCaseSchema,
+  TestDocument,
+  TreeOpSchema,
+  flatten,
+  isDisabled,
+  type Step,
+  type TestCase,
+} from '@saral/model';
+import type { DocStateDto, SaralBridge } from '../../../shared/ipc';
+import { EMPTY_SELECTION, clickSelection, dropPosition } from './StepTree';
+import { filterPalette, PALETTE } from './StepPalette';
+import { TestViewer } from './TestViewer';
+
+/** Non-null or fail (the lint rules forbid `!`). */
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error('missing value');
+  return v;
+}
+
+const lead = { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null } as const;
+const field = (id: string, name: string) => ({
+  id,
+  type: 'ui.action',
+  target: { kind: 'sfField', object: 'Lead', field: name, section: null },
+  interaction: 'set',
+  value: { type: 'text', expr: name.toLowerCase() },
+});
+
+/** c1, o1[a1 LastName, a2 Company, a3 Status], v1 */
+const sample = (): TestCase =>
+  TestCaseSchema.parse({
+    id: 't_x',
+    name: 'Lead',
+    steps: [
+      { id: 's_c1', type: 'ui.connect', connection: 'A' },
+      {
+        id: 's_o1',
+        type: 'ui.onScreen',
+        connection: 'A',
+        page: lead,
+        steps: [field('s_a1', 'LastName'), field('s_a2', 'Company'), field('s_a3', 'Status')],
+      },
+      { id: 's_v1', type: 'setValues', values: [{ name: 'x', expr: '1' }] },
+    ],
+  });
+
+let doc: TestDocument;
+const state = (selection?: string[]): DocStateDto => ({
+  root: '/p',
+  relPath: 't.test.yaml',
+  test: doc.test,
+  ...doc.state(),
+  ...(selection ? { selection } : {}),
+});
+
+function bridge(): SaralBridge {
+  return {
+    docOpen: vi.fn(async () => ({ ok: true, state: state() })),
+    docApply: vi.fn(async (_r: string, _p: string, op: unknown) => {
+      const r = doc.applyOp(TreeOpSchema.parse(op));
+      return state(r.selection);
+    }),
+    docUndo: vi.fn(async () => (doc.undo(), state())),
+    docRedo: vi.fn(async () => (doc.redo(), state())),
+    docSave: vi.fn(async () => (doc.markSaved(), state())),
+    onDocEvent: () => () => undefined,
+  } as unknown as SaralBridge;
+}
+
+const row = (id: string) => document.querySelector(`[data-step-id="${id}"]`) as HTMLElement;
+const item = (id: string) => row(id).closest('li') as HTMLElement;
+const tree = () => screen.getByRole('tree', { name: 'Steps' });
+const editor = () => screen.getByRole('article', { name: 'Test editor' });
+const ids = () => flatten(doc.test.steps).map((s) => s.id);
+/** jsdom drag events carry no coordinates: set clientY by hand. */
+const drag = (
+  kind: 'dragOver' | 'drop',
+  el: HTMLElement,
+  clientY: number,
+  dataTransfer: object,
+) => {
+  const ev = createEvent[kind](el, { dataTransfer });
+  Object.defineProperty(ev, 'clientY', { value: clientY });
+  fireEvent(el, ev);
+};
+
+async function open() {
+  render(<TestViewer root="/p" path="t.test.yaml" />);
+  await screen.findByRole('tree', { name: 'Steps' });
+}
+
+beforeEach(() => {
+  doc = new TestDocument(sample());
+  window.saral = bridge();
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    top: 0,
+    height: 20,
+  } as DOMRect);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('selection and drop position (pure)', () => {
+  it('click, Ctrl+click toggle and Shift+click range in document order', () => {
+    const t = sample();
+    let s = clickSelection(t, EMPTY_SELECTION, 's_a1', { toggle: false, range: false });
+    expect(s).toEqual({ ids: ['s_a1'], anchor: 's_a1', focus: 's_a1' });
+    s = clickSelection(t, s, 's_a3', { toggle: true, range: false });
+    expect(s.ids).toEqual(['s_a1', 's_a3']);
+    s = clickSelection(t, s, 's_a1', { toggle: true, range: false });
+    expect(s).toMatchObject({ ids: ['s_a3'], focus: 's_a3' });
+    s = clickSelection(t, single('s_c1'), 's_a2', { toggle: false, range: true });
+    expect(s.ids).toEqual(['s_c1', 's_o1', 's_a1', 's_a2']);
+    expect(clickSelection(t, single('s_v1'), 's_v1', { toggle: false, range: false })).toEqual(
+      EMPTY_SELECTION,
+    );
+  });
+  it('splits rows into before / inside / after', () => {
+    expect(dropPosition(2, 20, true)).toBe('before');
+    expect(dropPosition(10, 20, true)).toBe('inside');
+    expect(dropPosition(18, 20, true)).toBe('after');
+    expect(dropPosition(9, 20, false)).toBe('before');
+    expect(dropPosition(11, 20, false)).toBe('after');
+  });
+  it('searches the palette by title, category or type', () => {
+    expect(filterPalette(PALETTE, 'soql').map((e) => e.type)).toEqual(['sf.query']);
+    expect(filterPalette(PALETTE, 'salesforce api').map((e) => e.type)).toEqual([
+      'sf.create',
+      'sf.query',
+      'sf.delete',
+    ]);
+    expect(filterPalette(PALETTE, 'group')[0]?.type).toBe('group');
+    expect(filterPalette(PALETTE, 'zzz')).toEqual([]);
+  });
+});
+
+function single(id: string) {
+  return { ids: [id], anchor: id, focus: id };
+}
+
+describe('TestViewer tree editing', () => {
+  it('multi-selects with Ctrl and Shift', async () => {
+    await open();
+    fireEvent.click(row('s_a1'));
+    fireEvent.click(row('s_a3'), { ctrlKey: true });
+    expect(item('s_a1')).toHaveAttribute('aria-selected', 'true');
+    expect(item('s_a2')).toHaveAttribute('aria-selected', 'false');
+    expect(item('s_a3')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(row('s_c1'));
+    fireEvent.click(row('s_a2'), { shiftKey: true });
+    expect(
+      within(tree())
+        .getAllByRole('treeitem')
+        .filter((li) => li.getAttribute('aria-selected') === 'true'),
+    ).toHaveLength(4);
+  });
+
+  it('groups, disables, deletes, undoes, redoes and saves from the keyboard', async () => {
+    await open();
+    fireEvent.click(row('s_a1'));
+    fireEvent.click(row('s_a2'), { ctrlKey: true });
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'g', ctrlKey: true }));
+    const group = (must(doc.test.steps[1]) as { steps: Step[] }).steps[0];
+    expect(group?.type).toBe('group');
+    expect(item(must(group).id)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('unsaved changes')).toBeInTheDocument();
+
+    fireEvent.click(row('s_v1'));
+    await act(async () => void fireEvent.keyDown(editor(), { key: '/', ctrlKey: true }));
+    expect(isDisabled(must(doc.test.steps[2]))).toBe(true);
+    expect(item('s_v1')).toHaveClass('disabled');
+    expect(screen.getByRole('button', { name: 'Enable' })).toBeEnabled();
+
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'z', ctrlKey: true }));
+    expect(isDisabled(must(doc.test.steps[2]))).toBe(false);
+    expect(screen.getByRole('button', { name: 'Redo' })).toHaveAttribute(
+      'title',
+      expect.stringMatching(/Redo Disable 1 step/),
+    );
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'y', ctrlKey: true }));
+    expect(isDisabled(must(doc.test.steps[2]))).toBe(true);
+
+    fireEvent.click(row('s_a3'));
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'Delete' }));
+    expect(ids()).not.toContain('s_a3');
+
+    await act(async () => void fireEvent.keyDown(editor(), { key: 's', ctrlKey: true }));
+    expect(window.saral.docSave).toHaveBeenCalledWith('/p', 't.test.yaml');
+    expect(screen.queryByLabelText('unsaved changes')).toBeNull();
+  });
+
+  it('clones and ungroups from the toolbar and the context menu', async () => {
+    await open();
+    fireEvent.click(row('s_v1'));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Clone' })));
+    expect(doc.test.steps).toHaveLength(4);
+    fireEvent.contextMenu(row('s_a2'));
+    const menu = screen.getByRole('menu', { name: 'Step menu' });
+    expect(within(menu).getByRole('menuitem', { name: /Add child step/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await act(
+      async () => void fireEvent.click(within(menu).getByRole('menuitem', { name: /^Group/ })),
+    );
+    const g = must((doc.test.steps[1] as { steps: Step[] }).steps[1]);
+    expect(g.type).toBe('group');
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Ungroup' })));
+    expect((doc.test.steps[1] as { steps: Step[] }).steps.map((s) => s.id)).toEqual([
+      's_a1',
+      's_a2',
+      's_a3',
+    ]);
+  });
+
+  it('drags with a drop guide and refuses forbidden drops', async () => {
+    await open();
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+    fireEvent.click(row('s_a3'));
+    fireEvent.dragStart(row('s_a3'), { dataTransfer });
+    drag('dragOver', row('s_a1'), 3, dataTransfer);
+    expect(row('s_a1')).toHaveClass('drop-before');
+    expect(row('s_a1')).not.toHaveClass('drop-bad');
+    await act(async () => void drag('drop', row('s_a1'), 3, dataTransfer));
+    expect(ids()).toEqual(['s_c1', 's_o1', 's_a3', 's_a1', 's_a2', 's_v1']);
+
+    // A UI action dropped next to a top-level step would leave its On-Screen.
+    fireEvent.dragStart(row('s_a2'), { dataTransfer });
+    drag('dragOver', row('s_v1'), 15, dataTransfer);
+    expect(row('s_v1')).toHaveClass('drop-after', 'drop-bad');
+    expect(row('s_v1')).toHaveAttribute('title', expect.stringMatching(/On-Screen/));
+    await act(async () => void drag('drop', row('s_v1'), 15, dataTransfer));
+    expect(window.saral.docApply).toHaveBeenCalledTimes(1);
+
+    // Into a container: middle of the row.
+    fireEvent.dragStart(row('s_v1'), { dataTransfer });
+    drag('dragOver', row('s_o1'), 10, dataTransfer);
+    expect(row('s_o1')).toHaveClass('drop-inside');
+    expect(row('s_o1')).not.toHaveClass('drop-bad');
+  });
+
+  it('adds a step through the searchable palette and edits its YAML', async () => {
+    await open();
+    fireEvent.click(row('s_v1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add step after' }));
+    const palette = screen.getByRole('dialog', { name: 'Step palette' });
+    const search = within(palette).getByRole('searchbox', { name: 'Search steps' });
+    fireEvent.change(search, { target: { value: 'query' } });
+    expect(
+      within(palette)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Salesforce Query sf.query']);
+    await act(async () => void fireEvent.keyDown(search, { key: 'Enter' }));
+    expect(doc.test.steps.map((s) => s.type)).toEqual([
+      'ui.connect',
+      'ui.onScreen',
+      'setValues',
+      'sf.query',
+    ]);
+    const yaml = await screen.findByRole('textbox', { name: 'Step YAML' });
+    expect((yaml as HTMLTextAreaElement).value).toContain('connection: A');
+
+    fireEvent.change(yaml, { target: { value: 'type: sf.query\nconnection: A\nsoql: ""\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByRole('region', { name: 'Step errors' })).toHaveTextContent('soql');
+
+    fireEvent.change(yaml, {
+      target: {
+        value: `id: ${must(doc.test.steps[3]).id}\ntype: sf.query\nconnection: A\nsoql: SELECT Id FROM Lead\n`,
+      },
+    });
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Apply' })));
+    expect(screen.queryByRole('dialog', { name: 'Edit step YAML' })).toBeNull();
+    expect(doc.test.steps[3]).toMatchObject({ soql: 'SELECT Id FROM Lead' });
+  });
+
+  it('shows placement errors from the palette', async () => {
+    await open();
+    fireEvent.click(row('s_a1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add step after' }));
+    const search = screen.getByRole('searchbox', { name: 'Search steps' });
+    fireEvent.change(search, { target: { value: 'navigate' } });
+    await act(async () => void fireEvent.keyDown(search, { key: 'Enter' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot go inside an On-Screen/);
+  });
+
+  it('renames a group inline with F2', async () => {
+    await open();
+    fireEvent.click(row('s_v1'));
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'g', ctrlKey: true }));
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'F2' }));
+    const input = screen.getByRole('textbox', { name: 'Step name' });
+    fireEvent.change(input, { target: { value: 'Setup' } });
+    await act(async () => void fireEvent.keyDown(input, { key: 'Enter' }));
+    expect(tree()).toHaveTextContent('Group: Setup');
+  });
+});

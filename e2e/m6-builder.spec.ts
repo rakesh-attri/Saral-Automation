@@ -10,6 +10,7 @@ import { runTest } from '@saral/steps';
 import { editsFromDraft, stepFromEdits } from '@saral/steps/builder';
 import { loadFile, saveFile } from '@saral/model/node';
 import { createBuilderHost } from '../apps/studio/main/builder';
+import { createDocumentStore } from '../apps/studio/main/documents';
 import { connectionFromEnv } from './env';
 
 /**
@@ -46,7 +47,10 @@ test('record Create Lead with the Builder, then replay it', async () => {
 
   const { service } = await openMetadataService(admin, secrets, { projectRoot: root });
   const drafts: DraftStep[] = [];
+  // Builder edits land in the open test document; Save writes the YAML (M7).
+  const docs = createDocumentStore({ emit: () => undefined });
   const host = createBuilderHost({
+    docs,
     secrets,
     metadata: async () => service,
     profileRoot: join(root, '.profiles'),
@@ -111,6 +115,7 @@ test('record Create Lead with the Builder, then replay it', async () => {
     if (recId) ids.push(recId);
   } finally {
     await host.close();
+    await docs.save(root, rel);
   }
 
   // Saved YAML: one On-Screen Lead/new with 4 semantic steps, no selectors.

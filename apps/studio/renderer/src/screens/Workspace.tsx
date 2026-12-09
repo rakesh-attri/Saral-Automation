@@ -29,6 +29,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [draftSeq, setDraftSeq] = useState(0);
   const [selection, setSelection] = useState<TreeSelection>(EMPTY_SELECTION);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
+  /** Tests with autosaved edits from an earlier session (e.g. a crash). */
+  const [recovered, setRecovered] = useState<string[]>([]);
+  const [recoveredNotice, setRecoveredNotice] = useState(true);
   const [closing, setClosing] = useState<string[] | null>(null);
   const [connections, setConnections] = useState<string[]>([]);
   const [launchConn, setLaunchConn] = useState('');
@@ -52,6 +55,14 @@ export function Workspace({ project, onClose, onReload }: Props) {
       });
     });
   }, [project.root]);
+
+  const refreshRecovered = () =>
+    Promise.resolve()
+      .then(() => window.saral.docDrafts(project.root))
+      .then((ds) => setRecovered(ds.map((d) => d.relPath)))
+      .catch(() => setRecovered([]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per project
+  useEffect(() => void refreshRecovered(), [project.root]);
 
   useEffect(() => {
     void window.saral.builderState().then((s) => s?.root === project.root && setBuilder(s));
@@ -171,6 +182,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
           selected={selected}
           onSelect={selectFile}
           dirty={dirty}
+          recovered={new Set(recovered)}
         />
       </aside>
       <section className="editor">
@@ -181,6 +193,16 @@ export function Workspace({ project, onClose, onReload }: Props) {
           >
             {message.text}
           </p>
+        )}
+        {recoveredNotice && recovered.length > 0 && (
+          <div className="draft-banner" role="status" aria-label="Recovered changes">
+            <span>
+              Unsaved changes were recovered for {recovered.length} test
+              {recovered.length === 1 ? '' : 's'}: {recovered.join(', ')}. Open a test to restore or
+              discard them.
+            </span>
+            <button onClick={() => setRecoveredNotice(false)}>Dismiss</button>
+          </div>
         )}
         {newTest ? (
           <NewTestDialog
@@ -206,6 +228,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
             recording={builder?.relPath === selected}
             selection={selection}
             onSelection={select}
+            onDraftResolved={() => void refreshRecovered()}
           />
         ) : selected ? (
           <p className="muted">

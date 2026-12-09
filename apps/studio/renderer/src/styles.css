@@ -462,3 +462,106 @@ button {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
 }
+
+/* M7.1 — properties panel, collapsible tree, drafts */
+.editor-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 400px);
+  gap: 16px;
+  align-items: start;
+}
+.props-panel {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  border-left: 1px solid #e5e7eb;
+  padding: 0 0 0 12px;
+}
+.props-panel header {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0 6px;
+}
+.props-panel .spacer {
+  flex: 1;
+}
+.props-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.props-panel label.check {
+  flex-direction: row;
+  align-items: center;
+}
+.props-panel textarea,
+.yaml-inline textarea {
+  font-family: ui-monospace, monospace;
+  width: 100%;
+  box-sizing: border-box;
+}
+.schema-group {
+  border: 1px solid #eef0f3;
+  border-radius: 4px;
+  margin: 6px 0;
+  padding: 4px 8px;
+}
+.schema-group legend {
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  gap: 8px;
+}
+.schema-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  border-bottom: 1px dashed #eef0f3;
+}
+.schema-row > .schema-form {
+  flex: 1;
+}
+.field-error {
+  display: block;
+  color: #b42318;
+  font-size: 12px;
+}
+[aria-invalid='true'] {
+  border-color: #b42318;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #2563eb;
+  cursor: pointer;
+}
+.tree.steps .twisty {
+  display: inline-block;
+  width: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #6b7280;
+  cursor: pointer;
+  font-size: 11px;
+}
+.draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px solid #f5d08a;
+  background: #fff8e6;
+  border-radius: 4px;
+}
+.draft-banner .warn {
+  color: #8a5300;
+  font-size: 12px;
+}

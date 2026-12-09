@@ -29,7 +29,18 @@ export const TreeOpSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('setDisabled'), ids: Ids, disabled: z.boolean() }),
   z.strictObject({ kind: z.literal('delete'), ids: Ids }),
   z.strictObject({ kind: z.literal('insert'), step: StepSchema, to: DropTargetSchema }),
-  z.strictObject({ kind: z.literal('replace'), id: StepIdSchema, step: StepSchema }),
+  z.strictObject({
+    kind: z.literal('replace'),
+    id: StepIdSchema,
+    step: StepSchema,
+    /**
+     * Properties-form edits: consecutive replaces with the same key (step + field) merge into one
+     * undo entry, so typing into a field is undone in one go.
+     */
+    coalesce: z.string().optional(),
+    /** Field label for the undo menu ("Edit Set Values · Name"). */
+    field: z.string().optional(),
+  }),
   z.strictObject({ kind: z.literal('rename'), id: StepIdSchema, name: z.string() }),
 ]);
 export type TreeOp = z.infer<typeof TreeOpSchema>;
@@ -367,7 +378,11 @@ export function applyOp(test: TestCase, op: TreeOp, rand: () => number = Math.ra
       if (problem) throw new Error(problem);
       at.siblings[at.index] = step;
       validate(next);
-      return { test: next, selection: [op.id], label: `Edit ${describeType(step.type)}` };
+      return {
+        test: next,
+        selection: [op.id],
+        label: `Edit ${describeType(step.type)}${op.field ? ` · ${op.field}` : ''}`,
+      };
     }
     case 'rename': {
       const at = need(next, op.id);

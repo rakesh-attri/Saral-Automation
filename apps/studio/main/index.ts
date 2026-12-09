@@ -109,6 +109,8 @@ function createWindow(): void {
     if (choice === 2) return;
     void (async () => {
       if (choice === 0) for (const d of dirty) await docs.save(d.root, d.relPath);
+      // Discard drops the autosaved drafts too, so they aren't offered again.
+      else for (const d of dirty) await docs.discard(d.root, d.relPath);
       confirmed = true;
       win.close();
     })().catch((err: unknown) => {
@@ -126,6 +128,9 @@ function createWindow(): void {
 
 void app.whenReady().then(() => {
   registerIpc();
+  // Unsaved edits go to .saral/drafts/ every 30 s so a crash can't lose them.
+  const stopAutosave = docs.startAutosave();
+  app.on('will-quit', stopAutosave);
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

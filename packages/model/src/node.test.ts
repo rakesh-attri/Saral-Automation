@@ -44,6 +44,7 @@ describe('project fs', () => {
     const p = await loadProject(dir);
     expect(p.project?.name).toBe('New One');
     expect(await readFile(join(dir, '.gitignore'), 'utf8')).toContain('.saral/cache');
+    expect(await readFile(join(dir, '.gitignore'), 'utf8')).toContain('.saral/drafts/');
     await expect(createProject(dir, 'again')).rejects.toThrow();
   });
 

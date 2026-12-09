@@ -77,6 +77,9 @@ export interface IpcContract {
   /** Drops unsaved changes of one test, or of every test in the project. */
   'doc:discard': { args: [root: string, relPath: string | null]; result: null };
   'doc:dirty': { args: [root: string]; result: string[] };
+  'doc:restoreDraft': { args: [root: string, relPath: string]; result: DocStateDto };
+  'doc:discardDraft': { args: [root: string, relPath: string]; result: null };
+  'doc:drafts': { args: [root: string]; result: DraftSummaryDto[] };
   'builder:launch': {
     args: [root: string, conn: string, relPath: string];
     result: BuilderStateDto;
@@ -184,7 +187,23 @@ export interface DocStateDto {
   selection?: string[] | undefined;
 }
 
-export type OpenDocResult = { ok: true; state: DocStateDto } | { ok: false; error: ModelErrorDto };
+/** Unsaved edits recovered from `.saral/drafts/` (e.g. after a crash). */
+export interface DraftInfoDto {
+  savedAt: string;
+  /** The test file changed on disk since the edits started. */
+  stale: boolean;
+  /** Set when the draft no longer validates: it can only be discarded. */
+  error: ModelErrorDto | null;
+}
+
+export interface DraftSummaryDto {
+  relPath: string;
+  savedAt: string;
+}
+
+export type OpenDocResult =
+  | { ok: true; state: DocStateDto; draft?: DraftInfoDto | undefined }
+  | { ok: false; error: ModelErrorDto };
 
 /** Pushed from main on `doc:event` whenever an open test changes (tree, Builder, undo, save). */
 export interface DocEvent {
@@ -325,6 +344,9 @@ export const bridgeChannels = {
   docSave: 'doc:save',
   docDiscard: 'doc:discard',
   docDirty: 'doc:dirty',
+  docRestoreDraft: 'doc:restoreDraft',
+  docDiscardDraft: 'doc:discardDraft',
+  docDrafts: 'doc:drafts',
   launchBuilder: 'builder:launch',
   builderState: 'builder:state',
   builderSetTest: 'builder:setTest',

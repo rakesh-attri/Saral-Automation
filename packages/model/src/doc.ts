@@ -49,6 +49,22 @@ export class TestDocument {
     const r = fn(before);
     if (r.test === before) return r;
     const text = typeof label === 'string' ? label : label(r);
+    const top = this.undoStack[this.undoStack.length - 1];
+    const key = op?.kind === 'replace' ? op.coalesce : undefined;
+    if (
+      key &&
+      top?.op?.kind === 'replace' &&
+      top.op.coalesce === key &&
+      top.after === before &&
+      before !== this.saved &&
+      this.redoStack.length === 0
+    ) {
+      // Same field of the same step edited again: extend the last entry instead of adding one.
+      top.after = r.test;
+      top.op = op;
+      this.test = r.test;
+      return r;
+    }
     this.undoStack.push({ label: text, op, before, after: r.test });
     if (this.undoStack.length > this.limit) this.undoStack.shift();
     this.redoStack = [];

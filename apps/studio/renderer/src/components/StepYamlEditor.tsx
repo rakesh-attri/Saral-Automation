@@ -8,10 +8,12 @@ interface Props {
   /** Applies the edited step (kept under the same id); rejects with a user-facing message. */
   onApply: (step: Step) => Promise<void>;
   onClose: () => void;
+  /** Render inside the properties panel ("Edit as YAML") instead of as a dialog. */
+  inline?: boolean;
 }
 
 /** Raw YAML for one step, validated with the step schema before it replaces the step. */
-export function StepYamlEditor({ step, onApply, onClose }: Props) {
+export function StepYamlEditor({ step, onApply, onClose, inline = false }: Props) {
   const [text, setText] = useState(() => toYaml(step, StepSchema));
   const [errors, setErrors] = useState<ModelErrorDto | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -36,6 +38,38 @@ export function StepYamlEditor({ step, onApply, onClose }: Props) {
     }
   };
 
+  const body = (
+    <>
+      <textarea
+        aria-label="Step YAML"
+        spellCheck={false}
+        rows={18}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onClose();
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void apply();
+        }}
+      />
+      {errors && <ErrorList title="Step errors" errors={[errors]} />}
+      {message && (
+        <p role="alert" className="error">
+          {message}
+        </p>
+      )}
+      <div className="dialog-buttons">
+        <button onClick={onClose}>{inline ? 'Back to form' : 'Cancel'}</button>
+        <button onClick={() => void apply()}>Apply</button>
+      </div>
+    </>
+  );
+
+  if (inline)
+    return (
+      <div className="yaml-inline" role="group" aria-label="Edit step YAML">
+        {body}
+      </div>
+    );
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <div
@@ -45,27 +79,7 @@ export function StepYamlEditor({ step, onApply, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <strong>Edit step {step.id}</strong>
-        <textarea
-          aria-label="Step YAML"
-          spellCheck={false}
-          rows={18}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') onClose();
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void apply();
-          }}
-        />
-        {errors && <ErrorList title="Step errors" errors={[errors]} />}
-        {message && (
-          <p role="alert" className="error">
-            {message}
-          </p>
-        )}
-        <div className="dialog-buttons">
-          <button onClick={onClose}>Cancel</button>
-          <button onClick={() => void apply()}>Apply</button>
-        </div>
+        {body}
       </div>
     </div>
   );

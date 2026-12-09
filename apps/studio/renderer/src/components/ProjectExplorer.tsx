@@ -39,6 +39,8 @@ interface Props {
   onSelect: (path: string) => void;
   /** Tests with unsaved changes. */
   dirty?: ReadonlySet<string> | undefined;
+  /** Tests with recovered (autosaved) unsaved changes waiting for Restore / Discard. */
+  recovered?: ReadonlySet<string> | undefined;
 }
 
 function Folder({
@@ -47,6 +49,7 @@ function Folder({
   selected,
   onSelect,
   dirty,
+  recovered,
 }: { label: string; dir: Dir } & Omit<Props, 'files'>) {
   const [open, setOpen] = useState(true);
   return (
@@ -64,6 +67,7 @@ function Folder({
               selected={selected}
               onSelect={onSelect}
               dirty={dirty}
+              recovered={recovered}
             />
           ))}
           {dir.files.map((f) => (
@@ -80,6 +84,11 @@ function Folder({
                     ●
                   </span>
                 )}
+                {recovered?.has(f.path) && (
+                  <span className="badge" aria-label="recovered changes" title="Recovered changes">
+                    ↺
+                  </span>
+                )}
                 {f.hasError && (
                   <span className="badge" aria-label="has errors">
                     !
@@ -94,7 +103,7 @@ function Folder({
   );
 }
 
-export function ProjectExplorer({ files, selected, onSelect, dirty }: Props) {
+export function ProjectExplorer({ files, selected, onSelect, dirty, recovered }: Props) {
   const groups = useMemo(
     () =>
       GROUPS.map((g) => ({
@@ -116,6 +125,7 @@ export function ProjectExplorer({ files, selected, onSelect, dirty }: Props) {
           selected={selected}
           onSelect={onSelect}
           dirty={dirty}
+          recovered={recovered}
         />
       ))}
     </ul>

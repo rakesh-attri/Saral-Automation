@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
   canMove,
   flatten,
@@ -149,14 +149,28 @@ export interface StepTreeProps {
   renaming?: string | null | undefined;
   onRenameDone?: (() => void) | undefined;
   readOnly?: boolean | undefined;
+  /** Containers whose children are hidden. */
+  collapsed?: ReadonlySet<string> | undefined;
+  /** Collapse / expand one container (chevron, arrow keys, drag hover). */
+  onToggle?: ((id: string, expand: boolean) => void) | undefined;
 }
 
 const DRAG_TYPE = 'application/x-saral-steps';
+/** How long a drag must hover over a collapsed container before it opens. */
+export const DRAG_EXPAND_MS = 700;
 
 /** The step tree used by Studio's test editor and while the Builder records. */
 export function StepTree(p: StepTreeProps) {
   const [guide, setGuide] = useState<Guide | null>(null);
   const dragging = useRef<string[] | null>(null);
+  const hover = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const collapsed = p.collapsed;
+  const isCollapsed = (s: Step) => !!collapsed?.has(s.id) && isContainer(s) && s.steps.length > 0;
+  const clearHover = () => {
+    if (hover.current) clearTimeout(hover.current.timer);
+    hover.current = null;
+  };
+  useEffect(() => clearHover, []);
 
   const click = (e: MouseEvent, id: string) => {
     e.stopPropagation();
@@ -184,6 +198,14 @@ export function StepTree(p: StepTreeProps) {
     const rect = e.currentTarget.getBoundingClientRect();
     const position = dropPosition(e.clientY - rect.top, rect.height, isContainer(step));
     const problem = canMove(p.test, ids, { refId: step.id, position });
+    // Hovering a collapsed container with a drag opens it after a moment.
+    if (position === 'inside' && isCollapsed(step)) {
+      if (hover.current?.id !== step.id) {
+        clearHover();
+        const id = step.id;
+        hover.current = { id, timer: setTimeout(() => p.onToggle?.(id, true), DRAG_EXPAND_MS) };
+      }
+    } else if (hover.current?.id === step.id) clearHover();
     if (guide?.id !== step.id || guide.position !== position || guide.problem !== problem)
       setGuide({ id: step.id, position, problem });
     if (problem === null) {
@@ -197,6 +219,7 @@ export function StepTree(p: StepTreeProps) {
     e.stopPropagation();
     const ids = dragging.current;
     const g = guide;
+    clearHover();
     dragging.current = null;
     setGuide(null);
     if (!ids || !g || g.id !== step.id || g.problem) return;
@@ -204,6 +227,7 @@ export function StepTree(p: StepTreeProps) {
   };
 
   const end = () => {
+    clearHover();
     dragging.current = null;
     setGuide(null);
   };
@@ -221,11 +245,14 @@ export function StepTree(p: StepTreeProps) {
       .filter(Boolean)
       .join(' ');
     const text = step.label ?? describeStep(step);
+    const folded = isCollapsed(step);
+    const hasKids = isContainer(step) && step.steps.length > 0;
     return (
       <li
         key={step.id}
         role="treeitem"
         aria-selected={selected}
+        aria-expanded={hasKids ? !folded : undefined}
         aria-disabled={isDisabled(step) || undefined}
         className={
           [isDisabled(step) && 'disabled', selected && 'selected'].filter(Boolean).join(' ') ||
@@ -251,10 +278,31 @@ export function StepTree(p: StepTreeProps) {
           }}
           onDragStart={(e) => dragStart(e, step.id)}
           onDragOver={(e) => dragOver(e, step)}
-          onDragLeave={() => setGuide((cur) => (cur?.id === step.id ? null : cur))}
+          onDragLeave={() => {
+            setGuide((cur) => (cur?.id === step.id ? null : cur));
+            if (hover.current?.id === step.id) clearHover();
+          }}
           onDrop={(e) => drop(e, step)}
           onDragEnd={end}
         >
+          {hasKids ? (
+            <button
+              type="button"
+              className="twisty"
+              tabIndex={-1}
+              aria-label={`${folded ? 'Expand' : 'Collapse'} ${step.id}`}
+              aria-expanded={!folded}
+              onClick={(e) => {
+                e.stopPropagation();
+                p.onToggle?.(step.id, folded);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              {folded ? '▸' : '▾'}
+            </button>
+          ) : (
+            <span className="twisty" />
+          )}
           {p.renaming === step.id ? (
             <RenameInput
               initial={step.type === 'group' ? step.name : (step.label ?? '')}
@@ -268,10 +316,15 @@ export function StepTree(p: StepTreeProps) {
               {text}
               <span className="muted"> {step.id}</span>
               {isDisabled(step) && <span className="chip">disabled</span>}
+              {folded && isContainer(step) && (
+                <span className="chip" title="Collapsed">
+                  {step.steps.length} {step.steps.length === 1 ? 'step' : 'steps'}
+                </span>
+              )}
             </>
           )}
         </div>
-        {isContainer(step) && step.steps.length > 0 && <ul role="group">{step.steps.map(node)}</ul>}
+        {hasKids && !folded && <ul role="group">{step.steps.map(node)}</ul>}
       </li>
     );
   };

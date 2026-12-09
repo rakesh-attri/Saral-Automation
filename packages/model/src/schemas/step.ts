@@ -138,12 +138,15 @@ export type Waits = z.infer<typeof WaitsSchema>;
 export const StepOptionsSchema = z.strictObject({
   screenshot: z.enum(['never', 'onFailure', 'always', 'beforeAfter']).default('onFailure'),
   continueOnFail: z.boolean().default(false),
-  retries: z.union([z.literal('inherit'), z.number().int().nonnegative()]).default('inherit'),
+  retries: z
+    .union([z.literal('inherit'), z.number().int().nonnegative()])
+    .meta({ title: 'Retries' })
+    .default('inherit'),
   disabled: z.boolean().default(false),
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
   /** Store the step's result (read value, record id, query rows…) in this test variable. */
-  saveTo: z.string().optional(),
+  saveTo: z.string().meta({ title: 'Store result in variable' }).optional(),
   scrollIntoView: z.boolean().default(true),
   highlight: z.boolean().default(false),
 });
@@ -191,7 +194,7 @@ export const NavigateTargetSchema = z.discriminatedUnion('kind', [
     kind: z.literal('list'),
     object: ApiNameSchema,
     /** List view API name (`filterName`), e.g. `Recent`, `AllOpenLeads`. */
-    filter: z.string().min(1).optional(),
+    filter: z.string().min(1).meta({ title: 'List view (API name)' }).optional(),
   }),
   z.strictObject({
     kind: z.literal('new'),
@@ -202,7 +205,7 @@ export const NavigateTargetSchema = z.discriminatedUnion('kind', [
     kind: z.literal('record'),
     object: ApiNameSchema,
     /** Expression: literal id or `{variable}`. */
-    recordId: z.string().min(1),
+    recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
     mode: z.enum(['view', 'edit']).default('view'),
   }),
   z.strictObject({ kind: z.literal('url'), url: z.string().min(1) }),
@@ -233,7 +236,7 @@ export const SfQueryStepSchema = z.strictObject({
   ...stepBase,
   type: z.literal('sf.query'),
   connection: NameSchema,
-  soql: z.string().min(1),
+  soql: z.string().min(1).meta({ title: 'SOQL', multiline: true }),
   ...common,
 });
 export type SfQueryStep = z.infer<typeof SfQueryStepSchema>;
@@ -244,7 +247,7 @@ export const SfDeleteStepSchema = z.strictObject({
   connection: NameSchema,
   object: ApiNameSchema,
   /** Expression yielding one id, a list of ids, or `;`-separated ids. */
-  ids: z.string().min(1),
+  ids: z.string().min(1).meta({ title: 'Record IDs', placeholder: '{LastRecordId}' }),
   ...common,
 });
 export type SfDeleteStep = z.infer<typeof SfDeleteStepSchema>;
@@ -259,7 +262,9 @@ export const SetValuesStepSchema = z.strictObject({
     .array(
       z.strictObject({
         name: z.string().regex(/^[A-Za-z_][\w]*$/, 'Variable names are letters, digits and _'),
-        expr: z.string(),
+        expr: z
+          .string()
+          .meta({ title: 'Value', placeholder: 'Literal, {Variable} or {Function()}' }),
         scope: VariableScopeSchema.default('test'),
       }),
     )

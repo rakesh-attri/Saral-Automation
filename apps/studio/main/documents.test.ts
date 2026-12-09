@@ -1,9 +1,10 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadFile } from '@saral/model/node';
 import type { DocEvent } from '../shared/ipc';
+import { draftDir } from './drafts';
 import { createDocumentStore } from './documents';
 
 const SAMPLE = resolve(import.meta.dirname, '../../../fixtures/sample-project');
@@ -80,5 +81,107 @@ describe('document store', () => {
     const docs = createDocumentStore({ emit: () => undefined });
     const r = await docs.open(root, 'tests/bad.test.yaml');
     expect(r.ok).toBe(false);
+  });
+});
+
+describe('drafts', () => {
+  const files = async (root: string) => readdir(draftDir(root)).catch(() => [] as string[]);
+  const disable = { kind: 'setDisabled', ids: ['s_9b03'], disabled: true } as const;
+
+  it('autosaves edited tests, skips unchanged ones and drops drafts on save', async () => {
+    const root = await copy();
+    const docs = createDocumentStore({ emit: () => undefined });
+    await docs.open(root, REL);
+    expect(await docs.autosave()).toBe(0);
+    expect(await files(root)).toEqual([]);
+    await docs.apply(root, REL, disable);
+    expect(await docs.autosave()).toBe(1);
+    expect(await files(root)).toHaveLength(1);
+    expect(await docs.autosave()).toBe(0); // nothing new since the last draft
+    await docs.save(root, REL);
+    expect(await files(root)).toEqual([]);
+    // Undo back to the saved state also clears our draft on the next tick.
+    await docs.apply(root, REL, disable);
+    await docs.autosave();
+    await docs.undo(root, REL);
+    await docs.autosave();
+    expect(await files(root)).toEqual([]);
+  });
+
+  it("offers a crashed session's draft on open and restores it as an undoable edit", async () => {
+    const root = await copy();
+    const crashed = createDocumentStore({ emit: () => undefined });
+    await crashed.open(root, REL);
+    await crashed.apply(root, REL, disable);
+    await crashed.autosave();
+    // "Crash": the store is gone without save or discard.
+
+    const docs = createDocumentStore({ emit: () => undefined });
+    expect(await docs.drafts(root)).toEqual([{ relPath: REL, savedAt: expect.any(String) }]);
+    const opened = await docs.open(root, REL);
+    if (!opened.ok) throw new Error('invalid sample');
+    expect(opened.draft).toMatchObject({ stale: false, error: null });
+    expect(opened.state.dirty).toBe(false);
+
+    const restored = await docs.restoreDraft(root, REL);
+    expect(restored).toMatchObject({ dirty: true, undoLabel: 'Restore unsaved changes' });
+    expect(JSON.stringify(restored.test)).toContain('"disabled":true');
+    // While the restored edits are unsaved, the draft is not offered again.
+    const again = await docs.open(root, REL);
+    expect(again.ok && again.draft).toBeFalsy();
+    await docs.save(root, REL);
+    expect(await files(root)).toEqual([]);
+    expect(await readFile(join(root, REL), 'utf8')).toContain('disabled: true');
+  });
+
+  it('marks drafts of files changed since as stale, reports invalid ones, and discards', async () => {
+    const root = await copy();
+    const crashed = createDocumentStore({ emit: () => undefined });
+    await crashed.open(root, REL);
+    await crashed.apply(root, REL, disable);
+    await crashed.autosave();
+    await writeFile(join(root, REL), (await readFile(join(root, REL), 'utf8')) + '\n# edited\n');
+
+    const docs = createDocumentStore({ emit: () => undefined });
+    const opened = await docs.open(root, REL);
+    expect(opened.ok && opened.draft).toMatchObject({ stale: true, error: null });
+    await docs.discardDraft(root, REL);
+    expect(await files(root)).toEqual([]);
+    const reopened = await docs.open(root, REL);
+    expect(reopened.ok && reopened.draft).toBeFalsy();
+
+    // A draft whose test no longer validates can only be discarded.
+    const [name] = await (async () => {
+      await crashed.apply(root, REL, disable).catch(() => undefined);
+      await crashed.apply(root, REL, { kind: 'delete', ids: ['s_9b04'] });
+      await crashed.autosave();
+      return files(root);
+    })();
+    const abs = join(draftDir(root), name ?? '');
+    const draft = JSON.parse(await readFile(abs, 'utf8')) as { test: { name: unknown } };
+    draft.test.name = 42;
+    await writeFile(abs, JSON.stringify(draft));
+    const fresh = createDocumentStore({ emit: () => undefined });
+    const bad = await fresh.open(root, REL);
+    expect(bad.ok && bad.draft?.error?.issues[0]).toMatchObject({ path: 'name' });
+    await expect(fresh.restoreDraft(root, REL)).rejects.toThrow(/name/);
+  });
+
+  it('autosaves on an interval and discard removes the draft', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const root = await copy();
+      const docs = createDocumentStore({ emit: () => undefined });
+      const stop = docs.startAutosave(1000);
+      await docs.open(root, REL);
+      await docs.apply(root, REL, disable);
+      vi.advanceTimersByTime(1000);
+      await vi.waitFor(async () => expect(await files(root)).toHaveLength(1));
+      stop();
+      await docs.discard(root, REL);
+      expect(await files(root)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -267,4 +267,27 @@ describe('TestDocument', () => {
     doc.undo();
     expect(doc.undo()).toBeNull();
   });
+  it('coalesces consecutive form edits of the same field into one undo entry', () => {
+    const doc = new TestDocument(base());
+    const edit = (expr: string, coalesce = 's_v1:values.0.expr') => {
+      const step = { ...sv('s_v1'), values: [{ name: 'v', expr, scope: 'test' as const }] };
+      doc.applyOp({ kind: 'replace', id: 's_v1', step, coalesce, field: 'Value' });
+    };
+    edit('1a');
+    edit('1ab');
+    edit('1abc');
+    expect(doc.state().undoLabel).toBe('Edit Set Values · Value');
+    edit('x', 's_v1:values.0.name');
+    doc.undo();
+    expect(JSON.stringify(doc.test.steps[2])).toContain('1abc');
+    doc.undo();
+    expect(JSON.stringify(doc.test.steps[2])).toContain('"expr":"1"');
+    expect(doc.state().canUndo).toBe(false);
+    // Never merged across a save.
+    edit('2');
+    doc.markSaved();
+    edit('23');
+    doc.undo();
+    expect(doc.dirty).toBe(false);
+  });
 });

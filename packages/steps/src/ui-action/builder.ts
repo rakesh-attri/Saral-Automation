@@ -177,3 +177,5 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
   if (Object.keys(options).length) step['options'] = options;
   return step;
 }
+
+export { actionValueType, valueTypeOfField, withInteraction, withValueType } from './edit';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   contextAt,
   defaultStep,
@@ -8,14 +8,14 @@ import {
   locate,
   newStepId,
   type DropTarget,
-  type Step,
   type StepType,
   type TreeOp,
 } from '@saral/model';
-import type { DocStateDto, ModelErrorDto } from '../../../shared/ipc';
+import type { DocStateDto, DraftInfoDto, ModelErrorDto } from '../../../shared/ipc';
+import { collapsibleIds, useCollapsed, visibleSteps } from '../uiState';
 import { ErrorList } from './ErrorList';
+import { PropertiesPanel } from './properties/PropertiesPanel';
 import { StepPalette } from './StepPalette';
-import { StepYamlEditor } from './StepYamlEditor';
 import { EMPTY_SELECTION, StepTree, describeStep, single, type TreeSelection } from './StepTree';
 
 export { describePage, describeStep } from './StepTree';
@@ -27,6 +27,8 @@ interface ViewerProps {
   recording?: boolean;
   selection?: TreeSelection;
   onSelection?: (s: TreeSelection) => void;
+  /** A recovered draft was restored or discarded. */
+  onDraftResolved?: () => void;
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -39,13 +41,21 @@ export function TestViewer({
   recording,
   selection: selProp,
   onSelection: onSelProp,
+  onDraftResolved,
 }: ViewerProps) {
+  const [draft, setDraft] = useState<DraftInfoDto | null>(null);
   const [doc, setDoc] = useState<DocStateDto | null>(null);
   const [invalid, setInvalid] = useState<ModelErrorDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [localSel, setLocalSel] = useState<TreeSelection>(EMPTY_SELECTION);
   const [palette, setPalette] = useState<{ to: DropTarget; where: string } | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  /** "Edit as YAML" in the properties panel. */
+  const [yaml, setYaml] = useState(false);
+  /** Bumped to move keyboard focus into the properties form. */
+  const [focusForm, setFocusForm] = useState<number | undefined>(undefined);
+  /** Applies a form edit still waiting for its debounce (before Save, undo, tree edits). */
+  const flushForm = useRef<(() => Promise<void>) | null>(null);
+  const [formPending, setFormPending] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const selection = selProp ?? localSel;
@@ -54,14 +64,39 @@ export function TestViewer({
     [onSelProp],
   );
 
+  const [collapsed, setCollapsed] = useCollapsed(root, path, doc?.test.steps ?? null);
+  const toggle = useCallback(
+    (id: string, expand: boolean) => {
+      const next = new Set(collapsed);
+      if (expand) next.delete(id);
+      else next.add(id);
+      setCollapsed(next);
+    },
+    [collapsed, setCollapsed],
+  );
+
+  // A selected step inside a collapsed container (palette insert, undo, Builder) is revealed.
+  const focusId = selection.focus;
+  useEffect(() => {
+    if (!doc || !focusId) return;
+    const at = locate(doc.test.steps, focusId);
+    const hidden = at?.ancestors.filter((a) => collapsed.has(a.id)) ?? [];
+    if (hidden.length === 0) return;
+    const next = new Set(collapsed);
+    for (const a of hidden) next.delete(a.id);
+    setCollapsed(next);
+  }, [doc, focusId, collapsed, setCollapsed]);
+
   useEffect(() => {
     let live = true;
     window.saral
       .docOpen(root, path)
       .then((r) => {
         if (!live) return;
-        if (r.ok) setDoc(r.state);
-        else setInvalid(r.error);
+        if (r.ok) {
+          setDoc(r.state);
+          setDraft(r.draft ?? null);
+        } else setInvalid(r.error);
       })
       .catch((e: unknown) => live && setError(String((e as Error).message ?? e)));
     const off = window.saral.onDocEvent((e) => {
@@ -80,11 +115,18 @@ export function TestViewer({
     return s;
   };
   const fail = (e: unknown) => setError(String((e as Error).message ?? e));
-  const apply = (op: TreeOp) =>
+  const send = (op: TreeOp) =>
     window.saral.docApply(root, path, op).then(done, (e: unknown) => {
       fail(e);
       return null;
     });
+  const flushed = async () => {
+    await flushForm.current?.();
+  };
+  const apply = async (op: TreeOp) => {
+    await flushed();
+    return send(op);
+  };
 
   if (invalid) return <ErrorList title="Validation errors" errors={[invalid]} />;
   if (!doc)
@@ -106,7 +148,6 @@ export function TestViewer({
       const hit = locate(test.steps, id);
       return !!hit && isDisabled(hit.step);
     });
-  const editStep = editing ? (locate(test.steps, editing)?.step ?? null) : null;
 
   const openPalette = (position: DropTarget['position']) => {
     const to: DropTarget = focus
@@ -123,13 +164,24 @@ export function TestViewer({
     setPalette(null);
     const ctx = contextAt(test, palette.to);
     const step = defaultStep(type, { id: newStepId(test), ...ctx });
-    const s = await apply({ kind: 'insert', step, to: palette.to });
-    // Placeholder values: open the step's YAML right away.
-    if (s?.selection?.[0]) setEditing(s.selection[0]);
+    await apply({ kind: 'insert', step, to: palette.to });
+    // Placeholder values: fill them in the properties form right away.
+    setYaml(false);
+    setFocusForm((n) => (n ?? 0) + 1);
   };
-  const undo = () => window.saral.docUndo(root, path).then(done, fail);
-  const redo = () => window.saral.docRedo(root, path).then(done, fail);
-  const save = () => window.saral.docSave(root, path).then(done, fail);
+  const resolveDraft = async (restore: boolean) => {
+    try {
+      if (restore) done(await window.saral.docRestoreDraft(root, path));
+      else await window.saral.docDiscardDraft(root, path);
+      setDraft(null);
+      onDraftResolved?.();
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const undo = () => flushed().then(() => window.saral.docUndo(root, path).then(done, fail));
+  const redo = () => flushed().then(() => window.saral.docRedo(root, path).then(done, fail));
+  const save = () => flushed().then(() => window.saral.docSave(root, path).then(done, fail));
 
   const moveBy = (delta: -1 | 1) => {
     if (!one) return;
@@ -144,7 +196,7 @@ export function TestViewer({
       });
   };
   const focusBy = (delta: -1 | 1) => {
-    const order = flatten(test.steps).map((s) => s.id);
+    const order = visibleSteps(test.steps, collapsed).map((s) => s.id);
     const i = selection.focus ? order.indexOf(selection.focus) : -1;
     const next = order[Math.max(0, Math.min(order.length - 1, i + delta))];
     if (next) setSelection(single(next));
@@ -167,6 +219,9 @@ export function TestViewer({
     | 'del'
     | 'rename'
     | 'edit'
+    | 'yaml'
+    | 'expandAll'
+    | 'collapseAll'
     | 'undo'
     | 'redo'
     | 'save';
@@ -214,7 +269,30 @@ export function TestViewer({
       run: () => apply({ kind: 'delete', ids }),
     },
     rename: { label: 'Rename', keys: 'F2', enabled: !!one, run: () => one && setRenaming(one.id) },
-    edit: { label: 'Edit YAML', keys: 'F4', enabled: !!one, run: () => one && setEditing(one.id) },
+    edit: {
+      label: 'Edit properties',
+      keys: 'F4',
+      enabled: !!one,
+      run: () => setFocusForm((n) => (n ?? 0) + 1),
+    },
+    yaml: {
+      label: yaml ? 'Edit as form' : 'Edit as YAML',
+      keys: `${mod}Shift+E`,
+      enabled: !!one,
+      run: () => setYaml((y) => !y),
+    },
+    expandAll: {
+      label: 'Expand all',
+      keys: `${mod}Shift+]`,
+      enabled: collapsed.size > 0,
+      run: () => setCollapsed(new Set()),
+    },
+    collapseAll: {
+      label: 'Collapse all',
+      keys: `${mod}Shift+[`,
+      enabled: collapsibleIds(test.steps).some((id) => !collapsed.has(id)),
+      run: () => setCollapsed(new Set(collapsibleIds(test.steps))),
+    },
     undo: {
       label: doc.undoLabel ? `Undo ${doc.undoLabel}` : 'Undo',
       keys: `${mod}Z`,
@@ -227,7 +305,7 @@ export function TestViewer({
       enabled: doc.canRedo,
       run: redo,
     },
-    save: { label: 'Save', keys: `${mod}S`, enabled: doc.dirty, run: save },
+    save: { label: 'Save', keys: `${mod}S`, enabled: doc.dirty || formPending, run: save },
   };
   const runAction = (a: Action | undefined) => {
     setMenu(null);
@@ -236,14 +314,26 @@ export function TestViewer({
 
   const onKeyDown = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
-    if (t.closest('input, textarea, select, [role=dialog]')) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
+    if (t.closest('input, textarea, select, button, [role=dialog], .props-panel')) {
+      // Inside a form only Save and the YAML toggle reach the editor.
+      if (!t.closest('[role=dialog]') && ctrl && (k === 's' || (e.shiftKey && k === 'e'))) {
+        e.preventDefault();
+        runAction(k === 's' ? actions.save : actions.yaml);
+      }
+      return;
+    }
     let a: Action | undefined;
     if (ctrl && k === 'z') a = e.shiftKey ? actions.redo : actions.undo;
     else if (ctrl && k === 'y') a = actions.redo;
     else if (ctrl && k === 's') a = actions.save;
     else if (ctrl && k === 'g') a = e.shiftKey ? actions.ungroup : actions.group;
+    else if (ctrl && e.shiftKey && k === 'e') a = actions.yaml;
+    else if (ctrl && e.shiftKey && (e.key === ']' || e.key === '}' || e.code === 'BracketRight'))
+      a = actions.expandAll;
+    else if (ctrl && e.shiftKey && (e.key === '[' || e.key === '{' || e.code === 'BracketLeft'))
+      a = actions.collapseAll;
     else if (ctrl && k === 'd') a = actions.clone;
     else if (ctrl && k === '/') a = actions.disable;
     else if (ctrl && k === 'a') {
@@ -258,6 +348,21 @@ export function TestViewer({
     else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       moveBy(e.key === 'ArrowUp' ? -1 : 1);
+      return;
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey) {
+      e.preventDefault();
+      const at = selection.focus ? locate(test.steps, selection.focus) : null;
+      if (!at) return;
+      const s = at.step;
+      const kids = isContainer(s) && s.steps.length > 0;
+      if (e.key === 'ArrowLeft') {
+        if (kids && !collapsed.has(s.id)) toggle(s.id, false);
+        else {
+          const parent = at.ancestors[at.ancestors.length - 1];
+          if (parent) setSelection(single(parent.id));
+        }
+      } else if (kids && collapsed.has(s.id)) toggle(s.id, true);
+      else if (kids && isContainer(s) && s.steps[0]) setSelection(single(s.steps[0].id));
       return;
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
@@ -306,10 +411,30 @@ export function TestViewer({
       <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
         {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
         <span className="sep" />
-        {(['group', 'ungroup', 'clone', 'disable', 'del', 'edit'] as const).map(button)}
+        {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
+        <span className="sep" />
+        {(['expandAll', 'collapseAll'] as const).map(button)}
         <span className="sep" />
         {(['undo', 'redo', 'save'] as const).map(button)}
       </div>
+      {draft && (
+        <div className="draft-banner" role="group" aria-label="Recovered changes">
+          <span>
+            Unsaved changes from {new Date(draft.savedAt).toLocaleString()} were recovered.
+          </span>
+          {draft.stale && (
+            <span className="warn">
+              The file changed on disk since — restoring replaces those changes.
+            </span>
+          )}
+          {draft.error ? (
+            <ErrorList title="The recovered changes are no longer valid" errors={[draft.error]} />
+          ) : (
+            <button onClick={() => void resolveDraft(true)}>Restore</button>
+          )}
+          <button onClick={() => void resolveDraft(false)}>Discard</button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -318,16 +443,32 @@ export function TestViewer({
       {test.steps.length === 0 && (
         <p className="muted">No steps yet — Add step or record with the Builder.</p>
       )}
-      <StepTree
-        test={test}
-        selection={selection}
-        onSelection={setSelection}
-        onOp={(op) => void apply(op)}
-        onEdit={setEditing}
-        renaming={renaming}
-        onRenameDone={() => setRenaming(null)}
-        onContextMenu={(_id, x, y) => setMenu({ x, y })}
-      />
+      <div className="editor-split">
+        <StepTree
+          test={test}
+          selection={selection}
+          onSelection={setSelection}
+          onOp={(op) => void apply(op)}
+          onEdit={() => setFocusForm((n) => (n ?? 0) + 1)}
+          renaming={renaming}
+          onRenameDone={() => setRenaming(null)}
+          onContextMenu={(_id, x, y) => setMenu({ x, y })}
+          collapsed={collapsed}
+          onToggle={toggle}
+        />
+        <PropertiesPanel
+          root={root}
+          test={test}
+          ids={ids}
+          onApply={send}
+          flushRef={flushForm}
+          onPending={setFormPending}
+          onSelect={(id) => setSelection(single(id))}
+          focusToken={focusForm}
+          yaml={yaml}
+          onYaml={setYaml}
+        />
+      </div>
       {menu && (
         <div
           className="menu-backdrop"
@@ -358,6 +499,10 @@ export function TestViewer({
                 '-',
                 'rename',
                 'edit',
+                'yaml',
+                '-',
+                'expandAll',
+                'collapseAll',
               ] as const
             ).map((key: ActionKey | '-', i) =>
               key === '-' ? (
@@ -382,21 +527,6 @@ export function TestViewer({
           where={palette.where}
           onPick={(t) => void pick(t)}
           onClose={() => setPalette(null)}
-        />
-      )}
-      {editStep && (
-        <StepYamlEditor
-          key={editStep.id}
-          step={editStep}
-          onClose={() => setEditing(null)}
-          onApply={async (step: Step) => {
-            const s = await window.saral.docApply(root, path, {
-              kind: 'replace',
-              id: editStep.id,
-              step,
-            });
-            done(s);
-          }}
         />
       )}
     </article>

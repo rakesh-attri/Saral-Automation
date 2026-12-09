@@ -1,4 +1,12 @@
-import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TestCaseSchema,
@@ -241,7 +249,7 @@ describe('TestViewer tree editing', () => {
     expect(row('s_o1')).not.toHaveClass('drop-bad');
   });
 
-  it('adds a step through the searchable palette and edits its YAML', async () => {
+  it('adds a step through the searchable palette, opens its form, and edits it as YAML', async () => {
     await open();
     fireEvent.click(row('s_v1'));
     fireEvent.click(screen.getByRole('button', { name: 'Add step after' }));
@@ -260,6 +268,14 @@ describe('TestViewer tree editing', () => {
       'setValues',
       'sf.query',
     ]);
+    // The new step opens in the properties form with its first field focused — no YAML dialog.
+    const props = screen.getByRole('complementary', { name: 'Properties' });
+    expect(props).toHaveTextContent('Salesforce Query');
+    expect(document.activeElement).toBe(within(props).getByRole('textbox', { name: 'Connection' }));
+    expect(screen.queryByRole('dialog', { name: 'Edit step YAML' })).toBeNull();
+
+    // "Edit as YAML" swaps in the raw editor.
+    fireEvent.click(within(props).getByRole('checkbox', { name: 'Edit as YAML' }));
     const yaml = await screen.findByRole('textbox', { name: 'Step YAML' });
     expect((yaml as HTMLTextAreaElement).value).toContain('connection: A');
 
@@ -273,8 +289,9 @@ describe('TestViewer tree editing', () => {
       },
     });
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Apply' })));
-    expect(screen.queryByRole('dialog', { name: 'Edit step YAML' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Edit step YAML' })).toBeNull();
     expect(doc.test.steps[3]).toMatchObject({ soql: 'SELECT Id FROM Lead' });
+    expect(screen.getByRole('textbox', { name: 'SOQL' })).toHaveValue('SELECT Id FROM Lead');
   });
 
   it('shows placement errors from the palette', async () => {
@@ -296,5 +313,138 @@ describe('TestViewer tree editing', () => {
     fireEvent.change(input, { target: { value: 'Setup' } });
     await act(async () => void fireEvent.keyDown(input, { key: 'Enter' }));
     expect(tree()).toHaveTextContent('Group: Setup');
+  });
+});
+
+describe('collapse / expand', () => {
+  beforeEach(() => localStorage.clear());
+  const kids = () => item('s_o1').querySelectorAll('[data-step-id]').length - 1;
+
+  it('collapses with the chevron, remembers it per test, and expands all / collapses all', async () => {
+    await open();
+    expect(kids()).toBe(3);
+    expect(item('s_o1')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse s_o1' }));
+    expect(kids()).toBe(0);
+    expect(item('s_o1')).toHaveAttribute('aria-expanded', 'false');
+    expect(row('s_o1')).toHaveTextContent('3 steps');
+    expect(localStorage.getItem('saral.tree.collapsed:/p:t.test.yaml')).toBe('["s_o1"]');
+
+    // Reopening the test keeps it collapsed.
+    cleanup();
+    await open();
+    expect(kids()).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(kids()).toBe(3);
+    expect(screen.getByRole('button', { name: 'Expand all' })).toBeDisabled();
+    await act(
+      async () => void fireEvent.keyDown(editor(), { key: '[', ctrlKey: true, shiftKey: true }),
+    );
+    expect(kids()).toBe(0);
+    await act(
+      async () => void fireEvent.keyDown(editor(), { key: ']', ctrlKey: true, shiftKey: true }),
+    );
+    expect(kids()).toBe(3);
+    expect(localStorage.getItem('saral.tree.collapsed:/p:t.test.yaml')).toBeNull();
+  });
+
+  it('← / → collapse, expand and move between parent and child; ↑/↓ skip hidden steps', async () => {
+    await open();
+    fireEvent.click(row('s_a2'));
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'ArrowLeft' }));
+    expect(row('s_o1')).toHaveClass('focus');
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'ArrowLeft' }));
+    expect(kids()).toBe(0);
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'ArrowDown' }));
+    expect(row('s_v1')).toHaveClass('focus');
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'ArrowUp' }));
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'ArrowRight' }));
+    expect(kids()).toBe(3);
+    await act(async () => void fireEvent.keyDown(editor(), { key: 'ArrowRight' }));
+    expect(row('s_a1')).toHaveClass('focus');
+  });
+
+  it('reveals a step added inside a collapsed container', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse s_o1' }));
+    fireEvent.click(row('s_o1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add child step' }));
+    const search = screen.getByRole('searchbox', { name: 'Search steps' });
+    fireEvent.change(search, { target: { value: 'ui action' } });
+    await act(async () => void fireEvent.keyDown(search, { key: 'Enter' }));
+    expect(kids()).toBe(4);
+  });
+
+  it('opens a collapsed container when a drag hovers over it', async () => {
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        render(<TestViewer root="/p" path="t.test.yaml" />);
+        await vi.runOnlyPendingTimersAsync();
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse s_o1' }));
+      const dt = { setData: () => undefined, effectAllowed: '', dropEffect: '' };
+      fireEvent.dragStart(row('s_v1'), { dataTransfer: dt });
+      drag('dragOver', row('s_o1'), 10, dt);
+      expect(kids()).toBe(0);
+      await act(async () => void vi.advanceTimersByTime(800));
+      expect(kids()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('recovered drafts', () => {
+  it('offers Restore / Discard for a recovered draft', async () => {
+    const restored = TestCaseSchema.parse({ ...sample(), name: 'Recovered' });
+    const b = window.saral as unknown as Record<string, unknown>;
+    b['docOpen'] = vi.fn(async () => ({
+      ok: true,
+      state: state(),
+      draft: { savedAt: '2026-12-09T10:00:00.000Z', stale: true, error: null },
+    }));
+    b['docRestoreDraft'] = vi.fn(async () => {
+      doc.apply('Restore unsaved changes', () => ({ test: restored }));
+      return state();
+    });
+    const onResolved = vi.fn();
+    render(<TestViewer root="/p" path="t.test.yaml" onDraftResolved={onResolved} />);
+    const banner = await screen.findByRole('group', { name: 'Recovered changes' });
+    expect(banner).toHaveTextContent('were recovered');
+    expect(banner).toHaveTextContent('The file changed on disk since');
+    await act(
+      async () => void fireEvent.click(within(banner).getByRole('button', { name: 'Restore' })),
+    );
+    expect(screen.queryByRole('group', { name: 'Recovered changes' })).toBeNull();
+    expect(screen.getByRole('heading', { name: /Recovered/ })).toBeInTheDocument();
+    expect(onResolved).toHaveBeenCalledOnce();
+    expect(doc.state()).toMatchObject({ dirty: true, undoLabel: 'Restore unsaved changes' });
+  });
+
+  it('an invalid draft can only be discarded', async () => {
+    const b = window.saral as unknown as Record<string, unknown>;
+    const discard = vi.fn(async () => null);
+    b['docDiscardDraft'] = discard;
+    b['docOpen'] = vi.fn(async () => ({
+      ok: true,
+      state: state(),
+      draft: {
+        savedAt: '2026-12-09T10:00:00.000Z',
+        stale: false,
+        error: {
+          file: 't (recovered draft)',
+          issues: [{ path: 'name', message: 'bad', line: 0, column: 0 }],
+        },
+      },
+    }));
+    render(<TestViewer root="/p" path="t.test.yaml" />);
+    const banner = await screen.findByRole('group', { name: 'Recovered changes' });
+    expect(within(banner).queryByRole('button', { name: 'Restore' })).toBeNull();
+    await act(
+      async () => void fireEvent.click(within(banner).getByRole('button', { name: 'Discard' })),
+    );
+    expect(discard).toHaveBeenCalledWith('/p', 't.test.yaml');
   });
 });

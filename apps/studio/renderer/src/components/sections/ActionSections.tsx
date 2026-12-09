@@ -1,0 +1,637 @@
+/**
+ * The five sections of spec §6.3, shared by the Builder side panel and Studio's properties panel.
+ * Each edits a `ui.action` step (or its waits / options) directly; Builder-only parts (sub-context,
+ * wrap, locator preview) are optional props.
+ */
+import { useState, type ReactNode } from 'react';
+import type {
+  AssertOp,
+  CustomWait,
+  FieldMeta,
+  Interaction,
+  PageContext,
+  StepOptions,
+  UiActionStep,
+  WaitMode,
+  Waits,
+} from '@saral/model';
+import type { ValueType } from '@saral/recorder';
+import {
+  VALUE_INTERACTIONS,
+  valueTypeOfField,
+  withInteraction,
+  withValueType,
+} from '@saral/steps/builder';
+import { omit } from '@saral/steps/form';
+import { describePage } from '../StepTree';
+import {
+  ASSERT_OPS,
+  Check,
+  FieldError,
+  INTERACTION_LABEL,
+  Section,
+  VALUE_TYPES,
+  ValueEditor,
+} from './common';
+
+const MODES = ['new', 'edit', 'view', 'clone'] as const;
+type Errors = Record<string, string>;
+const err = (errors: Errors | undefined, key: string) => errors?.[key];
+
+// ① Page Structure ---------------------------------------------------------------------------
+
+export function PageStructureSection({
+  page,
+  sub = [],
+  wrap,
+  onPage,
+  onWrap,
+  onSelectOnScreen,
+}: {
+  page: PageContext | null;
+  sub?: string[] | undefined;
+  /** Builder only: force a new On-Screen wrapper. */
+  wrap?: boolean | undefined;
+  /** Omitted: the page belongs to the enclosing On-Screen step and is read-only here. */
+  onPage?: ((p: PageContext) => void) | undefined;
+  onWrap?: ((w: boolean) => void) | undefined;
+  onSelectOnScreen?: (() => void) | undefined;
+}) {
+  return (
+    <Section title="Page Structure">
+      {page ? (
+        <p>
+          <strong>Main page:</strong> {describePage(page)}{' '}
+          <span className="muted">
+            ({page.kind === 'pageObject' ? 'Page object' : 'Salesforce layout'})
+          </span>
+        </p>
+      ) : (
+        <p className="muted">Not inside an On-Screen step.</p>
+      )}
+      {sub.length > 0 && (
+        <nav aria-label="Sub-context" className="breadcrumbs">
+          {sub.join(' › ')}
+        </nav>
+      )}
+      {page && onPage && page.kind === 'sfRecord' && (
+        <label>
+          Page mode
+          <select
+            aria-label="Page mode"
+            value={page.mode ?? 'view'}
+            onChange={(e) =>
+              onPage({ ...page, mode: e.target.value as PageContext['mode'] & string })
+            }
+          >
+            {MODES.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {page && onPage && (
+        <label>
+          Record type
+          <input
+            value={page.recordType ?? ''}
+            placeholder="default"
+            onChange={(e) => onPage({ ...page, recordType: e.target.value || null })}
+          />
+        </label>
+      )}
+      {onWrap && (
+        <Check label="Wrap in new On-Screen step" checked={wrap ?? false} onChange={onWrap} />
+      )}
+      {!onPage && onSelectOnScreen && (
+        <button type="button" className="link" onClick={onSelectOnScreen}>
+          Edit On-Screen step
+        </button>
+      )}
+    </Section>
+  );
+}
+
+// ② Field Details ----------------------------------------------------------------------------
+
+export function FieldDetailsSection({
+  step,
+  onChange,
+  fields,
+  fieldMeta,
+  valueType,
+  picklistValues,
+  locator,
+  errors,
+}: {
+  step: UiActionStep;
+  onChange: (s: UiActionStep) => void;
+  /** Fields of the target object from the metadata cache (empty when not loaded). */
+  fields: FieldMeta[];
+  fieldMeta: FieldMeta | null;
+  valueType: ValueType;
+  picklistValues: string[];
+  /** Builder only: locator preview, Refresh locators, Test locator. */
+  locator?: ReactNode;
+  errors?: Errors | undefined;
+}) {
+  const [query, setQuery] = useState('');
+  const target = step.target;
+  return (
+    <Section title="Field Details">
+      {target.kind === 'sfField' ? (
+        <>
+          <label>
+            Find field
+            <input
+              value={query}
+              placeholder="Search label or API name"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <label>
+            Field name
+            <select
+              aria-label="Field name"
+              value={target.field}
+              onChange={(e) => {
+                const f = fields.find((x) => x.apiName === e.target.value);
+                const next = { ...step, target: { ...target, field: e.target.value } };
+                onChange(f ? withValueType(next, valueTypeOfField(f)) : next);
+              }}
+            >
+              {!fields.some((f) => f.apiName === target.field) && (
+                <option value={target.field}>{target.field}</option>
+              )}
+              {fields
+                .filter((f) =>
+                  `${f.label} ${f.apiName}`.toLowerCase().includes(query.toLowerCase()),
+                )
+                .map((f) => (
+                  <option key={f.apiName} value={f.apiName}>
+                    {f.label} ({f.apiName})
+                  </option>
+                ))}
+            </select>
+          </label>
+          {fieldMeta && (
+            <p className="chips" aria-label="Field metadata">
+              <span className="chip">{fieldMeta.dataType}</span>
+              {fieldMeta.required && <span className="chip">required</span>}
+              <span className="chip">{fieldMeta.updateable ? 'updateable' : 'read-only'}</span>
+              {fieldMeta.length ? <span className="chip">length {fieldMeta.length}</span> : null}
+              {picklistValues.length > 0 && (
+                <span className="chip">{picklistValues.length} picklist values</span>
+              )}
+            </p>
+          )}
+        </>
+      ) : target.kind === 'sfButton' || target.kind === 'sfAction' || target.kind === 'sfTab' ? (
+        <>
+          <label>
+            {target.kind === 'sfTab' ? 'Tab name' : 'Button name'}
+            <input
+              value={target.name}
+              aria-invalid={!!err(errors, 'target.name') || undefined}
+              onChange={(e) => onChange({ ...step, target: { ...target, name: e.target.value } })}
+            />
+          </label>
+          {err(errors, 'target.name') && <FieldError text={err(errors, 'target.name') ?? ''} />}
+        </>
+      ) : (
+        <p className="muted">{target.kind}</p>
+      )}
+      <label>
+        Value type
+        <select
+          aria-label="Value type"
+          value={valueType}
+          disabled={!step.value || step.value.type === 'index'}
+          onChange={(e) => onChange(withValueType(step, e.target.value as ValueType))}
+        >
+          {VALUE_TYPES.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+      </label>
+      {locator}
+    </Section>
+  );
+}
+
+// ③ Interaction Type -------------------------------------------------------------------------
+
+export function InteractionSection({
+  step,
+  onChange,
+  interactions,
+  valueType,
+  picklistValues,
+  errors,
+}: {
+  step: UiActionStep;
+  onChange: (s: UiActionStep) => void;
+  /** Interactions offered for the target (current one always included). */
+  interactions: Interaction[];
+  valueType: ValueType;
+  picklistValues: string[];
+  errors?: Errors | undefined;
+}) {
+  const list = interactions.includes(step.interaction)
+    ? interactions
+    : [step.interaction, ...interactions];
+  const a = step.assertion;
+  return (
+    <Section title="Interaction Type">
+      <label>
+        Interaction
+        <select
+          aria-label="Interaction"
+          value={step.interaction}
+          onChange={(e) =>
+            onChange(withInteraction(step, e.target.value as Interaction, valueType))
+          }
+        >
+          {list.map((i) => (
+            <option key={i} value={i}>
+              {INTERACTION_LABEL[i]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {VALUE_INTERACTIONS.includes(step.interaction) && step.value && (
+        <ValueEditor
+          label={step.interaction === 'setByIndex' ? 'Index' : 'Value'}
+          value={step.value.expr}
+          options={picklistValues}
+          error={err(errors, 'value.expr')}
+          onChange={(expr) => step.value && onChange({ ...step, value: { ...step.value, expr } })}
+        />
+      )}
+      {step.interaction === 'assert' && a && (
+        <>
+          <label>
+            Check
+            <select
+              aria-label="Assertion"
+              value={a.op}
+              onChange={(e) => {
+                const op = e.target.value as AssertOp;
+                const { expected, ...rest } = a;
+                onChange({
+                  ...step,
+                  assertion:
+                    op === 'empty' || op === 'notEmpty'
+                      ? { ...rest, op }
+                      : { ...rest, op, expected: expected ?? '' },
+                });
+              }}
+            >
+              {ASSERT_OPS.map((o) => (
+                <option key={o}>{o}</option>
+              ))}
+            </select>
+          </label>
+          {a.op !== 'empty' && a.op !== 'notEmpty' && (
+            <ValueEditor
+              label="Expected"
+              value={a.expected ?? ''}
+              options={picklistValues}
+              onChange={(expected) => onChange({ ...step, assertion: { ...a, expected } })}
+            />
+          )}
+          <label>
+            Save actual value to variable
+            <input
+              value={a.saveTo ?? ''}
+              onChange={(e) => {
+                const rest = omit(a, 'saveTo');
+                onChange({
+                  ...step,
+                  assertion: e.target.value ? { ...rest, saveTo: e.target.value } : rest,
+                });
+              }}
+            />
+          </label>
+        </>
+      )}
+      {(step.interaction === 'readAttribute' || step.interaction === 'assertState') && (
+        <label>
+          Attribute / state
+          <input
+            value={step.attribute ?? ''}
+            onChange={(e) => onChange({ ...step, attribute: e.target.value })}
+          />
+        </label>
+      )}
+      {step.interaction === 'rightClick' && (
+        <label>
+          Menu item
+          <input
+            value={step.menuItem ?? ''}
+            onChange={(e) => {
+              const rest = omit(step, 'menuItem');
+              onChange(e.target.value ? { ...rest, menuItem: e.target.value } : rest);
+            }}
+          />
+        </label>
+      )}
+      <div className="checks">
+        {(
+          [
+            ['tabOff', 'Tab off field'],
+            ['pressEnter', 'Press Enter after'],
+            ['typeSlowly', 'Type slowly'],
+            ['clearBeforeSet', 'Clear before set'],
+          ] as const
+        ).map(([k, label]) => (
+          <Check
+            key={k}
+            label={label}
+            checked={step.flags[k]}
+            onChange={(v) => onChange({ ...step, flags: { ...step.flags, [k]: v } })}
+          />
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// ④ Waits ------------------------------------------------------------------------------------
+
+type WaitChoice = 'auto' | 'none' | 'pageLoad' | 'lightningIdle' | 'sleep' | 'element' | 'text';
+const WAIT_LABEL: Record<WaitChoice, string> = {
+  auto: 'Auto (recommended)',
+  none: 'None',
+  pageLoad: 'Wait for page load',
+  lightningIdle: 'Wait for Lightning idle',
+  sleep: 'Fixed sleep',
+  element: 'Wait for element',
+  text: 'Wait for text',
+};
+
+/** UI choice for a phase: `custom` + kind and the plain modes read the same way. */
+function waitChoice(mode: WaitMode, custom: CustomWait | undefined): WaitChoice {
+  if (mode === 'custom') return custom?.kind ?? 'lightningIdle';
+  return mode as WaitChoice;
+}
+
+function WaitPhase({
+  phase,
+  waits,
+  onChange,
+}: {
+  phase: 'before' | 'after';
+  waits: Waits;
+  onChange: (w: Waits) => void;
+}) {
+  const customKey = phase === 'before' ? 'beforeCustom' : 'afterCustom';
+  const custom = waits[customKey];
+  const choice = waitChoice(waits[phase], custom);
+  const setChoice = (c: WaitChoice) => {
+    const rest = omit(waits, customKey);
+    if (c === 'auto' || c === 'none') onChange({ ...rest, [phase]: c });
+    else
+      onChange({
+        ...rest,
+        [phase]: 'custom',
+        [customKey]:
+          c === 'sleep'
+            ? { kind: c, ms: custom?.ms ?? 1000 }
+            : c === 'element' || c === 'text'
+              ? { kind: c, value: custom?.value ?? '' }
+              : { kind: c },
+      });
+  };
+  const title = phase === 'before' ? 'Before' : 'After';
+  return (
+    <>
+      <label>
+        {title}
+        <select
+          aria-label={`Wait ${phase}`}
+          value={choice}
+          onChange={(e) => setChoice(e.target.value as WaitChoice)}
+        >
+          {(Object.keys(WAIT_LABEL) as WaitChoice[]).map((c) => (
+            <option key={c} value={c}>
+              {WAIT_LABEL[c]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {choice === 'sleep' && custom && (
+        <label>
+          {title}: sleep (ms)
+          <input
+            type="number"
+            min={0}
+            value={custom.ms ?? 0}
+            onChange={(e) =>
+              onChange({ ...waits, [customKey]: { ...custom, ms: Number(e.target.value) || 0 } })
+            }
+          />
+        </label>
+      )}
+      {(choice === 'element' || choice === 'text') && custom && (
+        <label>
+          {title}: {choice === 'element' ? 'element label' : 'text'}
+          <input
+            value={custom.value ?? ''}
+            onChange={(e) =>
+              onChange({ ...waits, [customKey]: { ...custom, value: e.target.value } })
+            }
+          />
+        </label>
+      )}
+    </>
+  );
+}
+
+export function WaitsSection({
+  waits,
+  onChange,
+  refresh = true,
+}: {
+  waits: Waits;
+  onChange: (w: Waits) => void;
+  /** "Wait for field to refresh" only means something for field actions. */
+  refresh?: boolean;
+}) {
+  const num = (k: 'timeoutMs' | 'pollMs', v: string, fallback: number) =>
+    onChange({ ...waits, [k]: Math.max(1, Math.round(Number(v))) || fallback });
+  return (
+    <Section title="Waits">
+      <WaitPhase phase="before" waits={waits} onChange={onChange} />
+      <WaitPhase phase="after" waits={waits} onChange={onChange} />
+      <label>
+        Timeout (ms)
+        <input
+          type="number"
+          min={1}
+          value={waits.timeoutMs}
+          onChange={(e) => num('timeoutMs', e.target.value, 30000)}
+        />
+      </label>
+      <label>
+        Polling interval (ms)
+        <input
+          type="number"
+          min={1}
+          value={waits.pollMs}
+          onChange={(e) => num('pollMs', e.target.value, 100)}
+        />
+      </label>
+      {refresh && (
+        <Check
+          label="Wait for field to refresh after set"
+          checked={waits.waitForRefresh}
+          onChange={(v) => onChange({ ...waits, waitForRefresh: v })}
+        />
+      )}
+    </Section>
+  );
+}
+
+// ⑤ Options ----------------------------------------------------------------------------------
+
+export function OptionsSection({
+  options,
+  onChange,
+  ui = true,
+}: {
+  options: StepOptions;
+  onChange: (o: StepOptions) => void;
+  /** Scroll into view / highlight only apply to UI steps. */
+  ui?: boolean;
+}) {
+  const failure = options.continueOnFail
+    ? 'continue'
+    : options.retries === 'inherit'
+      ? 'fail'
+      : 'retry';
+  const optional = (k: 'saveTo' | 'description', v: string) => {
+    const rest = omit(options, k);
+    onChange(v ? { ...rest, [k]: v } : rest);
+  };
+  return (
+    <Section title="Options">
+      <label>
+        Screenshot
+        <select
+          aria-label="Screenshot"
+          value={options.screenshot}
+          onChange={(e) =>
+            onChange({ ...options, screenshot: e.target.value as StepOptions['screenshot'] })
+          }
+        >
+          <option value="never">Never</option>
+          <option value="onFailure">On failure</option>
+          <option value="always">Always</option>
+          <option value="beforeAfter">Before &amp; after</option>
+        </select>
+      </label>
+      <label>
+        On failure
+        <select
+          aria-label="On failure"
+          value={failure}
+          onChange={(e) =>
+            onChange({
+              ...options,
+              continueOnFail: e.target.value === 'continue',
+              retries:
+                e.target.value === 'retry'
+                  ? options.retries === 'inherit'
+                    ? 2
+                    : options.retries
+                  : 'inherit',
+            })
+          }
+        >
+          <option value="fail">Fail test</option>
+          <option value="continue">Continue</option>
+          <option value="retry">Retry</option>
+        </select>
+      </label>
+      {failure === 'retry' && typeof options.retries === 'number' && (
+        <label>
+          Retry times
+          <input
+            type="number"
+            min={0}
+            value={options.retries}
+            onChange={(e) =>
+              onChange({
+                ...options,
+                retries: Math.max(0, Math.round(Number(e.target.value)) || 0),
+              })
+            }
+          />
+        </label>
+      )}
+      <label>
+        Store result in variable
+        <input value={options.saveTo ?? ''} onChange={(e) => optional('saveTo', e.target.value)} />
+      </label>
+      <label>
+        Description
+        <input
+          value={options.description ?? ''}
+          onChange={(e) => optional('description', e.target.value)}
+        />
+      </label>
+      <TagsInput
+        tags={options.tags ?? []}
+        onChange={(tags) => {
+          const rest = omit(options, 'tags');
+          onChange(tags.length ? { ...rest, tags } : rest);
+        }}
+      />
+      <div className="checks">
+        <Check
+          label="Disabled"
+          checked={options.disabled}
+          onChange={(v) => onChange({ ...options, disabled: v })}
+        />
+        {ui && (
+          <>
+            <Check
+              label="Scroll into view"
+              checked={options.scrollIntoView}
+              onChange={(v) => onChange({ ...options, scrollIntoView: v })}
+            />
+            <Check
+              label="Highlight during run"
+              checked={options.highlight}
+              onChange={(v) => onChange({ ...options, highlight: v })}
+            />
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** Comma-separated tags; the text is kept locally so typing a trailing comma isn't eaten. */
+function TagsInput({ tags, onChange }: { tags: string[]; onChange: (t: string[]) => void }) {
+  const [text, setText] = useState(tags.join(', '));
+  return (
+    <label>
+      Tags
+      <input
+        value={text}
+        placeholder="comma separated"
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(
+            e.target.value
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean),
+          );
+        }}
+      />
+    </label>
+  );
+}

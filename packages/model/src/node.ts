@@ -130,7 +130,7 @@ export async function createProject(dir: string, name: string): Promise<void> {
   for (const sub of ['environments', 'connections', 'tests', 'pageobjects', 'data', 'plans']) {
     await mkdir(join(dir, sub), { recursive: true });
   }
-  await writeFile(join(dir, '.gitignore'), '.saral/cache/\n', 'utf8');
+  await writeFile(join(dir, '.gitignore'), '.saral/cache/\n.saral/drafts/\n', 'utf8');
   await saveFile(dir, PROJECT_FILE, 'project', { name, version: 1, defaultEnvironment: 'dev' });
   await saveFile(dir, 'environments/dev.yaml', 'environment', {
     name: 'dev',

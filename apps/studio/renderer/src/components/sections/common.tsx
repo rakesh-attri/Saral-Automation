@@ -1,0 +1,138 @@
+import type { ReactNode } from 'react';
+import type { AssertOp, Interaction } from '@saral/model';
+import type { ValueType } from '@saral/recorder';
+
+export const INTERACTION_LABEL: Record<Interaction, string> = {
+  set: 'Set',
+  setByIndex: 'Set by index',
+  clear: 'Clear',
+  read: 'Read',
+  assert: 'Assert',
+  click: 'Click',
+  clickAndConfirm: 'Click and confirm',
+  clickAndCancel: 'Click and cancel',
+  doubleClick: 'Double click',
+  rightClick: 'Right click / context menu',
+  hover: 'Hover',
+  select: 'Select',
+  deselect: 'Deselect',
+  upload: 'Upload file',
+  dragTo: 'Drag to',
+  readAttribute: 'Read attribute',
+  assertState: 'Assert state',
+};
+export const VALUE_TYPES: ValueType[] = [
+  'text',
+  'picklist',
+  'number',
+  'boolean',
+  'date',
+  'lookup',
+  'list',
+  'file',
+];
+export const ASSERT_OPS: AssertOp[] = [
+  'equals',
+  'contains',
+  'matches',
+  'notEquals',
+  'notContains',
+  'empty',
+  'notEmpty',
+];
+export const FUNCTIONS = ['{UniqueId()}', '{TODAY}', '{DateAdd(TODAY, 3)}', '{TestCaseName()}'];
+
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details open className="builder-section">
+      <summary>{title}</summary>
+      <div className="builder-section-body">{children}</div>
+    </details>
+  );
+}
+
+export function Check({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />{' '}
+      {label}
+    </label>
+  );
+}
+
+/** Expression input: literal, `{Variable}` or `{Function()}`, with picklist suggestions. */
+export function ValueEditor({
+  label,
+  value,
+  options = [],
+  multiline = false,
+  error,
+  placeholder = 'Literal, {Variable} or {Function()}',
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options?: string[];
+  multiline?: boolean;
+  error?: string | undefined;
+  placeholder?: string | undefined;
+  onChange: (v: string) => void;
+}) {
+  const listId = `values-${label.replace(/\W+/g, '-')}`;
+  return (
+    <div className="value-editor">
+      <label>
+        {label}
+        {multiline ? (
+          <textarea
+            rows={4}
+            value={value}
+            placeholder={placeholder}
+            aria-invalid={!!error || undefined}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        ) : (
+          <input
+            value={value}
+            list={options.length ? listId : undefined}
+            placeholder={placeholder}
+            aria-invalid={!!error || undefined}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )}
+      </label>
+      {options.length > 0 && (
+        <datalist id={listId}>
+          {options.map((o) => (
+            <option key={o} value={o} />
+          ))}
+        </datalist>
+      )}
+      <select
+        aria-label={`Insert into ${label}`}
+        value=""
+        onChange={(e) => e.target.value && onChange(value + e.target.value)}
+      >
+        <option value="">Insert function…</option>
+        {FUNCTIONS.map((f) => (
+          <option key={f} value={f}>
+            {f}
+          </option>
+        ))}
+      </select>
+      {error && <FieldError text={error} />}
+    </div>
+  );
+}
+
+export function FieldError({ text }: { text: string }) {
+  return <span className="field-error">{text}</span>;
+}

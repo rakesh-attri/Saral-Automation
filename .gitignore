@@ -4,6 +4,7 @@ out/
 coverage/
 *.log
 .saral/cache/
+.saral/drafts/
 .env
 .env.*
 test-results/

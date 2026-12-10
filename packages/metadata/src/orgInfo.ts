@@ -6,6 +6,8 @@ export interface OrgInfo {
   username: string;
   apiVersion: string;
   instanceUrl: string;
+  /** The connected user's language (`en_US`, `de`…): labels in the Metadata Cache are in it. */
+  language?: string | null;
 }
 
 /** Reads identity + org name; used by "Test connection". */
@@ -18,5 +20,6 @@ export async function fetchOrgInfo(conn: SfConnection, apiVersion: string): Prom
     username: id.username,
     apiVersion,
     instanceUrl: conn.instanceUrl,
+    language: (id as { language?: string }).language ?? null,
   };
 }

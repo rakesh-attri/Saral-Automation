@@ -10,6 +10,7 @@ import {
   normalizeLayout,
   normalizeObjectInfo,
   objectsUsedBy,
+  syncLanguage,
   type SfApi,
 } from './index';
 
@@ -255,7 +256,7 @@ describe('MetadataService + cache', () => {
     await svc.reload('reconnect');
     expect(connects).toBe(5);
     await svc.reload('all');
-    expect(cache.hasObjectList()).toBe(true);
+    expect(cache.getMeta('lastSync')).not.toBeNull();
   });
 });
 
@@ -287,5 +288,20 @@ describe('objectsUsedBy', () => {
       ],
     } as unknown as TestCase;
     expect(objectsUsedBy([t])).toEqual(['Account', 'Lead']);
+  });
+});
+
+describe('Metadata Cache language', () => {
+  it('refetches labels when the user language changes (labels are in the user language)', () => {
+    const cache = new MetadataCache(':memory:');
+    expect(syncLanguage(cache, 'en_US')).toBe(false);
+    cache.setMeta('lastSync', '2026-12-10T00:00:00Z');
+    expect(syncLanguage(cache, 'en_US')).toBe(false);
+    expect(cache.getMeta('lastSync')).not.toBeNull();
+    expect(syncLanguage(cache, 'de')).toBe(true);
+    expect(cache.getMeta('lastSync')).toBeNull();
+    expect(cache.getMeta('language')).toBe('de');
+    expect(syncLanguage(cache, null)).toBe(false);
+    cache.close();
   });
 });

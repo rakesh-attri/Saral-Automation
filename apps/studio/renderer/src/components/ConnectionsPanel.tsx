@@ -3,7 +3,7 @@ import type { Connection } from '@saral/model';
 import type { ConnectionDto, OrgInfoDto } from '../../../shared/ipc';
 import { EnvironmentOverrides } from './EnvironmentOverrides';
 
-type Auth = 'oauthWeb' | 'oauthJwt' | 'oauthClientCredentials' | 'sfCli';
+type Auth = Connection['auth'];
 
 interface Draft {
   name: string;
@@ -15,6 +15,9 @@ interface Draft {
   callbackPort: string;
   certPath: string;
   alias: string;
+  /** Run as user: admin connection and user. */
+  via: string;
+  user: string;
 }
 
 const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
@@ -22,6 +25,7 @@ const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
   oauthJwt: [{ key: 'privateKey', label: 'Private key (PEM, optional � else read from key file)' }],
   oauthClientCredentials: [{ key: 'clientSecret', label: 'Consumer secret' }],
   sfCli: [],
+  runAs: [],
 };
 
 const AUTH_LABEL: Record<Auth, string> = {
@@ -29,6 +33,7 @@ const AUTH_LABEL: Record<Auth, string> = {
   oauthJwt: 'OAuth JWT (certificate)',
   oauthClientCredentials: 'OAuth client credentials',
   sfCli: 'Salesforce CLI alias',
+  runAs: 'Run as user (through an admin connection)',
 };
 
 const empty: Draft = {
@@ -41,6 +46,8 @@ const empty: Draft = {
   callbackPort: '1717',
   certPath: '',
   alias: '',
+  via: '',
+  user: '',
 };
 
 function toDraft(d: ConnectionDto): Draft {
@@ -56,6 +63,8 @@ function toDraft(d: ConnectionDto): Draft {
     callbackPort: c.auth === 'oauthWeb' ? String(c.callbackPort) : '1717',
     certPath: c.auth === 'oauthJwt' ? c.certPath : '',
     alias: c.auth === 'sfCli' ? c.alias : '',
+    via: c.auth === 'runAs' ? c.runAs.via : '',
+    user: c.auth === 'runAs' ? c.runAs.user : '',
   };
 }
 
@@ -69,6 +78,13 @@ function toConnection(d: Draft): Record<string, unknown> {
   switch (d.auth) {
     case 'sfCli':
       return { ...base, alias: d.alias };
+    case 'runAs':
+      return {
+        name: base.name,
+        auth: d.auth,
+        apiVersion: d.apiVersion,
+        runAs: { via: d.via, user: d.user.trim() },
+      };
     case 'oauthClientCredentials':
       return { ...base, clientId: d.clientId };
     case 'oauthWeb':
@@ -159,6 +175,12 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
             <li key={c.name}>
               <strong>{c.name}</strong> <span className="muted">{AUTH_LABEL[c.auth]}</span>
               {'username' in c && <span className="muted"> · {c.username}</span>}
+              {c.auth === 'runAs' && (
+                <span className="muted">
+                  {' '}
+                  · {c.runAs.user} via {c.runAs.via}
+                </span>
+              )}
               <span className="spacer" />
               <button
                 disabled={!!busy}
@@ -269,7 +291,7 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
               ))}
             </select>
           </label>
-          {d.auth !== 'sfCli' && (
+          {d.auth !== 'sfCli' && d.auth !== 'runAs' && (
             <label>
               {d.auth === 'oauthClientCredentials' ? 'My Domain URL' : 'Login URL'}{' '}
               <input value={d.loginUrl} onChange={set('loginUrl')} required />
@@ -291,7 +313,32 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
               Username <input value={d.username} onChange={set('username')} required />
             </label>
           )}
-          {d.auth !== 'sfCli' && (
+          {d.auth === 'runAs' && (
+            <>
+              <label>
+                Admin connection{' '}
+                <select value={d.via} onChange={set('via')} required>
+                  <option value="">Choose…</option>
+                  {items
+                    .map((i) => i.connection)
+                    .filter((c) => c.auth !== 'runAs' && c.name !== d.name)
+                    .map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                User (username or user ID) <input value={d.user} onChange={set('user')} required />
+                <span className="muted">
+                  Signs in as this user through the admin connection. The org must allow
+                  administrators to log in as any user.
+                </span>
+              </label>
+            </>
+          )}
+          {d.auth !== 'sfCli' && d.auth !== 'runAs' && (
             <label>
               Client ID (consumer key){' '}
               <input value={d.clientId} onChange={set('clientId')} required />

@@ -48,8 +48,15 @@ export function createMetadataManager(deps: MetadataDeps) {
     if (!p) {
       p = (async () => {
         const project = await loadProject(root);
-        const c = Object.values(project.connections).find((x) => x.name === conn);
+        const byName = (n: string) => Object.values(project.connections).find((x) => x.name === n);
+        let c = byName(conn);
         if (!c) throw new Error(`Connection "${conn}" not found`);
+        // Same org: a Run as user connection reads metadata through its admin connection.
+        if (c.auth === 'runAs') {
+          const via = byName(c.runAs.via);
+          if (!via) throw new Error(`Connection "${c.runAs.via}" (admin of "${conn}") not found`);
+          c = via;
+        }
         const { service, org } = await open(c, deps.secrets, root);
         const e: Entry = { service, org, warmUp: null };
         startWarmUp(root, conn, e, objectsUsedBy(Object.values(project.tests)));

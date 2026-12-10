@@ -10,6 +10,8 @@ export interface LaunchOptions {
   headless?: boolean;
   /** Path opened after login. */
   startPath?: string;
+  /** Wait for the Lightning shell after login. Default: when `startPath` is a Lightning path. */
+  waitForLightning?: boolean;
   timeoutMs?: number;
 }
 
@@ -89,7 +91,7 @@ export async function launchLoggedIn(
   try {
     const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(frontdoorUrl(session, startPath), { timeout });
-    if (startPath.startsWith('/lightning')) {
+    if (opts.waitForLightning ?? startPath.startsWith('/lightning')) {
       await page.waitForURL(/\/lightning\//, { timeout });
       await page.locator('one-app-nav-bar, .slds-global-header').first().waitFor({ timeout });
     }

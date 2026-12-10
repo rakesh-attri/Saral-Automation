@@ -116,3 +116,28 @@ describe('Environment overrides editor', () => {
     expect(within(group).getByRole('button', { name: 'Clear uat' })).toBeInTheDocument();
   });
 });
+
+describe('Run as user connections', () => {
+  it('adds a connection that signs in as another user through an admin connection', async () => {
+    install({});
+    render(<ConnectionsPanel root="/p" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'AsSales' } });
+    fireEvent.change(screen.getByLabelText(/^Type/), { target: { value: 'runAs' } });
+    expect(screen.queryByLabelText(/^Login URL/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Admin connection/), { target: { value: 'AdminDev' } });
+    fireEvent.change(screen.getByLabelText(/^User/), { target: { value: ' sales@acme.dev ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() =>
+      expect(window.saral.saveConnection).toHaveBeenCalledWith('/p', {
+        connection: {
+          name: 'AsSales',
+          auth: 'runAs',
+          apiVersion: '62.0',
+          runAs: { via: 'AdminDev', user: 'sales@acme.dev' },
+        },
+        secrets: {},
+      }),
+    );
+  });
+});

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright';
 import {
   connect,
+  connectedFromSession,
   observedSecretStore,
   openMetadataService,
   redact,
@@ -19,6 +20,7 @@ import type {
   VariableScope,
 } from '@saral/model';
 import { launchLoggedIn, profileName, type LoggedInBrowser } from './browser';
+import { launchAsUser, resolveRunAsUser, sessionFromBrowser } from './runAs';
 import { evaluate, evaluateText, type ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
@@ -175,7 +177,18 @@ export class RunContext {
   api(alias: string): Promise<Connected> {
     const s = this.state(alias);
     s.connected ??= (async () => {
-      const c = await this.init.resolveConnection(this.connectionName(alias));
+      const c = await this.connection(alias);
+      if (c.auth === 'runAs') {
+        // Run as user: the user's own session, taken from their signed-in browser.
+        const [b, admin] = await Promise.all([this.browser(alias), this.api(c.runAs.via)]);
+        const session = await sessionFromBrowser(
+          b.context,
+          admin.session.instanceUrl,
+          c.apiVersion,
+        );
+        this.secretValues.add(session.accessToken);
+        return connectedFromSession(session);
+      }
       const conn = await connect(c, this.secrets, { projectRoot: this.projectRoot });
       this.secretValues.add(conn.session.accessToken);
       return conn;
@@ -188,7 +201,9 @@ export class RunContext {
     const s = this.state(alias);
     s.metadata ??= (async () => {
       if (this.init.openMetadata) return this.init.openMetadata(this.connectionName(alias));
-      const c = await this.init.resolveConnection(this.connectionName(alias));
+      const c = await this.connection(alias);
+      // Same org: a Run as user connection reads metadata through its admin connection.
+      if (c.auth === 'runAs') return this.metadata(c.runAs.via);
       return (await openMetadataService(c, this.secrets, { projectRoot: this.projectRoot }))
         .service;
     })();
@@ -200,7 +215,7 @@ export class RunContext {
   browser(alias: string): Promise<LoggedInBrowser> {
     const s = this.state(alias);
     s.browser ??= (async () => {
-      const { session } = await this.api(alias);
+      const c = await this.connection(alias);
       const dir =
         this.settings.userDataDir ??
         join(
@@ -209,11 +224,20 @@ export class RunContext {
           profileName(this.connectionName(alias), this.settings.browser),
         );
       await mkdir(dir, { recursive: true });
-      const b = await launchLoggedIn(session, {
+      const launch = {
         userDataDir: dir,
         headless: this.settings.headless,
         ...(this.settings.browser ? { browser: this.settings.browser } : {}),
-      });
+      };
+      let b: LoggedInBrowser;
+      if (c.auth === 'runAs') {
+        const admin = await this.api(c.runAs.via);
+        const target = await resolveRunAsUser(admin.conn, c.runAs);
+        this.log(`sign in as ${target.username} through ${c.runAs.via}`);
+        b = await launchAsUser(admin, target, launch);
+      } else {
+        b = await launchLoggedIn((await this.api(alias)).session, launch);
+      }
       b.page.setDefaultTimeout(this.settings.actionTimeoutMs);
       trackLightning(b.page);
       return b;

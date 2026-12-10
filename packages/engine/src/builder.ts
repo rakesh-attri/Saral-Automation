@@ -23,6 +23,7 @@ import {
 import type { Page } from 'playwright';
 import { launchLoggedIn, type LoggedInBrowser } from './browser';
 import { RunContext } from './context';
+import { launchAsUser, resolveRunAsUser } from './runAs';
 import type { ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
@@ -30,6 +31,8 @@ import { runStep, runSteps } from './runner';
 
 export interface BuilderSessionOptions {
   connection: Connection;
+  /** Other connections by name (a Run as user connection's admin connection). */
+  resolveConnection?: (name: string) => Promise<Connection>;
   secrets: SecretStore;
   projectRoot: string;
   registry: ExecutorRegistry;
@@ -119,16 +122,37 @@ export class BuilderSession {
   }
 
   static async start(opts: BuilderSessionOptions): Promise<BuilderSession> {
-    const { session } = await connect(opts.connection, opts.secrets, {
-      projectRoot: opts.projectRoot,
-    });
+    const resolveConnection = async (n: string): Promise<Connection> => {
+      if (n === opts.connection.name) return opts.connection;
+      if (!opts.resolveConnection) throw new Error(`Connection "${n}" is not available`);
+      return opts.resolveConnection(n);
+    };
     await mkdir(opts.userDataDir, { recursive: true });
-    const browser = await launchLoggedIn(session, {
+    const launch = {
       userDataDir: opts.userDataDir,
       headless: opts.headless ?? false,
       ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.startPath ? { startPath: opts.startPath } : {}),
-    });
+    };
+    let browser: LoggedInBrowser;
+    let token: string;
+    if (opts.connection.auth === 'runAs') {
+      // Saral Recorder as another user: sign in through the admin connection, then log in as.
+      const admin = await connect(
+        await resolveConnection(opts.connection.runAs.via),
+        opts.secrets,
+        { projectRoot: opts.projectRoot },
+      );
+      const target = await resolveRunAsUser(admin.conn, opts.connection.runAs);
+      browser = await launchAsUser(admin, target, launch);
+      token = admin.session.accessToken;
+    } else {
+      const { session } = await connect(opts.connection, opts.secrets, {
+        projectRoot: opts.projectRoot,
+      });
+      browser = await launchLoggedIn(session, launch);
+      token = session.accessToken;
+    }
     const name = opts.connection.name;
     const ctx = new RunContext({
       test: { id: 't_builder', name: 'Saral Recorder', tags: [], steps: [] },
@@ -143,13 +167,12 @@ export class BuilderSession {
         outDir: opts.outDir,
         actionTimeoutMs: 30_000,
       },
-      resolveConnection: async () => opts.connection,
+      resolveConnection,
       browser: { connection: name, browser },
       openMetadata: async () => opts.metadata,
       runSteps,
       ...(opts.functions ? { functions: opts.functions } : {}),
     });
-    const token = session.accessToken;
     let self: BuilderSession | null = null;
     const recorder = await attachRecorder(
       browser.context,

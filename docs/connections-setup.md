@@ -67,6 +67,26 @@ in the keychain.
 `loginUrl` is `https://login.salesforce.com` for production/Developer Edition,
 `https://test.salesforce.com` for sandboxes, or the org's My Domain URL.
 
+## Run as user
+
+A Run as user connection signs in as another org user through an admin connection, so tests can
+run as a role user without storing that user's credentials:
+
+```yaml
+name: AsSalesRep
+auth: runAs
+runAs:
+  via: AdminDev # an admin connection in connections/
+  user: sales.rep@acme.dev # username or user ID (005…)
+```
+
+The Engine and the Saral Recorder open a browser with the admin's session, then use Salesforce's
+log-in-as-user, and check that the page belongs to that user before any step runs. API steps on
+this connection use the user's own browser session; metadata is read through the admin
+connection. The org needs **Setup → Login Access Policies → Administrators Can Log in as Any User**
+(or the user granting access), and the admin needs the "Manage Users" permission. An environment
+can switch the user with `overrides: { AsSalesRep: { runAs: { user: … } } }`.
+
 ## Environment overrides
 
 An environment can replace a connection's settings for runs in that environment, so one test runs as

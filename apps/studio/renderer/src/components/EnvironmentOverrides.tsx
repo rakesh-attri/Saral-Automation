@@ -20,7 +20,40 @@ export const OVERRIDE_FIELDS: Record<Connection['auth'], Field[]> = {
   ],
   oauthWeb: [LOGIN_URL, CLIENT_ID, SECRET_REF],
   oauthClientCredentials: [{ key: 'loginUrl', label: 'My Domain URL' }, CLIENT_ID, SECRET_REF],
+  runAs: [
+    { key: 'runAs.user', label: 'Run as user' },
+    { key: 'runAs.via', label: 'Admin connection' },
+  ],
 };
+
+/** Form keys are flat (`runAs.user`); overrides nest them (`runAs: { user }`). */
+function nest(values: Values): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(values)) {
+    if (v === '') continue;
+    const [head, sub] = k.split('.');
+    if (!head) continue;
+    if (sub) out[head] = { ...(out[head] as object | undefined), [sub]: v };
+    else out[head] = v;
+  }
+  return out;
+}
+
+function flatten(o: Record<string, unknown>, prefix = ''): Values {
+  const out: Values = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (v && typeof v === 'object')
+      Object.assign(out, flatten(v as Record<string, unknown>, `${k}.`));
+    else out[`${prefix}${k}`] = String(v);
+  }
+  return out;
+}
+
+function baseValue(c: Connection, key: string): string {
+  let v: unknown = c;
+  for (const part of key.split('.')) v = (v as Record<string, unknown> | undefined)?.[part];
+  return v === undefined || v === null || typeof v === 'object' ? '' : String(v);
+}
 
 const message = (e: unknown) =>
   String((e as Error).message ?? e).replace(
@@ -31,8 +64,7 @@ const message = (e: unknown) =>
 type Values = Record<string, string>;
 
 function valuesOf(env: EnvironmentDto, name: string): Values {
-  const o = (env.environment.overrides?.[name] ?? {}) as Record<string, unknown>;
-  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)]));
+  return flatten((env.environment.overrides?.[name] ?? {}) as Record<string, unknown>);
 }
 
 interface Props {
@@ -51,7 +83,6 @@ export function EnvironmentOverrides({ root, connection, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const fields = OVERRIDE_FIELDS[connection.auth];
-  const base = connection as unknown as Record<string, unknown>;
 
   useEffect(() => {
     window.saral.listEnvironments(root).then(
@@ -67,7 +98,7 @@ export function EnvironmentOverrides({ root, connection, onClose }: Props) {
     setError(null);
     setSaved(null);
     try {
-      const raw = clear ? null : (values[env.path] ?? {});
+      const raw = clear ? null : nest(values[env.path] ?? {});
       const next = await window.saral.saveEnvironmentOverride(root, env.path, connection.name, raw);
       setEnvs((list) => list?.map((e) => (e.path === next.path ? next : e)) ?? null);
       setValues((v) => ({ ...v, [env.path]: valuesOf(next, connection.name) }));
@@ -98,7 +129,7 @@ export function EnvironmentOverrides({ root, connection, onClose }: Props) {
               {f.label}{' '}
               <input
                 value={values[env.path]?.[f.key] ?? ''}
-                placeholder={base[f.key] === undefined ? '' : String(base[f.key])}
+                placeholder={baseValue(connection, f.key)}
                 onChange={(e) =>
                   setValues((v) => ({
                     ...v,

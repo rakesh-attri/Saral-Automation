@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { NameSchema, ScalarSchema } from './common';
-import { CliAliasSchema, ConnectionSchema, type Connection } from './connection';
+import { CliAliasSchema, ConnectionSchema, RunAsUserSchema, type Connection } from './connection';
 
 /**
  * Environment override: values that replace a connection's settings for runs in this environment
@@ -19,6 +19,10 @@ export const ConnectionOverrideSchema = z.strictObject({
   certPath: z.string().min(1).optional(),
   callbackPort: z.number().int().min(1024).max(65535).optional(),
   alias: CliAliasSchema.optional(),
+  /** Run as user: another user and/or admin connection for this environment. */
+  runAs: z
+    .strictObject({ via: NameSchema.optional(), user: RunAsUserSchema.optional() })
+    .optional(),
 });
 export type ConnectionOverride = z.infer<typeof ConnectionOverrideSchema>;
 
@@ -40,7 +44,15 @@ export function applyOverride(
 ): Connection {
   if (!override || Object.keys(override).length === 0) return conn;
   const merged: Record<string, unknown> = { ...conn };
-  for (const [k, v] of Object.entries(override)) if (v !== undefined) merged[k] = v;
+  for (const [k, v] of Object.entries(override)) {
+    if (v === undefined) continue;
+    // runAs is merged key by key, so an environment can change only the user.
+    const prev = merged[k];
+    merged[k] =
+      k === 'runAs' && prev && typeof prev === 'object'
+        ? { ...(prev as object), ...(v as object) }
+        : v;
+  }
   const parsed = ConnectionSchema.safeParse(merged);
   if (!parsed.success)
     throw new Error(

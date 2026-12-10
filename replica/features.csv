@@ -23,7 +23,7 @@ F021,Salesforce CLI alias / scratch-org connection,connections,should,yes,yes,M2
 F022,Username + password + security token login,connections,should,yes,skip,deliberately unsupported: Salesforce is retiring SOAP login and the password flow,out
 F023,Custom My Domain / sandbox vs production login host,connections,must,yes,yes,M2,done
 F024,Test connection result card,connections,must,yes,yes,M2,done
-F025,Run as another user via an admin connection (log-on-as),connections,must,yes,no,deferred from M2; recommended main way to get role users,M10
+F025,Run as another user via an admin connection (log-on-as),connections,must,yes,yes,"M7.5 auth: runAs (runAs: { via, user }): frontdoor with the admin session, then log-in-as-user, page user checked before steps; API via the user's browser session, metadata via admin; Studio form, test, open browser, Saral Recorder; e2e m7.5-run-as",M7.5
 F026,Experience Cloud / community user connection,connections,should,yes,no,deferred from M2,M10
 F027,Legacy customer-portal user connection,connections,could,yes,no,,M10
 F028,Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13

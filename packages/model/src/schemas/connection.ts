@@ -18,6 +18,16 @@ export const CliAliasSchema = z
   .string()
   .regex(/^[\w.@+-]+$/, 'Alias may use letters, digits and . @ + - _');
 
+/** User to sign in as: a username (`jane@acme.com`) or a user id (`005…`). */
+export const RunAsUserSchema = z.string().min(1);
+
+/** Run as user target: admin connection name and the user to sign in as. */
+export const RunAsSchema = z.strictObject({
+  via: NameSchema,
+  user: RunAsUserSchema,
+});
+export type RunAs = z.infer<typeof RunAsSchema>;
+
 /**
  * Connection definitions. No secrets: tokens, client secrets and keys live in the OS keychain,
  * looked up by `secretRef` (defaults to the connection name). Username/password (SOAP login()
@@ -49,6 +59,12 @@ export const ConnectionSchema = z
       auth: z.literal('sfCli'),
       alias: CliAliasSchema,
     }),
+    z.strictObject({
+      ...base,
+      auth: z.literal('runAs'),
+      /** Run as user: sign in as `user` through the session of the admin connection `via`. */
+      runAs: RunAsSchema,
+    }),
   ])
   .superRefine((value, ctx) => {
     for (const path of findSecretKeys(value)) {
@@ -56,6 +72,13 @@ export const ConnectionSchema = z
         code: 'custom',
         path,
         message: 'Secrets are not allowed in project files; store them in the OS keychain',
+      });
+    }
+    if (value.auth === 'runAs' && value.runAs.via === value.name) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['runAs', 'via'],
+        message: 'A Run as user connection needs a different admin connection',
       });
     }
     if (
@@ -78,6 +101,7 @@ export interface ConnectionSecretsByAuth {
   oauthJwt: { privateKey?: string };
   oauthClientCredentials: { clientSecret?: string };
   sfCli: Record<never, string>;
+  runAs: Record<never, string>;
 }
 
 export const SECRET_KEYS_BY_AUTH = {
@@ -85,6 +109,7 @@ export const SECRET_KEYS_BY_AUTH = {
   oauthJwt: ['privateKey'],
   oauthClientCredentials: ['clientSecret'],
   sfCli: [],
+  runAs: [],
 } as const satisfies { [A in ConnectionAuth]: readonly (keyof ConnectionSecretsByAuth[A])[] };
 
 export function secretRefOf(conn: Connection): string {

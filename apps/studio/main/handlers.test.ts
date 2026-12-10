@@ -163,6 +163,59 @@ describe('connection handlers', () => {
   });
 });
 
+describe('Run as user handlers', () => {
+  it('tests through the admin connection and reports the user it signs in as', async () => {
+    const { createProject } = await import('@saral/model/node');
+    const { MemorySecretStore } = await import('@saral/metadata');
+    const root = await mkdtemp(join(tmpdir(), 'saral-runas-'));
+    temps.push(root);
+    await createProject(root, 'P');
+    const session = {
+      instanceUrl: 'https://acme.my.salesforce.com',
+      accessToken: 'AT',
+      apiVersion: '62.0',
+    };
+    const fakeConn = {
+      instanceUrl: session.instanceUrl,
+      identity: async () => ({ organization_id: '00D1', username: 'admin@acme.dev' }),
+      query: async (q: string) => ({
+        records: q.includes('FROM User')
+          ? [{ Id: '005000000000002AAA', Username: 'sales@acme.dev', IsActive: true }]
+          : [{ Id: '00D1', Name: 'Acme' }],
+      }),
+    };
+    const connectSpy = vi.fn(async () => ({ session, conn: fakeConn }));
+    const launchBrowser = vi.fn().mockResolvedValue('/lightning/page/home');
+    const h = createHandlers({
+      getAppInfo: () => info,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- minimal jsforce fake
+      connections: { secrets: new MemorySecretStore(), connect: connectSpy as any, launchBrowser },
+    });
+    await h['connection:save'](root, {
+      connection: { name: 'AdminDev', auth: 'sfCli', alias: 'saral-dev' },
+      secrets: {},
+    });
+    await h['connection:save'](root, {
+      connection: {
+        name: 'AsSales',
+        auth: 'runAs',
+        runAs: { via: 'AdminDev', user: 'sales@acme.dev' },
+      },
+      secrets: {},
+    });
+    expect(await h['connection:test'](root, 'AsSales')).toMatchObject({
+      orgName: 'Acme',
+      username: 'sales@acme.dev',
+    });
+    expect((connectSpy.mock.calls[0] as unknown as [{ name: string }])[0].name).toBe('AdminDev');
+    await h['connection:openBrowser'](root, 'AsSales');
+    expect(launchBrowser).toHaveBeenCalledWith(session, 'AsSales', {
+      admin: { session, conn: fakeConn },
+      target: { orgId: '00D1', userId: '005000000000002AAA', username: 'sales@acme.dev' },
+    });
+  });
+});
+
 describe('environment override handlers', () => {
   it('saves, validates, renames with the connection and clears overrides', async () => {
     const { createProject, loadFile } = await import('@saral/model/node');

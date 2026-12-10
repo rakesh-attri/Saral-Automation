@@ -173,6 +173,11 @@ export function createBuilderHost(deps: BuilderDeps) {
       const metadata = await deps.metadata(root, conn);
       const session = await start({
         connection,
+        resolveConnection: async (n) => {
+          const c = Object.values(project.connections).find((x) => x.name === n);
+          if (!c) throw new Error(`Connection "${n}" not found`);
+          return c;
+        },
         secrets: deps.secrets,
         projectRoot: root,
         registry: builtinRegistry(),

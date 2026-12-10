@@ -92,6 +92,7 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     openProject: vi.fn().mockResolvedValue(snapshot),
     pickAndCreateProject: vi.fn().mockResolvedValue(snapshot),
     readTest: vi.fn().mockResolvedValue(leadTest),
+    findUsages: vi.fn(),
     docOpen: vi.fn().mockResolvedValue(leadDoc),
     docApply: vi.fn(),
     docUndo: vi.fn(),

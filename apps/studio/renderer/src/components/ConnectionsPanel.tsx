@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Connection } from '@saral/model';
 import type { ConnectionDto, OrgInfoDto } from '../../../shared/ipc';
+import type { Usage } from '@saral/model';
+import { UsageList } from './MetadataExplorer';
 import { EnvironmentOverrides } from './EnvironmentOverrides';
 
 type Auth = Connection['auth'];
@@ -104,9 +106,12 @@ interface Props {
   root: string;
   /** Called after a connection file is added, renamed or deleted, so the explorer can refresh. */
   onFilesChanged?: () => void;
+  /** Find Usages result clicked: open that file, with the step selected. */
+  onOpenStep?: (path: string, stepId: string | null) => void;
 }
 
-export function ConnectionsPanel({ root, onFilesChanged }: Props) {
+export function ConnectionsPanel({ root, onFilesChanged, onOpenStep }: Props) {
+  const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
   const [items, setItems] = useState<ConnectionDto[]>([]);
   const [editing, setEditing] = useState<{
     draft: Draft;
@@ -230,6 +235,18 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
               </button>
               <button
                 disabled={!!busy}
+                onClick={() => {
+                  setUsages({ title: c.name, list: null });
+                  window.saral
+                    .findUsages(root, { kind: 'connection', name: c.name })
+                    .then((list) => setUsages({ title: c.name, list }))
+                    .catch((e: unknown) => setError(message(e)));
+                }}
+              >
+                Find Usages
+              </button>
+              <button
+                disabled={!!busy}
                 onClick={() =>
                   void run(`del:${c.name}`, async () => {
                     if (!window.confirm(`Delete connection ${c.name} and its keychain entries?`))
@@ -247,6 +264,14 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
         })}
         {items.length === 0 && <li className="muted">No connections yet.</li>}
       </ul>
+      {usages && (
+        <UsageList
+          title={usages.title}
+          list={usages.list}
+          onClose={() => setUsages(null)}
+          onOpen={onOpenStep}
+        />
+      )}
       {!editing && (
         <button onClick={() => setEditing({ draft: { ...empty }, stored: [] })}>
           Add connection

@@ -26,6 +26,8 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Metadata Cache** | `packages/metadata` SQLite store | Local copy of org metadata that the Metadata Explorer and the locators read. |
 | **Sync Metadata** | `reloadMetadata` IPC, `ReloadCacheDialog`, modes `reconnect` / `changed` / `all` | Update the Metadata Cache from the org: *Reconnect only*, *Sync changed* (compare `LastModifiedDate`) or *Sync all*. Used in UI text instead of "reload" or "refresh cache". |
 | **Validate Project** | `validateProject` (Studio), `saral lint` (CLI, M11) | Check every project file against its schema and its references (connection names, cached fields, legacy ids) and list the problems (M7.5). |
+| **Find Usages** | `findUsages`, `project:findUsages`, `UsageList` | List the test steps that reference a field (Metadata Explorer, right-click a field) or a connection (Connections panel), plus Run as user connections and environments that name the connection. A click opens the test with the step selected. Unsaved edits of open tests count (M7.5). |
+| **Field drop** | `fieldDropTarget`, `fieldDropStep`, `application/x-saral-field` | Drag a field from the Metadata Explorer (docked beside the test editor with the *Metadata Explorer* button) onto a UI Page Context for the same object: adds a `ui.action` `set` with an `sfField` target and an empty value; never a selector (M7.5). |
 
 ## Saral Recorder side panel
 

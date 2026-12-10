@@ -190,4 +190,27 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
   return step;
 }
 
+/** A field dragged from the Metadata Explorer (Field drop). */
+export interface FieldDrop {
+  object: string;
+  field: string;
+  /** Value type from the field's data type (`valueTypeOfField`). */
+  valueType: ValueType;
+}
+
+/**
+ * The `ui.action` a Field drop creates: set the field (semantic target only, no selector), with
+ * an empty value to fill in. Read-only fields get a read instead.
+ */
+export function fieldDropStep(d: FieldDrop, id: string, editable = true): Record<string, unknown> {
+  return {
+    id,
+    type: 'ui.action',
+    target: { kind: 'sfField', object: d.object, field: d.field, section: null },
+    ...(editable
+      ? { interaction: 'set', value: { type: d.valueType, expr: '' } }
+      : { interaction: 'read' }),
+  };
+}
+
 export { actionValueType, valueTypeOfField, withInteraction, withValueType } from './edit';

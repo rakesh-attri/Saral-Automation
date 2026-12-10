@@ -3,7 +3,7 @@ import type { ValueType } from '@saral/recorder';
 import { VALUE_INTERACTIONS } from './builder';
 
 /** Value type for a Salesforce field's metadata type. */
-export function valueTypeOfField(f: FieldMeta): ValueType {
+export function valueTypeOfField(f: Pick<FieldMeta, 'dataType'>): ValueType {
   const t = f.dataType.toLowerCase();
   if (t === 'picklist') return 'picklist';
   if (t === 'multipicklist') return 'list';

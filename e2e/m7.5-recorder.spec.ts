@@ -8,7 +8,14 @@ import { MemorySecretStore, openMetadataService } from '@saral/metadata';
 import { loadFile, saveFile } from '@saral/model/node';
 import { recordViaMenu, type DraftStep } from '@saral/recorder';
 import { runTest } from '@saral/steps';
-import { editsFromDraft, stepFromEdits, type BuilderEdits } from '@saral/steps/builder';
+import {
+  editsFromDraft,
+  fieldDropStep,
+  stepFromEdits,
+  valueTypeOfField,
+  type BuilderEdits,
+} from '@saral/steps/builder';
+import { fieldDropTarget, newStepId, type TestCase } from '@saral/model';
 import { createBuilderHost } from '../apps/studio/main/builder';
 import { createDocumentStore } from '../apps/studio/main/documents';
 import { connectionFromEnv } from './env';
@@ -135,6 +142,36 @@ test('Saral Recorder: Frame scope and Re-run Step', async () => {
     expect(undone.redoLabel).toBe('Re-run Step');
     expect(JSON.stringify(undone.test)).toContain('Rerun One');
     await docs.redo(root, rel);
+
+    // F051 Field drop: Lead.Title from the Metadata Explorer onto the Lead UI Page Context.
+    const pcId = findPageContextOf(r.test, company.stepId);
+    const title = await service.field('Lead', 'Title');
+    if (!title) throw new Error('Lead.Title is not in the Metadata Cache');
+    const drop = { object: 'Lead', field: title.apiName, valueType: valueTypeOfField(title) };
+    const where = fieldDropTarget(r.test, 'Lead', { refId: pcId, position: 'before' });
+    if ('problem' in where) throw new Error(where.problem);
+    expect(where.to).toEqual({ refId: pcId, position: 'inside' });
+    const dropped = await docs.apply(root, rel, {
+      kind: 'insert',
+      step: fieldDropStep(drop, newStepId(r.test)),
+      to: where.to,
+    });
+    const dropId = dropped.selection?.[0] ?? '';
+    const step = loadStep(dropped.test, dropId);
+    expect(step).toMatchObject({
+      type: 'ui.action',
+      target: { kind: 'sfField', object: 'Lead', field: 'Title', section: null },
+      interaction: 'set',
+    });
+    expect(JSON.stringify(step)).not.toMatch(/xpath|css=|selector|locator/i);
+    // Fill in the value and run it in the same browser (Save & Run).
+    const ran = await host.rerun({
+      stepId: dropId,
+      step: { ...step, value: { type: 'text', expr: 'Dropped Title' } },
+      run: true,
+    });
+    expect(ran.passed, ran.status).toBe(true);
+    await expect((await scope()).getByLabel('Title')).toHaveValue('Dropped Title');
     // The Lead form is left unsaved; the replay below only runs the Setup part.
   } finally {
     await host.close();
@@ -194,4 +231,10 @@ function loadStep(test: { steps: unknown[] }, id: string): Record<string, unknow
   const hit = walk(test.steps);
   if (!hit) throw new Error(`step ${id} not found`);
   return hit;
+}
+
+function findPageContextOf(test: TestCase, id: string): string {
+  for (const s of test.steps)
+    if (s.type === 'ui.pageContext' && s.steps.some((c) => c.id === id)) return s.id;
+  throw new Error(`no UI Page Context holds ${id}`);
 }

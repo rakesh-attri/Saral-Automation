@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
   canMove,
+  fieldDropTarget,
   flatten,
   isContainer,
   isDisabled,
@@ -12,6 +13,8 @@ import {
   type TreeOp,
 } from '@saral/model';
 import { describeNavigateTarget } from '@saral/steps/ui';
+import type { FieldDrop } from '@saral/steps/builder';
+import { activeFieldDrag, endFieldDrag } from '../fieldDrag';
 
 const MODE_LABEL = { new: 'New', edit: 'Edit', view: 'View', clone: 'Clone' } as const;
 
@@ -144,6 +147,8 @@ export interface StepTreeProps {
   collapsed?: ReadonlySet<string> | undefined;
   /** Collapse / expand one container (chevron, arrow keys, drag hover). */
   onToggle?: ((id: string, expand: boolean) => void) | undefined;
+  /** Field drop from the Metadata Explorer, at a place `fieldDropTarget` accepted. */
+  onFieldDrop?: ((d: FieldDrop, to: DropTarget) => void) | undefined;
 }
 
 const DRAG_TYPE = 'application/x-saral-steps';
@@ -182,13 +187,22 @@ export function StepTree(p: StepTreeProps) {
     e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
   };
 
+  /** Where a Field drop on `step` would go, or why it cannot. */
+  const fieldTarget = (d: FieldDrop, step: Step, position: DropTarget['position']) => {
+    const r = fieldDropTarget(p.test, d.object, { refId: step.id, position });
+    return 'problem' in r ? { to: null, problem: r.problem } : { to: r.to, problem: null };
+  };
+
   const dragOver = (e: DragEvent<HTMLDivElement>, step: Step) => {
     const ids = dragging.current;
-    if (!ids) return;
+    const field = ids || p.readOnly || !p.onFieldDrop ? null : activeFieldDrag(e.dataTransfer);
+    if (!ids && !field) return;
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
     const position = dropPosition(e.clientY - rect.top, rect.height, isContainer(step));
-    const problem = canMove(p.test, ids, { refId: step.id, position });
+    const problem = field
+      ? fieldTarget(field, step, position).problem
+      : canMove(p.test, ids ?? [], { refId: step.id, position });
     // Hovering a collapsed container with a drag opens it after a moment.
     if (position === 'inside' && isCollapsed(step)) {
       if (hover.current?.id !== step.id) {
@@ -201,7 +215,7 @@ export function StepTree(p: StepTreeProps) {
       setGuide({ id: step.id, position, problem });
     if (problem === null) {
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
+      e.dataTransfer.dropEffect = field ? 'copy' : 'move';
     } else e.dataTransfer.dropEffect = 'none';
   };
 
@@ -213,6 +227,13 @@ export function StepTree(p: StepTreeProps) {
     clearHover();
     dragging.current = null;
     setGuide(null);
+    const field = ids ? null : activeFieldDrag(e.dataTransfer);
+    endFieldDrag();
+    if (field && p.onFieldDrop && g?.id === step.id && !g.problem) {
+      const t = fieldTarget(field, step, g.position);
+      if (t.to) p.onFieldDrop(field, t.to);
+      return;
+    }
     if (!ids || !g || g.id !== step.id || g.problem) return;
     p.onOp({ kind: 'move', ids, to: { refId: step.id, position: g.position } });
   };

@@ -8,6 +8,7 @@ import {
   isDisabled,
   locate,
   newStepId,
+  UiActionStepSchema,
   type DropTarget,
   type StepType,
   type TreeOp,
@@ -16,6 +17,8 @@ import type { DocStateDto, DraftInfoDto, ModelErrorDto } from '../../../shared/i
 import { collapsibleIds, useCollapsed, visibleSteps } from '../uiState';
 import type { ExistingStep } from './BuilderPanel';
 import { ErrorList } from './ErrorList';
+import { MetadataExplorer } from './MetadataExplorer';
+import { fieldDropStep } from '@saral/steps/builder';
 import { PropertiesPanel } from './properties/PropertiesPanel';
 import { StepPalette } from './StepPalette';
 import { EMPTY_SELECTION, StepTree, describeStep, single, type TreeSelection } from './StepTree';
@@ -33,6 +36,8 @@ interface ViewerProps {
   onDraftResolved?: () => void;
   /** Re-run Step: load the selected UI Action into the Saral Recorder's side panel. */
   onRerunStep?: (e: ExistingStep) => void;
+  /** Find Usages result clicked: open that test with the step selected. */
+  onOpenStep?: (path: string, stepId: string | null) => void;
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -47,7 +52,10 @@ export function TestViewer({
   onSelection: onSelProp,
   onDraftResolved,
   onRerunStep,
+  onOpenStep,
 }: ViewerProps) {
+  /** Metadata Explorer docked beside the tree, for Field drops. */
+  const [explorer, setExplorer] = useState(false);
   const [draft, setDraft] = useState<DraftInfoDto | null>(null);
   const [doc, setDoc] = useState<DocStateDto | null>(null);
   const [invalid, setInvalid] = useState<ModelErrorDto | null>(null);
@@ -431,6 +439,13 @@ export function TestViewer({
         {recording && onRerunStep && button('rerun')}
         <span className="sep" />
         {(['expandAll', 'collapseAll'] as const).map(button)}
+        <button
+          aria-pressed={explorer}
+          title="Drag fields from the Metadata Explorer onto a UI Page Context"
+          onClick={() => setExplorer((x) => !x)}
+        >
+          Metadata Explorer
+        </button>
         <span className="sep" />
         {(['undo', 'redo', 'save'] as const).map(button)}
       </div>
@@ -472,7 +487,15 @@ export function TestViewer({
           onContextMenu={(_id, x, y) => setMenu({ x, y })}
           collapsed={collapsed}
           onToggle={toggle}
+          onFieldDrop={(d, to) =>
+            void apply({
+              kind: 'insert',
+              step: UiActionStepSchema.parse(fieldDropStep(d, newStepId(test))),
+              to,
+            })
+          }
         />
+        {explorer && <MetadataExplorer root={root} docked onOpenStep={onOpenStep} />}
         <PropertiesPanel
           root={root}
           test={test}

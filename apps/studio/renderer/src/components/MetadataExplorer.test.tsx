@@ -4,6 +4,7 @@ import type { LayoutMeta, ObjectMeta } from '@saral/model';
 import type { SaralBridge } from '../../../shared/ipc';
 import { MetadataExplorer } from './MetadataExplorer';
 import { ReloadCacheDialog } from './ReloadCacheDialog';
+import { FIELD_DRAG_TYPE } from '../fieldDrag';
 
 const RT = '012000000000000AAA';
 const field = (apiName: string, label: string, dataType: string, extra = {}) => ({
@@ -146,6 +147,42 @@ describe('MetadataExplorer', () => {
     const matches = await screen.findByLabelText('Field matches');
     fireEvent.click(within(matches).getByRole('button', { name: /Lead\.Lead Status/ }));
     expect(await screen.findByLabelText('Element info')).toBeInTheDocument();
+  });
+
+  it('drags a field (Field drop) and finds its usages from the right-click menu', async () => {
+    const findUsages = vi.fn().mockResolvedValue([
+      {
+        path: 'tests/lead/CreateLead.test.yaml',
+        stepId: 's_a2',
+        trail: ['UI Page Context · Lead · new'],
+        what: 'set Lead.Company',
+      },
+    ]);
+    install({ findUsages });
+    const onOpenStep = vi.fn();
+    render(<MetadataExplorer root="/p" onOpenStep={onOpenStep} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Lead \(Lead\)/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Fields \(2\)/ }));
+    const company = await screen.findByRole('button', { name: /^Company/ });
+    expect(company).toHaveAttribute('draggable', 'true');
+    const setData = vi.fn();
+    fireEvent.dragStart(company, { dataTransfer: { setData, effectAllowed: '' } });
+    expect(setData).toHaveBeenCalledWith(
+      FIELD_DRAG_TYPE,
+      JSON.stringify({ object: 'Lead', field: 'Company', valueType: 'text' }),
+    );
+    fireEvent.dragEnd(company);
+
+    fireEvent.contextMenu(company);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Find Usages' }));
+    expect(findUsages).toHaveBeenCalledWith('/p', {
+      kind: 'field',
+      object: 'Lead',
+      field: 'Company',
+    });
+    const list = await screen.findByRole('region', { name: 'Usages of Lead.Company' });
+    fireEvent.click(within(list).getByRole('button', { name: /CreateLead\.test\.yaml/ }));
+    expect(onOpenStep).toHaveBeenCalledWith('tests/lead/CreateLead.test.yaml', 's_a2');
   });
 
   it('shows the New layout sections', async () => {

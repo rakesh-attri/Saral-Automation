@@ -151,6 +151,11 @@ export function Workspace({ project, onClose, onReload }: Props) {
     if (builder && path && project.files.find((f) => f.path === path)?.kind === 'test')
       void window.saral.builderSetTest(path).then(setBuilder);
   };
+  /** Find Usages: open the file, with the step selected in a test. */
+  const openStep = (path: string, stepId: string | null) => {
+    if (path !== selected) selectFile(path);
+    if (stepId) select(single(stepId));
+  };
 
   return (
     <div className={`workspace${builder ? ' with-builder' : ''}`}>
@@ -221,9 +226,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
             }}
           />
         ) : selected === CONNECTIONS ? (
-          <ConnectionsPanel root={project.root} onFilesChanged={() => void reload()} />
+          <ConnectionsPanel
+            root={project.root}
+            onFilesChanged={() => void reload()}
+            onOpenStep={openStep}
+          />
         ) : selected === METADATA_EXPLORER ? (
-          <MetadataExplorer root={project.root} />
+          <MetadataExplorer root={project.root} onOpenStep={openStep} />
         ) : selected && kind === 'test' ? (
           <TestViewer
             key={selected}
@@ -233,6 +242,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
             selection={selection}
             onSelection={select}
             onDraftResolved={() => void refreshRecovered()}
+            onOpenStep={openStep}
             onRerunStep={(x) => {
               setRerun(x);
               setDraftSeq((n) => n + 1);

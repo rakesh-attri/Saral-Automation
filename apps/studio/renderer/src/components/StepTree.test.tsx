@@ -21,6 +21,7 @@ import type { DocStateDto, SaralBridge } from '../../../shared/ipc';
 import { EMPTY_SELECTION, clickSelection, dropPosition } from './StepTree';
 import { filterPalette, PALETTE } from './StepPalette';
 import { TestViewer } from './TestViewer';
+import { FIELD_DRAG_TYPE } from '../fieldDrag';
 
 /** Non-null or fail (the lint rules forbid `!`). */
 function must<T>(v: T | null | undefined): T {
@@ -225,6 +226,35 @@ describe('TestViewer tree editing', () => {
       's_a2',
       's_a3',
     ]);
+  });
+
+  it('Field drop: a field from the Metadata Explorer lands in its UI Page Context', async () => {
+    await open();
+    const payload = JSON.stringify({ object: 'Lead', field: 'Email', valueType: 'text' });
+    const dataTransfer = {
+      types: [FIELD_DRAG_TYPE],
+      getData: (t: string) => (t === FIELD_DRAG_TYPE ? payload : ''),
+      dropEffect: '',
+    };
+    drag('dragOver', row('s_v1'), 15, dataTransfer);
+    expect(row('s_v1')).toHaveClass('drop-bad');
+    expect(row('s_v1')).toHaveAttribute('title', 'Drop Lead fields into a Lead UI Page Context');
+    await act(async () => void drag('drop', row('s_v1'), 15, dataTransfer));
+    expect(window.saral.docApply).not.toHaveBeenCalled();
+
+    drag('dragOver', row('s_o1'), 10, dataTransfer);
+    expect(row('s_o1')).toHaveClass('drop-inside');
+    expect(row('s_o1')).not.toHaveClass('drop-bad');
+    await act(async () => void drag('drop', row('s_o1'), 10, dataTransfer));
+    const o1 = doc.test.steps[1];
+    const added = o1?.type === 'ui.pageContext' ? o1.steps[3] : undefined;
+    expect(added).toMatchObject({
+      type: 'ui.action',
+      target: { kind: 'sfField', object: 'Lead', field: 'Email', section: null },
+      interaction: 'set',
+      value: { type: 'text', expr: '' },
+    });
+    expect(JSON.stringify(added)).not.toMatch(/xpath|css=|selector/i);
   });
 
   it('drags with a drop guide and refuses forbidden drops', async () => {

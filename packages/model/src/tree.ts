@@ -419,6 +419,30 @@ export function describeType(type: StepType): string {
   return TYPE_TITLES[type];
 }
 
+/**
+ * Field drop (Metadata Explorer → step tree): where a `ui.action` on `object`'s field goes for a
+ * drop on `to`. It must land inside a UI Page Context for the same object: a drop on such a
+ * container (any position) goes inside it at the end; a drop on a step inside one stays where it
+ * is. Anything else is refused with the reason shown on the drop guide.
+ */
+export function fieldDropTarget(
+  test: TestCase,
+  object: string,
+  to: DropTarget,
+): { to: DropTarget } | { problem: string } {
+  const want = `Drop ${object} fields into a ${object} UI Page Context`;
+  if (to.refId === null) return { problem: want };
+  const ref = locate(test.steps, to.refId);
+  if (!ref) return { problem: want };
+  const chain = [...ref.ancestors, ref.step];
+  const pc = [...chain].reverse().find((s) => s.type === 'ui.pageContext');
+  if (!pc || pc.type !== 'ui.pageContext') return { problem: want };
+  if ((pc.page.object ?? '').toLowerCase() !== object.toLowerCase())
+    return { problem: `${want} (this one is for ${pc.page.object ?? pc.page.kind})` };
+  if (pc === ref.step) return { to: { refId: pc.id, position: 'inside' } };
+  return { to };
+}
+
 /** Connection and page around an insertion point, for palette defaults. */
 export function contextAt(
   test: TestCase,

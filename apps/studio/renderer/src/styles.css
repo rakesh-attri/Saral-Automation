@@ -565,3 +565,30 @@ button.link {
   color: #8a5300;
   font-size: 12px;
 }
+
+/* M7.5 — Metadata Explorer docked beside the step tree (Field drop), Find Usages */
+.editor-split:has(.metadata-explorer.docked) {
+  grid-template-columns: minmax(280px, 1fr) minmax(220px, 300px) minmax(320px, 400px);
+}
+.metadata-explorer.docked {
+  display: block;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+.metadata-explorer.docked .metadata-explorer-tree {
+  border-right: none;
+  padding-right: 0;
+}
+.metadata-explorer .usages {
+  grid-column: 1 / -1;
+  border-top: 1px solid #e5e7eb;
+  padding-top: 8px;
+}
+.metadata-explorer .usages header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.metadata-explorer .node[draggable='true'] {
+  cursor: grab;
+}

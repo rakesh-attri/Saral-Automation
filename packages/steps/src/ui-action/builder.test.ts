@@ -1,7 +1,13 @@
 import { UiActionStepSchema } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
 import { describe, expect, it } from 'vitest';
-import { editsFromDraft, interactionsFor, isEditable, stepFromEdits } from './builder';
+import {
+  editsFromDraft,
+  fieldDropStep,
+  interactionsFor,
+  isEditable,
+  stepFromEdits,
+} from './builder';
 
 const page = { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null } as const;
 const draft = (over: Partial<DraftStep> = {}): DraftStep => ({
@@ -99,5 +105,19 @@ describe('Builder draft → ui.action', () => {
       ignoreCase: true,
       locale: 'de-DE',
     });
+  });
+});
+
+describe('Field drop', () => {
+  it('creates a semantic set step (read for read-only fields)', () => {
+    const d = { object: 'Lead', field: 'Company', valueType: 'text' } as const;
+    const s = UiActionStepSchema.parse(fieldDropStep(d, 's_f1'));
+    expect(s).toMatchObject({
+      target: { kind: 'sfField', object: 'Lead', field: 'Company', section: null },
+      interaction: 'set',
+      value: { type: 'text', expr: '' },
+    });
+    expect(JSON.stringify(s)).not.toMatch(/xpath|css=|selector/i);
+    expect(UiActionStepSchema.parse(fieldDropStep(d, 's_f2', false)).interaction).toBe('read');
   });
 });

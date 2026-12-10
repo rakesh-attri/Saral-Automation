@@ -18,6 +18,8 @@ import type {
   ReloadMode,
   Target,
   TestCase,
+  Usage,
+  UsageQuery,
 } from '@saral/model';
 import type { LocatorCandidate } from '@saral/locators';
 import type { DraftStep, NavProposal } from '@saral/recorder';
@@ -33,6 +35,8 @@ export interface IpcContract {
   'project:pickAndOpen': { args: []; result: ProjectSnapshot | null };
   'project:open': { args: [root: string]; result: ProjectSnapshot };
   'project:pickAndCreate': { args: [name: string]; result: ProjectSnapshot | null };
+  /** Find Usages: steps (and connection / environment files) that reference a field or connection. */
+  'project:findUsages': { args: [root: string, query: UsageQuery]; result: Usage[] };
   'project:readTest': { args: [root: string, relPath: string]; result: ReadTestResult };
   'connection:list': { args: [root: string]; result: ConnectionDto[] };
   'connection:save': { args: [root: string, input: SaveConnectionInput]; result: ConnectionDto };
@@ -348,6 +352,7 @@ export const bridgeChannels = {
   openProject: 'project:open',
   pickAndCreateProject: 'project:pickAndCreate',
   readTest: 'project:readTest',
+  findUsages: 'project:findUsages',
   listConnections: 'connection:list',
   saveConnection: 'connection:save',
   deleteConnection: 'connection:delete',

@@ -43,6 +43,26 @@ describe('IPC handlers', () => {
     expect(r.ok && r.test.name).toBe('Create Lead');
   });
 
+  it('Find Usages searches saved tests, and open tests as edited', async () => {
+    const h = createHandlers({ getAppInfo: () => info });
+    const rel = 'tests/lead/CreateLead.test.yaml';
+    const q = { kind: 'field', object: 'Lead', field: 'Company' } as const;
+    const saved = await h['project:findUsages'](SAMPLE, q);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every((u) => u.path === rel && u.stepId)).toBe(true);
+    const conn = await h['project:findUsages'](SAMPLE, { kind: 'connection', name: 'AdminDev' });
+    expect(conn.some((u) => u.stepId === 's_1a00')).toBe(true);
+    // Unsaved edit: delete the first usage; the search follows the open document.
+    await h['doc:open'](SAMPLE, rel);
+    await h['doc:apply'](SAMPLE, rel, { kind: 'delete', ids: [saved[0]?.stepId] });
+    const edited = await h['project:findUsages'](SAMPLE, q);
+    expect(edited.map((u) => u.stepId)).not.toContain(saved[0]?.stepId);
+    await h['doc:discard'](SAMPLE, rel);
+    await expect(
+      h['project:findUsages'](SAMPLE, { kind: 'field', object: '', field: 'x' } as never),
+    ).rejects.toThrow();
+  });
+
   it('refuses to read outside the project or non-test files', async () => {
     const h = createHandlers({ getAppInfo: () => info });
     await expect(h['project:readTest'](SAMPLE, '../../package.json')).rejects.toThrow();

@@ -13,7 +13,7 @@
     "brand:check": "node scripts/brand-check.mjs",
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=50%",
     "e2e": "playwright test",
     "e2e:install": "playwright install chromium firefox",
     "e2e:cleanup": "node scripts/e2e-cleanup.mjs",

@@ -80,11 +80,15 @@ describe('formOf', () => {
       'new',
       'record',
       'url',
+      'refresh',
+      'back',
+      'forward',
     ]);
     expect(stepForm('ui.pageContext').fields.map((f) => f.key)).toEqual([
       'label',
       'connection',
       'page',
+      'navigate',
       'disabled',
     ]);
     expect(stepForm('ui.action', ['waits', 'options']).fields.map((f) => f.key)).not.toContain(

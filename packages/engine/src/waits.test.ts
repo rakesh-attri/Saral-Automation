@@ -27,7 +27,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => {
   await browser?.close();
-});
+}, 60_000);
 afterEach(async () => {
   await Promise.all(pending);
   pending = [];

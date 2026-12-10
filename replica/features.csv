@@ -23,7 +23,7 @@ F021,Salesforce CLI alias / scratch-org connection,connections,should,yes,yes,M2
 F022,Username + password + security token login,connections,should,yes,skip,deliberately unsupported: Salesforce is retiring SOAP login and the password flow,out
 F023,Custom My Domain / sandbox vs production login host,connections,must,yes,yes,M2,done
 F024,Test connection result card,connections,must,yes,yes,M2,done
-F025,Run as another user via an admin connection (log-on-as),connections,must,yes,yes,"M7.5 auth: runAs (runAs: { via, user }): frontdoor with the admin session, then log-in-as-user, page user checked before steps; API via the user's browser session, metadata via admin; Studio form, test, open browser, Saral Recorder; e2e m7.5-run-as",M7.5
+F025,Run as another user via an admin connection (log-on-as),connections,must,yes,yes,"M7.5 auth: runAs (runAs: { via, user }): frontdoor with the admin session, then log-in-as-user, page user checked before steps; API via the user's browser session, metadata via admin; Studio form, test, open browser, Saral Recorder; e2e m7.5-run-as passed (second admin as the user; no Standard User in the Dev org)",M7.5
 F026,Experience Cloud / community user connection,connections,should,yes,no,deferred from M2,M10
 F027,Legacy customer-portal user connection,connections,could,yes,no,,M10
 F028,Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13
@@ -157,7 +157,7 @@ F155,Auto-retry with per-step override,running,must,yes,yes,M5 retries,done
 F156,Global auto-retry override (CLI / env / variable),running,should,yes,no,,M11
 F157,Screenshots (never / on failure / always / before & after),running,must,yes,yes,M5,done
 F158,Environment and browser selector in the IDE,running,must,yes,no,,M9
-F159,Chrome / Edge / Firefox / headless browsers,running,must,yes,yes,"M7.5 launchPersistent: chromium / chrome / msedge channels and Firefox from project browser.name + headless; Engine, CLI runs and the Saral Recorder; one profile per browser; Lead e2e per browser",M7.5
+F159,Chrome / Edge / Firefox / headless browsers,running,must,yes,yes,"M7.5 launchPersistent: chromium / chrome / msedge channels and Firefox from project browser.name + headless; Engine, CLI runs and the Saral Recorder; one profile per browser; Lead e2e passed on all four",M7.5
 F160,Browser options (switches / prefs / window size),running,could,yes,no,,M11
 F161,Watchdog for frozen runs,running,should,yes,partial,step timeouts exist; no process watchdog,M11
 F162,HTML / PDF run report,reporting,must,yes,no,reporter package is a stub,M9

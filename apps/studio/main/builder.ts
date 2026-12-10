@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import {
   BuilderSession,
+  browserFromEnv,
   isSaveDraft,
   profileName,
   type BuilderSessionOptions,
@@ -198,6 +199,8 @@ export function createBuilderHost(deps: BuilderDeps) {
       const connection = Object.values(project.connections).find((c) => c.name === conn);
       if (!connection) throw new Error(`Connection "${conn}" not found`);
       const metadata = await deps.metadata(root, conn);
+      // SARAL_BROWSER (CI, cross-browser runs) wins over the project's browser.
+      const browserName = browserFromEnv() ?? project.project?.browser.name;
       const session = await start({
         connection,
         resolveConnection: async (n) => {
@@ -208,8 +211,8 @@ export function createBuilderHost(deps: BuilderDeps) {
         secrets: deps.secrets,
         projectRoot: root,
         registry: builtinRegistry(),
-        userDataDir: join(deps.profileRoot, profileName(conn, project.project?.browser.name)),
-        ...(project.project?.browser.name ? { browser: project.project.browser.name } : {}),
+        userDataDir: join(deps.profileRoot, profileName(conn, browserName)),
+        ...(browserName ? { browser: browserName } : {}),
         metadata,
         outDir: join(root, 'results', 'builder'),
         ...(deps.headless ? { headless: true } : {}),

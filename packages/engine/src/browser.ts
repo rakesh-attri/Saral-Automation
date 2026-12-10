@@ -30,8 +30,23 @@ export function frontdoorUrl(session: OrgSession, startPath = LIGHTNING_HOME): s
   return url.toString();
 }
 
-/** Playwright browser type and channel for a browser name. */
-export function browserEngine(name: BrowserName = 'chromium'): {
+/** Browser names `SARAL_BROWSER` accepts. */
+const BROWSER_NAMES: readonly BrowserName[] = ['chromium', 'chrome', 'edge', 'firefox'];
+
+/**
+ * Browser override from the `SARAL_BROWSER` env var (CI, cross-browser runs): wins over the
+ * project setting. Undefined when unset; an unknown name fails loudly.
+ */
+export function browserFromEnv(env: NodeJS.ProcessEnv = process.env): BrowserName | undefined {
+  const v = env['SARAL_BROWSER']?.trim();
+  if (!v) return undefined;
+  if (!(BROWSER_NAMES as readonly string[]).includes(v))
+    throw new Error(`SARAL_BROWSER="${v}": use one of ${BROWSER_NAMES.join(', ')}`);
+  return v as BrowserName;
+}
+
+/** Playwright browser type and channel for a browser name (default: SARAL_BROWSER, else Chromium). */
+export function browserEngine(name: BrowserName = browserFromEnv() ?? 'chromium'): {
   type: BrowserType;
   channel?: string;
 } {

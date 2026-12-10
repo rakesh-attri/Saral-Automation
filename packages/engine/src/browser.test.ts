@@ -1,7 +1,7 @@
 import { chromium, firefox } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import { redact } from '@saral/metadata';
-import { browserEngine, frontdoorUrl, profileName } from './browser';
+import { browserEngine, browserFromEnv, frontdoorUrl, profileName } from './browser';
 
 const session = {
   instanceUrl: 'https://acme.my.salesforce.com',
@@ -28,6 +28,12 @@ describe('browsers', () => {
     expect(browserEngine('edge')).toEqual({ type: chromium, channel: 'msedge' });
     expect(browserEngine('firefox')).toEqual({ type: firefox });
     expect(browserEngine()).toEqual({ type: chromium });
+  });
+
+  it('SARAL_BROWSER overrides the default browser; unknown names fail', () => {
+    expect(browserFromEnv({})).toBeUndefined();
+    expect(browserFromEnv({ SARAL_BROWSER: 'firefox' })).toBe('firefox');
+    expect(() => browserFromEnv({ SARAL_BROWSER: 'safari' })).toThrow(/SARAL_BROWSER="safari"/);
   });
 
   it('keeps one profile folder per browser', () => {

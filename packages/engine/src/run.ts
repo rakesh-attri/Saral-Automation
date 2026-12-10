@@ -9,7 +9,7 @@ import {
   type TestCase,
   type VariableScope,
 } from '@saral/model';
-import type { LoggedInBrowser } from './browser';
+import { browserFromEnv, type LoggedInBrowser } from './browser';
 import { RunContext, type RunEvent, type RunSettings } from './context';
 import type { ExprFunction } from './expr';
 import {
@@ -79,7 +79,7 @@ export async function runTestCase(
     autoRetries: opts.autoRetries ?? 0,
     retryDelayMs: opts.retryDelayMs ?? 1000,
     headless: opts.headless ?? opts.browserHeadless ?? false,
-    browser: opts.browserName ?? opts.projectBrowser ?? 'chromium',
+    browser: opts.browserName ?? browserFromEnv() ?? opts.projectBrowser ?? 'chromium',
     outDir,
     actionTimeoutMs: opts.actionTimeoutMs ?? 30_000,
     ...(opts.onError ? { onError: opts.onError } : {}),

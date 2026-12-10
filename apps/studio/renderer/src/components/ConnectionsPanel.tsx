@@ -3,6 +3,7 @@ import type { Connection } from '@saral/model';
 import type { ConnectionDto, OrgInfoDto } from '../../../shared/ipc';
 import type { Usage } from '@saral/model';
 import { UsageList } from './MetadataExplorer';
+import { PasswordVariables } from './PasswordVariables';
 import { EnvironmentOverrides } from './EnvironmentOverrides';
 
 type Auth = Connection['auth'];
@@ -264,6 +265,7 @@ export function ConnectionsPanel({ root, onFilesChanged, onOpenStep }: Props) {
         })}
         {items.length === 0 && <li className="muted">No connections yet.</li>}
       </ul>
+      <PasswordVariables />
       {usages && (
         <UsageList
           title={usages.title}

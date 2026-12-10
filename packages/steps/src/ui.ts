@@ -13,6 +13,7 @@ import { ui as assertUi } from './assert/ui';
 import { ui as groupUi } from './group/ui';
 import { ui as sleepUi } from './sleep/ui';
 import { ui as uiDialogUi } from './ui-dialog/ui';
+import { ui as waitUntilUi } from './wait-until/ui';
 
 export type { StepUi } from './types';
 export {
@@ -28,6 +29,7 @@ export {
   groupUi,
   sleepUi,
   uiDialogUi,
+  waitUntilUi,
 };
 
 /** Every step type the step palette offers, in palette order. */
@@ -44,6 +46,7 @@ export const stepUis: readonly StepUi<Step>[] = [
   assertUi,
   groupUi,
   sleepUi,
+  waitUntilUi,
   // Cast: each descriptor is typed for its own step; the palette only reads type/title/category.
 ] as unknown as readonly StepUi<Step>[];
 export { describeTarget as describeNavigateTarget } from './ui-navigate/schema';

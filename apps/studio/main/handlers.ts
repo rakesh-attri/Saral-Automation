@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { ReloadModeSchema } from '@saral/model';
+import { PASSWORD_SECRET_REF, PasswordVariableSchema, ReloadModeSchema } from '@saral/model';
 import { createProject, isProjectDir } from '@saral/model/node';
 import type { AppInfo, IpcHandlers } from '../shared/ipc';
 import { readTest, snapshotProject } from './project';
@@ -34,7 +34,8 @@ const noRecent: RecentStore = { list: async () => [], add: async () => undefined
 export function createHandlers(deps: HandlerDeps): IpcHandlers {
   const pick = deps.pickDirectory ?? (async () => null);
   const recent = deps.recent ?? noRecent;
-  const conns = createConnectionService(deps.connections ?? { secrets: new MemorySecretStore() });
+  const secrets = deps.connections?.secrets ?? deps.metadata?.secrets ?? new MemorySecretStore();
+  const conns = createConnectionService(deps.connections ?? { secrets });
   const md = createMetadataManager(
     deps.metadata ?? { secrets: deps.connections?.secrets ?? new MemorySecretStore() },
   );
@@ -78,6 +79,21 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'project:findUsages': (root, query) => findProjectUsages(root, docs, query),
     'connection:list': (root) => conns.list(root),
     'connection:save': (root, input) => conns.save(root, input),
+    'secret:setPassword': async (key, value) => {
+      const k = PasswordVariableSchema.shape.key.parse(key);
+      if (!value) throw new Error('Enter a value to store');
+      await secrets.set(PASSWORD_SECRET_REF, k, value);
+      return null;
+    },
+    'secret:deletePassword': async (key) => {
+      await secrets.delete(PASSWORD_SECRET_REF, PasswordVariableSchema.shape.key.parse(key));
+      return null;
+    },
+    'secret:passwordStatus': async (keys) => {
+      const out: Record<string, boolean> = {};
+      for (const k of keys) out[k] = (await secrets.get(PASSWORD_SECRET_REF, k)) !== null;
+      return out;
+    },
     'connection:delete': async (root, name) => {
       await conns.remove(root, name);
       return null;

@@ -16,6 +16,7 @@ import { uiConnect } from './ui-connect/execute';
 import { uiDialog } from './ui-dialog/execute';
 import { uiNavigate } from './ui-navigate/execute';
 import { uiPageContext } from './ui-page-context/execute';
+import { waitUntil } from './wait-until/execute';
 
 export const PACKAGE_NAME = '@saral/steps';
 export {
@@ -31,6 +32,7 @@ export {
   group,
   sleep,
   uiDialog,
+  waitUntil,
 };
 export { navigatePath, openTarget, isHistoryTarget } from './ui-navigate/execute';
 export { urlMatches, urlDiffers, pageTarget, RECORD_URL } from './ui-page-context/execute';
@@ -52,7 +54,8 @@ export function builtinRegistry(): ExecutorRegistry {
     .register(assert)
     .register(group)
     .register(sleep)
-    .register(uiDialog);
+    .register(uiDialog)
+    .register(waitUntil);
 }
 
 /** `runTest(path, env)` with the built-in steps. */

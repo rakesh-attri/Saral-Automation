@@ -6,6 +6,8 @@
 import { useState, type ReactNode } from 'react';
 import {
   COMPARE_OPS,
+  VariableScopeSchema,
+  type VariableScope,
   type AssertOp,
   type CustomWait,
   type FieldMeta,
@@ -605,6 +607,26 @@ export function OptionsSection({
         Store result in variable
         <input value={options.saveTo ?? ''} onChange={(e) => optional('saveTo', e.target.value)} />
       </label>
+      {options.saveTo && (
+        <label>
+          Result scope
+          <select
+            aria-label="Result scope"
+            value={options.saveScope ?? 'test'}
+            onChange={(e) => {
+              const v = e.target.value as VariableScope;
+              const rest = omit(options, 'saveScope');
+              onChange(v === 'test' ? rest : { ...rest, saveScope: v });
+            }}
+          >
+            {VariableScopeSchema.options.map((sc) => (
+              <option key={sc} value={sc}>
+                {sc}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Description
         <input

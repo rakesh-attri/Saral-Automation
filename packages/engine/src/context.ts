@@ -7,17 +7,20 @@ import {
   observedSecretStore,
   openMetadataService,
   redact,
+  secretEnvName,
   type Connected,
   type MetadataService,
   type SecretStore,
 } from '@saral/metadata';
-import type {
-  BrowserName,
-  Connection,
-  PageContext,
-  Step,
-  TestCase,
-  VariableScope,
+import {
+  PASSWORD_SECRET_REF,
+  isPasswordVariable,
+  type BrowserName,
+  type Connection,
+  type PageContext,
+  type Step,
+  type TestCase,
+  type VariableScope,
 } from '@saral/model';
 import { launchLoggedIn, profileName, type LoggedInBrowser } from './browser';
 import { launchAsUser, resolveRunAsUser, sessionFromBrowser } from './runAs';
@@ -131,7 +134,11 @@ export class RunContext {
 
   private scope() {
     return {
-      lookup: (n: string) => this.vars.get(n),
+      lookup: (n: string) => {
+        const v = this.vars.get(n);
+        if (v instanceof MissingPassword) throw new Error(v.message);
+        return v;
+      },
       testName: this.test.name,
       environment: this.init.environment ?? null,
       testPath: this.init.testPath ?? null,
@@ -168,6 +175,33 @@ export class RunContext {
 
   redact(text: string): string {
     return redact(text, [...this.secretValues]);
+  }
+
+  /** `redact` through strings inside lists and objects (step outputs, result variables). */
+  redactValue<T>(value: T): T {
+    if (this.secretValues.size === 0) return value;
+    const walk = (v: unknown): unknown =>
+      typeof v === 'string'
+        ? this.redact(v)
+        : Array.isArray(v)
+          ? v.map(walk)
+          : v && typeof v === 'object' && !(v instanceof Date)
+            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+            : v;
+    return walk(value) as T;
+  }
+
+  /**
+   * Password variables: replaces each `{ type: password, key }` declaration in the variables with
+   * the value from the secret store (keychain or `SARAL_SECRET_VARIABLES_<KEY>`), which is then
+   * masked like every other secret. A missing value fails the first expression that uses it.
+   */
+  async resolvePasswords(): Promise<void> {
+    for (const { name, scope, value } of this.vars.declared())
+      if (isPasswordVariable(value)) {
+        const secret = await this.secrets.get(PASSWORD_SECRET_REF, value.key);
+        this.vars.set(name, secret ?? new MissingPassword(name, value.key), scope);
+      }
   }
 
   // ---- connections -------------------------------------------------------------------------
@@ -338,5 +372,18 @@ export class RunContext {
       const m = await s.metadata?.catch(() => null);
       m?.cache.close();
     }
+  }
+}
+
+/** Value of a Password variable with no keychain entry and no env var. */
+export class MissingPassword {
+  readonly message: string;
+  constructor(name: string, key: string) {
+    this.message =
+      `Password variable ${name}: no keychain entry "${PASSWORD_SECRET_REF}/${key}" and no ` +
+      secretEnvName(PASSWORD_SECRET_REF, key);
+  }
+  toString(): string {
+    return '***';
   }
 }

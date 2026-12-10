@@ -41,6 +41,11 @@ export interface IpcContract {
   'connection:list': { args: [root: string]; result: ConnectionDto[] };
   'connection:save': { args: [root: string, input: SaveConnectionInput]; result: ConnectionDto };
   'connection:delete': { args: [root: string, name: string]; result: null };
+  /** Password variables: store / remove a value in the OS keychain (ref `variables`). */
+  'secret:setPassword': { args: [key: string, value: string]; result: null };
+  'secret:deletePassword': { args: [key: string]; result: null };
+  /** Which of these Password variable keys have a keychain value. */
+  'secret:passwordStatus': { args: [keys: string[]]; result: Record<string, boolean> };
   'connection:test': { args: [root: string, name: string]; result: OrgInfoDto };
   'connection:authorizeWeb': { args: [root: string, name: string]; result: null };
   'connection:openBrowser': { args: [root: string, name: string]; result: OpenBrowserResult };
@@ -356,6 +361,9 @@ export const bridgeChannels = {
   listConnections: 'connection:list',
   saveConnection: 'connection:save',
   deleteConnection: 'connection:delete',
+  setPasswordVariable: 'secret:setPassword',
+  deletePasswordVariable: 'secret:deletePassword',
+  passwordVariableStatus: 'secret:passwordStatus',
   testConnection: 'connection:test',
   authorizeConnection: 'connection:authorizeWeb',
   openMetadataExplorer: 'connection:openBrowser',

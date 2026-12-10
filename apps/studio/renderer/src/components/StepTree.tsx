@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
   canMove,
+  describeType,
   fieldDropTarget,
   flatten,
   isContainer,
@@ -71,6 +72,11 @@ export function describeStep(s: Step): string {
       return `Sleep ${s.ms} ms`;
     case 'ui.dialog':
       return `Handle dialog: ${s.response}${s.expectedMessage !== undefined ? ` "${s.expectedMessage}"` : ''}`;
+    case 'waitUntil':
+      return `Wait until ${s.condition} (${s.attempts} × ${s.intervalMs} ms)`;
+    default:
+      // A step type added without a case here still gets a readable row.
+      return describeType((s as Step).type);
   }
 }
 

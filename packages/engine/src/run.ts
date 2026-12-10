@@ -113,6 +113,7 @@ export async function runTestCase(
   let out: Awaited<ReturnType<typeof runSteps>> = { results: [], failed: false };
   let error: TestResult['error'];
   try {
+    await ctx.resolvePasswords();
     out = await runSteps(test.steps, ctx);
   } catch (e) {
     const err = e as Error;
@@ -129,7 +130,7 @@ export async function runTestCase(
     startedAt: started.toISOString(),
     durationMs: Date.now() - started.getTime(),
     steps: out.results,
-    variables: ctx.vars.scope('test'),
+    variables: ctx.redactValue(ctx.vars.scope('test')),
     ...(error ? { error } : {}),
     outDir,
   };

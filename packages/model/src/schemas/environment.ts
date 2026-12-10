@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NameSchema, ScalarSchema } from './common';
+import { NameSchema, VariableValueSchema } from './common';
 import { CliAliasSchema, ConnectionSchema, RunAsUserSchema, type Connection } from './connection';
 
 /**
@@ -31,7 +31,8 @@ export const EnvironmentSchema = z.strictObject({
   description: z.string().optional(),
   /** Alias used in tests → connection name in connections/*.yaml. */
   connections: z.record(z.string(), NameSchema).default({}),
-  variables: z.record(z.string(), ScalarSchema).default({}),
+  /** Literals, or Password variables (`{ type: password, key }`). */
+  variables: z.record(z.string(), VariableValueSchema).default({}),
   /** Connection name → settings that replace the connection file's for this environment. */
   overrides: z.record(NameSchema, ConnectionOverrideSchema).optional(),
 });

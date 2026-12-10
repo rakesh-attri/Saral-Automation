@@ -1,3 +1,4 @@
+import { MemorySecretStore } from '@saral/metadata';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -41,6 +42,21 @@ describe('IPC handlers', () => {
     expect(add).toHaveBeenCalledWith(SAMPLE);
     const r = await h['project:readTest'](SAMPLE, 'tests/lead/CreateLead.test.yaml');
     expect(r.ok && r.test.name).toBe('Create Lead');
+  });
+
+  it('stores Password variable values in the keychain only', async () => {
+    const secrets = new MemorySecretStore();
+    const h = createHandlers({ getAppInfo: () => info, connections: { secrets } });
+    await h['secret:setPassword']('LeadPortal', 's3cret');
+    expect(await secrets.get('variables', 'LeadPortal')).toBe('s3cret');
+    expect(await h['secret:passwordStatus'](['LeadPortal', 'Other'])).toEqual({
+      LeadPortal: true,
+      Other: false,
+    });
+    await h['secret:deletePassword']('LeadPortal');
+    expect(await secrets.get('variables', 'LeadPortal')).toBeNull();
+    await expect(h['secret:setPassword']('bad key', 'x')).rejects.toThrow();
+    await expect(h['secret:setPassword']('Ok', '')).rejects.toThrow(/value/);
   });
 
   it('Find Usages searches saved tests, and open tests as edited', async () => {

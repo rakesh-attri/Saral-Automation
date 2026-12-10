@@ -182,6 +182,10 @@ export const StepOptionsSchema = z.strictObject({
   tags: z.array(z.string()).optional(),
   /** Store the step's result (read value, record id, query rows…) in this test variable. */
   saveTo: z.string().meta({ title: 'Store result in variable' }).optional(),
+  /** Scope of the `saveTo` variable; default `test`. */
+  get saveScope() {
+    return VariableScopeSchema.meta({ title: 'Result scope' }).optional();
+  },
   scrollIntoView: z.boolean().default(true),
   highlight: z.boolean().default(false),
 });
@@ -293,7 +297,11 @@ export const SfDeleteStepSchema = z.strictObject({
 });
 export type SfDeleteStep = z.infer<typeof SfDeleteStepSchema>;
 
-export const VariableScopeSchema = z.enum(['test', 'reusable', 'plan', 'env']);
+/**
+ * Where a variable lives. `step` and `group` last while that step or group runs (outside any
+ * group, `group` is the test scope); `test` for the test run; `reusable`, `plan`, `env` outside it.
+ */
+export const VariableScopeSchema = z.enum(['test', 'reusable', 'plan', 'env', 'group', 'step']);
 export type VariableScope = z.infer<typeof VariableScopeSchema>;
 
 export const SetValuesStepSchema = z.strictObject({
@@ -356,6 +364,24 @@ export const SleepStepSchema = z.strictObject({
 });
 export type SleepStep = z.infer<typeof SleepStepSchema>;
 
+export const WaitUntilStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('waitUntil'),
+  /** Expression polled until it is true, e.g. `{Count(rows) > 0}`. */
+  condition: z.string().min(1).meta({ title: 'Condition', placeholder: '{Count(rows) > 0}' }),
+  attempts: z.number().int().min(1).max(1000).meta({ title: 'Attempts' }).default(10),
+  intervalMs: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(600_000)
+    .meta({ title: 'Interval (ms)' })
+    .default(1000),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: MAX_SLEEP_MS + 60_000 }),
+});
+export type WaitUntilStep = z.infer<typeof WaitUntilStepSchema>;
+
 export type LeafStep =
   | UiActionStep
   | UiConnectStep
@@ -366,7 +392,8 @@ export type LeafStep =
   | SetValuesStep
   | AssertStep
   | SleepStep
-  | UiDialogStep;
+  | UiDialogStep
+  | WaitUntilStep;
 
 /** Page Context navigate: open the page first never, always, or only when the URL differs. */
 export const PageNavigateSchema = z.enum(['never', 'always', 'ifUrlDiffers']);
@@ -432,6 +459,7 @@ const StepUnion = z.discriminatedUnion('type', [
   AssertStepSchema,
   SleepStepSchema,
   UiDialogStepSchema,
+  WaitUntilStepSchema,
 ]);
 
 export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
@@ -459,6 +487,7 @@ export const STEP_TYPES = [
   'assert',
   'sleep',
   'ui.dialog',
+  'waitUntil',
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 

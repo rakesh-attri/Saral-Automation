@@ -7,7 +7,7 @@ import { EMPTY_SELECTION, single, type TreeSelection } from '../components/StepT
 import { ErrorList } from '../components/ErrorList';
 import { ConnectionsPanel } from '../components/ConnectionsPanel';
 import { MetadataExplorer } from '../components/MetadataExplorer';
-import { BuilderPanel } from '../components/BuilderPanel';
+import { BuilderPanel, type ExistingStep } from '../components/BuilderPanel';
 import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/BuilderRecording';
 import type { NavProposal } from '@saral/recorder/navigation';
 import { NewTestDialog } from '../components/NewTestDialog';
@@ -27,6 +27,8 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
   const [draft, setDraft] = useState<DraftStep | null>(null);
   const [draftSeq, setDraftSeq] = useState(0);
+  /** Re-run Step: an existing step loaded into the side panel (a new draft replaces it). */
+  const [rerun, setRerun] = useState<ExistingStep | null>(null);
   const [selection, setSelection] = useState<TreeSelection>(EMPTY_SELECTION);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
   /** Tests with autosaved edits from an earlier session (e.g. a crash). */
@@ -70,11 +72,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
       switch (e.kind) {
         case 'draft':
           setDraft(e.draft);
+          setRerun(null);
           setDraftSeq((n) => n + 1);
           break;
         case 'closed':
           setBuilder(null);
           setDraft(null);
+          setRerun(null);
           setProposals([]);
           setOffers([]);
           break;
@@ -229,6 +233,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
             selection={selection}
             onSelection={select}
             onDraftResolved={() => void refreshRecovered()}
+            onRerunStep={(x) => {
+              setRerun(x);
+              setDraftSeq((n) => n + 1);
+            }}
           />
         ) : selected ? (
           <p className="muted">
@@ -264,7 +272,12 @@ export function Workspace({ project, onClose, onReload }: Props) {
         <BuilderPanel
           key={draftSeq}
           builder={builder}
-          draft={draft}
+          draft={rerun ? null : draft}
+          existing={rerun}
+          onCancelExisting={() => {
+            setRerun(null);
+            setDraftSeq((n) => n + 1);
+          }}
           selectedStepId={builder.relPath === selected ? stepId : null}
           onAdded={(_test, id) => selectStep(id)}
           recording={
@@ -283,6 +296,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
             void window.saral.closeBuilder().then(() => {
               setBuilder(null);
               setDraft(null);
+              setRerun(null);
               setProposals([]);
               setOffers([]);
             })

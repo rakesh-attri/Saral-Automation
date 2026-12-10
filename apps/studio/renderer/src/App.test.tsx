@@ -128,6 +128,7 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     builderSetTest: vi.fn(),
     closeBuilder: vi.fn(),
     builderAdd: vi.fn(),
+    builderRerun: vi.fn(),
     builderTestLocator: vi.fn(),
     builderRefreshLocators: vi.fn(),
     builderAcceptNav: vi.fn(),

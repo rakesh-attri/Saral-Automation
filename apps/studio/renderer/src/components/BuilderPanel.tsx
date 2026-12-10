@@ -24,9 +24,21 @@ import {
   WaitsSection,
 } from './sections/ActionSections';
 
+/** Re-run Step: an existing `ui.action` step loaded into the side panel. */
+export interface ExistingStep {
+  stepId: string;
+  step: UiActionStep;
+  /** Page of the UI Page Context that holds the step (read-only here). */
+  pageContext: PageContext;
+}
+
 interface Props {
   builder: BuilderStateDto;
   draft: DraftStep | null;
+  /** Edit an existing step instead of a draft (Re-run Step). */
+  existing?: ExistingStep | null;
+  /** Cancel in Re-run Step: leave the step as it is and close the editor. */
+  onCancelExisting?: () => void;
   selectedStepId: string | null;
   onAdded: (test: TestCase, stepId: string) => void;
   onClose: () => void;
@@ -47,13 +59,19 @@ function stepFromDraft(draft: DraftStep | null): UiActionStep | null {
 export function BuilderPanel({
   builder,
   draft,
+  existing = null,
+  onCancelExisting,
   selectedStepId,
   onAdded,
   onClose,
   recording,
 }: Props) {
-  const [step, setStep] = useState<UiActionStep | null>(() => stepFromDraft(draft));
-  const [page, setPage] = useState<PageContext | null>(() => draft?.pageContext ?? null);
+  const [step, setStep] = useState<UiActionStep | null>(() =>
+    existing ? existing.step : stepFromDraft(draft),
+  );
+  const [page, setPage] = useState<PageContext | null>(
+    () => existing?.pageContext ?? draft?.pageContext ?? null,
+  );
   const [wrap, setWrap] = useState(false);
   const [fields, setFields] = useState<FieldMeta[]>([]);
   const [candidates, setCandidates] = useState<LocatorCandidate[]>(
@@ -68,6 +86,28 @@ export function BuilderPanel({
       : null,
   );
   const [busy, setBusy] = useState(false);
+  /** Re-run Step: picklist labels from the Metadata Cache (a draft brings its own). */
+  const [existingPicklist, setExistingPicklist] = useState<string[]>([]);
+  const plField = existing && step?.target.kind === 'sfField' ? step.target.field : null;
+  const plObject = existing && step?.target.kind === 'sfField' ? step.target.object : null;
+  const plRecordType = existing?.pageContext.recordType ?? null;
+  useEffect(() => {
+    if (!plField || !plObject) return;
+    let live = true;
+    window.saral
+      .metadataPicklists(builder.root, builder.connection, plObject, plRecordType)
+      .then(
+        (ps) =>
+          live &&
+          setExistingPicklist(
+            ps.find((p) => p.field === plField)?.values.map((v) => v.label) ?? [],
+          ),
+      )
+      .catch(() => live && setExistingPicklist([]));
+    return () => {
+      live = false;
+    };
+  }, [builder.root, builder.connection, plObject, plField, plRecordType]);
 
   const object = step?.target.kind === 'sfField' ? step.target.object : null;
   useEffect(() => {
@@ -92,7 +132,7 @@ export function BuilderPanel({
     [step, fields, draft],
   );
 
-  if (!draft)
+  if (!draft && !existing)
     return (
       <aside className="builder-panel" aria-label="Saral Recorder">
         <header>
@@ -110,25 +150,37 @@ export function BuilderPanel({
       </aside>
     );
 
-  const pageContext = page ?? draft.pageContext;
-  const editable = isEditable({ field: fieldMeta ?? draft.field, pageContext });
-  const valueType = step ? actionValueType(step, fieldMeta) : draft.valueType;
+  const pageContext = page ?? existing?.pageContext ?? (draft as DraftStep).pageContext;
+  const editable = isEditable({ field: fieldMeta ?? draft?.field ?? null, pageContext });
+  const valueType = step ? actionValueType(step, fieldMeta) : (draft?.valueType ?? 'text');
   const interactions = step ? interactionsFor(step.target, valueType, editable) : [];
-  const picklistValues =
-    fieldMeta && draft.field?.apiName !== fieldMeta.apiName ? [] : draft.picklistValues;
+  const picklistValues = !draft
+    ? existingPicklist
+    : fieldMeta && draft.field?.apiName !== fieldMeta.apiName
+      ? []
+      : draft.picklistValues;
 
   const submit = async (run: boolean) => {
     if (!step || busy) return;
     setBusy(true);
-    setStatus({ text: run ? 'Adding and running…' : 'Adding…' });
+    const doing = existing
+      ? run
+        ? 'Saving and running'
+        : 'Saving'
+      : run
+        ? 'Adding and running'
+        : 'Adding';
+    setStatus({ text: `${doing}…` });
     try {
-      const r = await window.saral.builderAdd({
-        step,
-        pageContext,
-        wrap,
-        selectedId: selectedStepId,
-        run,
-      });
+      const r = existing
+        ? await window.saral.builderRerun({ stepId: existing.stepId, step, run })
+        : await window.saral.builderAdd({
+            step,
+            pageContext,
+            wrap,
+            selectedId: selectedStepId,
+            run,
+          });
       setStatus({ text: r.status, error: r.passed === false });
       onAdded(r.test, r.stepId);
     } catch (e) {
@@ -163,7 +215,7 @@ export function BuilderPanel({
           type="button"
           onClick={() =>
             void window.saral
-              .builderRefreshLocators(step.target, pageContext)
+              .builderRefreshLocators(step.target, pageContext, step.frame ?? null)
               .then(setCandidates)
               .catch((e: unknown) => setStatus({ text: String(e), error: true }))
           }
@@ -174,7 +226,7 @@ export function BuilderPanel({
           type="button"
           onClick={() =>
             void window.saral
-              .builderTestLocator(step.target, pageContext)
+              .builderTestLocator(step.target, pageContext, step.frame ?? null)
               .then((r) => setStatus({ text: r.message, error: r.count !== 1 }))
               .catch((e: unknown) => setStatus({ text: String(e), error: true }))
           }
@@ -193,14 +245,22 @@ export function BuilderPanel({
         <button onClick={onClose}>Close Saral Recorder</button>
       </header>
       {recording}
-      <form onSubmit={onSubmit}>
-        <ElementTreeSection
-          page={pageContext}
-          sub={draft.subContext}
-          wrap={wrap}
-          onPage={setPage}
-          onWrap={setWrap}
-        />
+      <form onSubmit={onSubmit} aria-label={existing ? 'Re-run Step' : 'New step'}>
+        {existing ? (
+          <p className="muted" role="note">
+            Re-run Step <code>{existing.stepId}</code>: Save replaces it in place; Save &amp; Run
+            (Enter) also runs it in this browser.
+          </p>
+        ) : null}
+        {draft && !existing ? (
+          <ElementTreeSection
+            page={pageContext}
+            sub={draft.subContext}
+            wrap={wrap}
+            onPage={setPage}
+            onWrap={setWrap}
+          />
+        ) : null}
         {step ? (
           <>
             <ElementInfoSection
@@ -231,12 +291,16 @@ export function BuilderPanel({
 
         <footer className="builder-footer">
           <button type="button" disabled={!step || busy} onClick={() => void submit(false)}>
-            Add
+            {existing ? 'Save' : 'Add'}
           </button>
           <button type="submit" disabled={!step || busy}>
-            Add &amp; Run
+            {existing ? 'Save & Run' : 'Add & Run'}
           </button>
-          <button type="button" onClick={() => setStep(null)} disabled={busy}>
+          <button
+            type="button"
+            onClick={() => (existing && onCancelExisting ? onCancelExisting() : setStep(null))}
+            disabled={busy}
+          >
             Cancel
           </button>
         </footer>

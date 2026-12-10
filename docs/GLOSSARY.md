@@ -36,7 +36,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Action** | `InteractionSchema` values | What to do with the element; the list is filtered by target type. |
 | **Add** | | Save the drafted step without running it. |
 | **Add & Run** | `run: true` on `builder:add` | Save the drafted step, then execute it through the Engine in the same browser. Enter key. |
-| **Re-run Step** | `builder:rerun` | Load an existing step into the side panel, edit it, then replace it in place and execute it again in the same browser (M7.5). |
+| **Re-run Step** | `builder:rerun`, `ExistingStep` | Load an existing step into the side panel, edit it, then replace it in place and execute it again in the same browser (M7.5). The step tree action is *Re-run Step*; the side panel then shows **Save** (replace only) and **Save & Run** (replace and execute; Enter). One undo entry. |
 | **Variables panel** | `VariablesPanel` | Lists the session's variables (name, scope, value) and the last step's output; password variables show masked (M7.5). |
 
 ## Steps and YAML
@@ -56,7 +56,8 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Handle Dialog** | `type: ui.dialog` (`response: accept \| dismiss`, `expectedMessage`, `promptText`) | Step that answers the next native browser dialog (alert, confirm, prompt) raised by a later step. A message that does not match fails the step that raised the dialog (M7.5). |
 | **Navigate history** | `ui.navigate` `to.kind: refresh \| back \| forward` | Reload the current page, or go back / forward in the browser history (M7.5). |
 | **Page record** | `page.recordId` on `ui.pageContext` | Expression for the record a record-page UI Page Context opens when it navigates; default `{RecordId}` (M7.5). |
-| **Compare operators** | assert `op: lessThan \| lessOrEqual \| greaterThan \| greaterOrEqual`, `ignoreCase`, `locale` | Numeric comparisons in Assert steps and `ui.action` asserts. Numbers are read in `locale` (default `en-US`), so `1.234,5` is 1234.5 under `de-DE`. `ignoreCase` applies to the text operators (M7.5). |
+| **Frame scope** | `frame: { url }` on `ui.action` | The frame a UI step acts in, by URL path (no origin, query or hash), as the Saral Recorder captured it. The locators resolve the target inside that frame; with no Frame scope they use the top page (M7.5). |
+| **Compare operators** | assert `op: lessThan \| lessOrEqual \| greaterThan \| greaterOrEqual`, `ignoreCase`, `locale` | Numeric comparisons in Assert steps and `ui.action` asserts. Numbers are read in `locale` (default `en-US`), so `1.234,5` is 1234.5 under `de-DE`. `ignoreCase` applies to the text operators (M7.5). In the Action section: *Ignore case* (text operators) and *Number locale* (compare operators). |
 | **Test error mode** | test `onError: inherit \| skip \| continue` | What a test does after a failed step: `skip` the remaining steps, `continue` with them (the test still fails), or `inherit` the run's setting (default `skip`) (M7.5). |
 
 ## Connections, environments and browsers

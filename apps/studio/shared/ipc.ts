@@ -6,6 +6,7 @@ import type {
   ConnectionOverride,
   Environment,
   FileKind,
+  FrameScope,
   LayoutMeta,
   LayoutMode,
   ModelIssue,
@@ -96,12 +97,14 @@ export interface IpcContract {
   'builder:setTest': { args: [relPath: string]; result: BuilderStateDto };
   'builder:close': { args: []; result: null };
   'builder:add': { args: [input: BuilderAddInput]; result: BuilderAddResult };
+  /** Re-run Step: replaces an existing `ui.action` in place (one undo entry), then runs it. */
+  'builder:rerun': { args: [input: BuilderRerunInput]; result: BuilderAddResult };
   'builder:testLocator': {
-    args: [target: Target, page: PageContext];
+    args: [target: Target, page: PageContext, frame: FrameScope | null];
     result: LocatorTestDto;
   };
   'builder:refreshLocators': {
-    args: [target: Target, page: PageContext];
+    args: [target: Target, page: PageContext, frame: FrameScope | null];
     result: LocatorCandidate[];
   };
   /** Accepted navigation proposal → `ui.navigate` or an empty `ui.pageContext` (not executed). */
@@ -159,6 +162,15 @@ export interface BuilderAddInput {
   /** Insertion point in the test tree. */
   selectedId: string | null;
   /** Add & Run: execute through the engine after saving. */
+  run: boolean;
+}
+
+export interface BuilderRerunInput {
+  /** The step being edited; it keeps its id and place in the tree. */
+  stepId: string;
+  /** Edited `ui.action` step; validated in main. */
+  step: unknown;
+  /** Save & Run: execute through the engine after replacing. Save: replace only. */
   run: boolean;
 }
 
@@ -370,6 +382,7 @@ export const bridgeChannels = {
   builderSetTest: 'builder:setTest',
   closeBuilder: 'builder:close',
   builderAdd: 'builder:add',
+  builderRerun: 'builder:rerun',
   builderTestLocator: 'builder:testLocator',
   builderRefreshLocators: 'builder:refreshLocators',
   builderAcceptNav: 'builder:acceptNav',

@@ -4,16 +4,17 @@
  * wrap, locator preview) are optional props.
  */
 import { useState, type ReactNode } from 'react';
-import type {
-  AssertOp,
-  CustomWait,
-  FieldMeta,
-  Interaction,
-  PageContext,
-  StepOptions,
-  UiActionStep,
-  WaitMode,
-  Waits,
+import {
+  COMPARE_OPS,
+  type AssertOp,
+  type CustomWait,
+  type FieldMeta,
+  type Interaction,
+  type PageContext,
+  type StepOptions,
+  type UiActionStep,
+  type WaitMode,
+  type Waits,
 } from '@saral/model';
 import type { ValueType } from '@saral/recorder';
 import {
@@ -35,6 +36,8 @@ import {
 } from './common';
 
 const MODES = ['new', 'edit', 'view', 'clone'] as const;
+/** Operators that compare text: the Ignore case modifier applies to them. */
+const TEXT_OPS: readonly AssertOp[] = ['equals', 'contains', 'matches', 'notEquals', 'notContains'];
 type Errors = Record<string, string>;
 const err = (errors: Errors | undefined, key: string) => errors?.[key];
 
@@ -299,6 +302,34 @@ export function InteractionSection({
               options={picklistValues}
               onChange={(expected) => onChange({ ...step, assertion: { ...a, expected } })}
             />
+          )}
+          {TEXT_OPS.includes(a.op) && (
+            <Check
+              label="Ignore case"
+              checked={a.ignoreCase ?? false}
+              onChange={(v) =>
+                onChange({
+                  ...step,
+                  assertion: v ? { ...a, ignoreCase: true } : omit(a, 'ignoreCase'),
+                })
+              }
+            />
+          )}
+          {COMPARE_OPS.includes(a.op) && (
+            <label>
+              Number locale
+              <input
+                value={a.locale ?? ''}
+                placeholder="en-US"
+                onChange={(e) => {
+                  const v = e.target.value.trim();
+                  onChange({
+                    ...step,
+                    assertion: v ? { ...a, locale: v } : omit(a, 'locale'),
+                  });
+                }}
+              />
+            </label>
           )}
           <label>
             Save actual value to variable

@@ -14,12 +14,15 @@ import {
   UiActionStepSchema,
   UiNavigateStepSchema,
   UiPageContextStepSchema,
+  applyOp,
   describeType,
+  findStep,
   ensureConnect,
   insertStep,
   insertTopLevel,
   newStepId,
   setStepOption,
+  type FrameScope,
   type PageContext,
   type Step,
   type Target,
@@ -35,6 +38,7 @@ import type {
   BuilderAddInput,
   BuilderAddResult,
   BuilderEvent,
+  BuilderRerunInput,
   BuilderStateDto,
   LocatorTestDto,
 } from '../shared/ipc';
@@ -48,8 +52,16 @@ export interface BuilderLike {
     pageStep: UiPageContextStep,
     step: Step,
   ): Promise<{ status: string; result: { status: string; output?: unknown } }>;
-  testLocator(target: Target, page: PageContext): Promise<LocatorTestDto>;
-  refreshLocators(target: Target, page: PageContext): Promise<LocatorCandidate[]>;
+  testLocator(
+    target: Target,
+    page: PageContext,
+    frame?: FrameScope | null,
+  ): Promise<LocatorTestDto>;
+  refreshLocators(
+    target: Target,
+    page: PageContext,
+    frame?: FrameScope | null,
+  ): Promise<LocatorCandidate[]>;
   setRecordClicks(on: boolean): Promise<void>;
   setVar(name: string, value: unknown): void;
   close(): Promise<void>;
@@ -332,8 +344,41 @@ export function createBuilderHost(deps: BuilderDeps) {
       });
     },
 
-    testLocator: (target: Target, page: PageContext) => need().session.testLocator(target, page),
-    refreshLocators: (target: Target, page: PageContext) =>
-      need().session.refreshLocators(target, page),
+    /**
+     * Re-run Step: replaces a `ui.action` step in place (one undo entry, id and position kept),
+     * then, for Save & Run, executes it in the open browser inside its UI Page Context.
+     */
+    rerun(input: BuilderRerunInput): Promise<BuilderAddResult> {
+      return serial(async (): Promise<BuilderAddResult> => {
+        const a = need();
+        const r = await docs.edit(a.root, a.relPath, `Re-run Step`, (test) => {
+          const at = findStep(test.steps, input.stepId);
+          if (!at) throw new Error(`Step ${input.stepId} is not in ${a.relPath}`);
+          if (at.step.type !== 'ui.action')
+            throw new Error(`Re-run Step edits UI Action steps, not ${describeType(at.step.type)}`);
+          const step = UiActionStepSchema.parse({ ...(input.step as object), id: input.stepId });
+          const next = applyOp(test, { kind: 'replace', id: input.stepId, step }).test;
+          const pageStep = findStep(next.steps, input.stepId)?.pageStep ?? null;
+          if (input.run && !pageStep)
+            throw new Error('Save & Run needs the step to be inside a UI Page Context');
+          return { test: next, step, pageStep };
+        });
+        a.cursor = input.stepId;
+        if (!input.run || !r.pageStep)
+          return { test: r.test, stepId: input.stepId, status: 'Saved', passed: null };
+        const done = await a.session.doStep(r.pageStep, r.step);
+        return {
+          test: r.test,
+          stepId: input.stepId,
+          status: done.status,
+          passed: done.result.status === 'passed',
+        };
+      });
+    },
+
+    testLocator: (target: Target, page: PageContext, frame: FrameScope | null = null) =>
+      need().session.testLocator(target, page, frame),
+    refreshLocators: (target: Target, page: PageContext, frame: FrameScope | null = null) =>
+      need().session.refreshLocators(target, page, frame),
   };
 }

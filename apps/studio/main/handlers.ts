@@ -123,8 +123,10 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       return null;
     },
     'builder:add': (input) => builder.add(input),
-    'builder:testLocator': (target, page) => builder.testLocator(target, page),
-    'builder:refreshLocators': (target, page) => builder.refreshLocators(target, page),
+    'builder:rerun': (input) => builder.rerun(input),
+    'builder:testLocator': (target, page, frame) => builder.testLocator(target, page, frame),
+    'builder:refreshLocators': (target, page, frame) =>
+      builder.refreshLocators(target, page, frame),
     'builder:acceptNav': (proposal, selectedId) => builder.acceptNav(proposal, selectedId),
     'builder:storeRecordId': (stepId, name, recordId) =>
       builder.storeRecordId(stepId, name, recordId),

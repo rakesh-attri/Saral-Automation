@@ -112,7 +112,9 @@ export async function launchLoggedIn(
   const context = await launchPersistent(opts);
   try {
     const page = context.pages()[0] ?? (await context.newPage());
-    await page.goto(frontdoorUrl(session, startPath), { timeout });
+    // Not `load`: Chrome's headless load event can stall on Lightning's long-lived requests; the
+    // shell wait below is the real readiness check.
+    await page.goto(frontdoorUrl(session, startPath), { timeout, waitUntil: 'domcontentloaded' });
     if (opts.waitForLightning ?? startPath.startsWith('/lightning')) {
       await page.waitForURL(/\/lightning\//, { timeout });
       await page.locator('one-app-nav-bar, .slds-global-header').first().waitFor({ timeout });

@@ -139,7 +139,10 @@ export async function launchAsUser(
       return b;
     }
     if (!/\/lightning\//.test(b.page.url())) {
-      await b.page.goto(new URL(startPath, admin.session.instanceUrl).toString(), { timeout });
+      await b.page.goto(new URL(startPath, admin.session.instanceUrl).toString(), {
+        timeout,
+        waitUntil: 'domcontentloaded',
+      });
       await b.page.waitForURL(/\/lightning\//, { timeout });
     }
     await b.page.locator('one-app-nav-bar, .slds-global-header').first().waitFor({ timeout });

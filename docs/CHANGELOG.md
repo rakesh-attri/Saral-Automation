@@ -141,3 +141,15 @@
   - **edge**: 15 passed, 2 failed. `m4-locators` Dynamic Forms timed out the same way; in `m7.5-console`, Close Console Tabs timed out on a click. Robustness all PASS.
   - **firefox**: 15 passed, 2 failed. In `m6.1-builder-nav`, a proposal was `navigate` where the spec expects a UI Page Context; in `m7.5-ui-steps`, opening the new Lead form timed out. Robustness all PASS.
   - This is the first time the whole suite has run on chrome, edge and firefox; before, only the Lead test did. The failures are open.
+
+### M7.5 cross-browser fixes
+
+- **Headless window size**: headless runs now use a fixed 1366×900 window on every browser. Before, each browser used its own default size; Chrome's and Edge's were below Lightning's 768 px breakpoint, so the Dynamic Forms sections were never drawn.
+- **Close Console Tabs**: waits for the console tab bar to stop changing before each click, then waits for the tab to be gone. Before, the tab bar kept redrawing after a close, and the next click hit a stale tab.
+- **Navigation, login and run-as**: page loads now wait for the document, not the `load` event, because Chrome's `load` event can stall on Lightning's long-lived requests. Each step's own Lightning wait is the readiness check.
+- **Saral Recorder (Firefox)**: a click is marked as in progress as soon as it arrives. A navigation it causes becomes a UI Page Context, not a separate navigate step.
+- Results (`--workers=1`, robustness after each pass):
+  - **firefox**: 17 passed, 2 skipped.
+  - **chrome** and **edge**: 15 passed, 2 skipped. 4 specs failed on Chrome and 2 on Edge, through the login-wait cause and an Edge network timeout. After the login fix, all 5 specs that failed passed on both browsers.
+  - Robustness: all PASS on all three.
+  - chromium was not rerun after these fixes.

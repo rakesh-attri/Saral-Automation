@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright';
 import {
   connect,
+  observedSecretStore,
   openMetadataService,
   redact,
   type Connected,
@@ -89,7 +90,8 @@ export class RunContext {
     this.test = init.test;
     this.vars = init.variables ?? new VariableStore();
     this.registry = init.registry;
-    this.secrets = init.secrets;
+    // Every secret the run reads (keychain or SARAL_SECRET_* env var) is masked in logs and results.
+    this.secrets = observedSecretStore(init.secrets, (v) => this.secretValues.add(v));
     this.projectRoot = init.projectRoot;
     this.settings = init.settings;
     if (init.browser) {

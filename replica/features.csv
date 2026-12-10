@@ -44,7 +44,7 @@ F042,Real-device clouds (Sauce real devices Perfecto AWS Device Farm),connection
 F043,Vendor-hosted parallel execution grid,connections,could,yes,skip,their hosted infrastructure,out
 F044,Proxy profiles (HTTP SOCKS PAC) with connectivity test,settings,should,yes,no,spec §8.8,M11
 F045,Secrets kept out of project files,secrets,must,yes,yes,ours: OS keychain via keytar (theirs: encrypted file in project),done
-F046,Secrets from env vars in CI (CLI > env > project precedence),secrets,must,yes,no,spec §9,M11
+F046,Secrets from env vars in CI (CLI > env > project precedence),secrets,must,yes,yes,M7.5 EnvSecretStore: SARAL_SECRET_<REF>_<KEY> env vars win over the keychain (engine/CLI default); values read are redacted in logs and results; CLI flag layer in M11,M7.5
 F047,Password-type variables masked in expressions logs and reports,secrets,should,yes,partial,RunContext redacts secrets; no password variable type,M8
 F048,Org metadata cache,metadata,must,yes,yes,M3 SQLite per org,done
 F049,Reload cache: reconnect / refresh changed / reload all,metadata,must,yes,yes,M3,done

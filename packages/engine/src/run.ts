@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve as resolvePath } from 'node:path';
-import { KeytarSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
+import { defaultSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
 import type { Connection, TestCase, VariableScope } from '@saral/model';
 import type { LoggedInBrowser } from './browser';
 import { RunContext, type RunEvent, type RunSettings } from './context';
@@ -21,7 +21,7 @@ export interface RunOptions {
   registry: ExecutorRegistry;
   /** Default: the folder above the test holding `saral.project.yaml`. */
   projectRoot?: string;
-  /** Default: OS keychain. */
+  /** Default: `SARAL_SECRET_*` env vars, then the OS keychain. */
   secrets?: SecretStore;
   /** Connection definitions by name, overriding `connections/*.yaml` (CI, e2e). */
   connections?: Record<string, Connection>;
@@ -74,7 +74,7 @@ export async function runTestCase(
   const ctx = new RunContext({
     test,
     registry: opts.registry,
-    secrets: opts.secrets ?? new KeytarSecretStore(),
+    secrets: opts.secrets ?? defaultSecretStore(),
     projectRoot: opts.projectRoot,
     settings,
     variables: vars,

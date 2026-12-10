@@ -1,0 +1,216 @@
+feature,area,priority,original,clone,notes,milestone
+Create a new test project,projects,must,yes,yes,M1 createProject + Welcome,done
+Open existing / recent projects,projects,must,yes,yes,M1 Welcome screen,done
+Project explorer tree (tests page objects data plans),projects,must,yes,yes,M1 explorer with error badges,done
+Problems view that jumps to file:line,projects,should,yes,yes,M1 problems panel,done
+Autosave drafts and crash recovery,projects,should,yes,yes,M7.1 drafts in .saral/drafts,done
+Skip welcome and reopen last project,projects,could,yes,partial,recent list exists; no auto-reopen setting,M12
+Import a project from a zip archive,projects,could,yes,no,,M12
+Export a project to a zip archive,projects,could,yes,no,,M12
+Clone a project from a Git remote (HTTPS or SSH),projects,should,yes,no,spec §8.1 clone from Git,M11
+Git status shown in the explorer,projects,should,yes,no,spec §8.2,M11
+Git stage / commit / push / switch branch from the IDE,projects,should,yes,no,,M11
+Git merge-conflict resolution view,projects,could,yes,no,,M13
+Explorer filters (recent / favourites / search),projects,could,yes,no,,M9
+Editor tabs and side-by-side split editors,projects,should,yes,no,M7.1 has one editor + properties panel,M9
+Project validation / recompile (lint all files),projects,should,yes,partial,zod validation on load/save; `saral lint` not built,M11
+Find usages of a field / connection / reusable test / page object,projects,should,yes,no,deferred from M3,M10
+Rename or move a page object updates every reference,projects,should,yes,no,,M10
+Dark theme,projects,could,yes,no,,M12
+Salesforce OAuth web-server flow connection,connections,must,yes,yes,M2 PKCE + loopback,done
+Salesforce OAuth JWT bearer connection,connections,must,yes,yes,M2; e2e via unit tests only,done
+Salesforce CLI alias / scratch-org connection,connections,should,yes,yes,M2 sf org display,done
+Username + password + security token login,connections,should,yes,skip,deliberately unsupported: Salesforce is retiring SOAP login and the password flow,out
+Custom My Domain / sandbox vs production login host,connections,must,yes,yes,M2,done
+Test connection result card,connections,must,yes,yes,M2,done
+Run as another user via an admin connection (log-on-as),connections,must,yes,no,deferred from M2; recommended main way to get role users,M10
+Experience Cloud / community user connection,connections,should,yes,no,deferred from M2,M10
+Legacy customer-portal user connection,connections,could,yes,no,,M10
+Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13
+Per-environment connection overrides,connections,must,yes,partial,environment maps aliases → connections; no per-env user override UI,M11
+Classic UI vs Lightning UI mode per connection,connections,should,yes,no,locators are Lightning-only; classic *layout* in Lightning works,M10
+Reuse one browser session across called tests,connections,should,yes,no,,M8
+Generic non-Salesforce web UI connection,connections,should,yes,no,,M10
+Database connection (Oracle PostgreSQL MySQL SQL Server DB2),connections,should,yes,no,,M13
+Email connection Gmail (OAuth or app password),connections,should,yes,no,,M13
+Email connection Exchange (EWS / IMAP),connections,could,yes,no,,M13
+Email connection Microsoft Graph incl. US-gov cloud,connections,should,yes,no,,M13
+REST connection (none basic API key OAuth CC password AWS SigV4),connections,should,yes,no,,M13
+SOAP connection from a WSDL,connections,could,yes,no,,M13
+Dynamics 365 / Power Apps / Dataverse connections,connections,could,yes,skip,outside our Salesforce-first scope,out
+Remote browser grid (Selenium / Playwright grid),connections,should,yes,no,,M11
+Cloud browser providers (BrowserStack LambdaTest Sauce Labs),connections,should,yes,no,,M11
+Real-device clouds (Sauce real devices Perfecto AWS Device Farm),connections,could,yes,no,,M13
+Vendor-hosted parallel execution grid,connections,could,yes,skip,their hosted infrastructure,out
+Proxy profiles (HTTP SOCKS PAC) with connectivity test,settings,should,yes,no,spec §8.8,M11
+Secrets kept out of project files,secrets,must,yes,yes,ours: OS keychain via keytar (theirs: encrypted file in project),done
+Secrets from env vars in CI (CLI > env > project precedence),secrets,must,yes,no,spec §9,M11
+Password-type variables masked in expressions logs and reports,secrets,should,yes,partial,RunContext redacts secrets; no password variable type,M8
+Org metadata cache,metadata,must,yes,yes,M3 SQLite per org,done
+Reload cache: reconnect / refresh changed / reload all,metadata,must,yes,yes,M3,done
+Metadata Explorer (objects fields record types layouts actions),metadata,must,yes,yes,M3,done
+Drag an object or field from the Metadata Explorer into a test,metadata,should,yes,no,deferred from M3; creates API / UI steps,M8
+Record data explorer (browse records → API step),metadata,could,yes,no,,M13
+Extra metadata downloads (reports etc.),metadata,could,yes,no,,M13
+Non-English org labels (one test across locales),metadata,should,yes,partial,locale date/number formats done; label-language matching untested,M10
+Record steps by right-click on the live app,builder,must,yes,yes,M6,done
+Draft step editor (page / field / interaction / value),builder,must,yes,yes,M6 five sections,done
+Add vs Add & Run (Enter = Add & Run),builder,must,yes,yes,M6,done
+Record navigation as Navigate / UI Page Context steps,builder,should,yes,yes,M6.1,done
+Record button clicks and store new record id,builder,should,yes,yes,M6.1,done
+Refresh / reselect locators with ranked candidates,builder,must,yes,yes,M6 listCandidates + Test locator,done
+Edit an existing step and re-run it (re-run an edited step),builder,should,yes,no,,M9
+Map an unknown element to a new page-object field from the builder,builder,must,yes,no,deferred from M6,M10
+Record on non-Salesforce pages,builder,should,yes,no,,M10
+Debug inside the builder (breakpoints step to step back pause on error),builder,must,yes,no,spec §6.5,M9
+Variables and step-output view in the builder,builder,should,yes,no,spec §6.5,M9
+Add all (or all required) fields of a screen in one go,builder,could,yes,no,theirs is AI; ours can be metadata-driven,M10
+Multi-select / group / drag / clone / disable / delete steps,editing,must,yes,yes,M7,done
+Searchable step palette,editing,must,yes,yes,M7,done
+Undo / redo,editing,must,yes,yes,M7 op log,done
+Schema-driven step properties panel,editing,must,yes,yes,M7.1,done
+Collapsible step tree,editing,should,yes,yes,M7.1,done
+Connect step,ui steps,must,yes,yes,M5 ui.connect,done
+UI Page Context container (object / mode / record type / record id),ui steps,must,yes,yes,M5 ui.pageContext,done
+UI Page Context navigate modes (never / always / only if URL differs),ui steps,should,yes,partial,we use a separate Navigate step,M8
+Window handling (switch to main / newest window; close; maximize),ui steps,should,yes,no,,M10
+Automatic iframe handling,ui steps,should,yes,partial,recorder spans frames; engine frame scoping partial,M10
+Navigate refresh / back / forward,ui steps,should,yes,partial,ui.navigate has app/objectHome/new/record/list/url only,M8
+Set / click / clear / check field,ui steps,must,yes,yes,M5 ui.action,done
+Select picklist option by position,ui steps,should,yes,yes,M4/M5,done
+Hover / double-click / right-click menu / drag-to / upload,ui steps,should,yes,yes,M5,done
+Inline edit on record detail,ui steps,should,yes,yes,M4 follow-up Dynamic Forms inline edit,done
+Press Tab / Enter after set,ui steps,must,yes,yes,M5 flags,done
+Download a file into a variable (parsed PDF / text / raw),ui steps,should,yes,no,,M13
+Assert field state (visible enabled read-only required),ui steps,must,yes,yes,M5 assert state,done
+Assert field validation message / picklist options / focused / in view,ui steps,should,yes,no,,M8
+Assert page messages (toasts / page errors),ui steps,should,yes,no,,M8
+Fill many fields from a data row or list,ui steps,should,yes,no,,M8
+Handle browser alert / confirm by expected message,ui steps,should,yes,partial,click-and-confirm/cancel handles native dialogs; no standalone step,M8
+Row Scope on list views and related lists (row number or where-condition + auto-paginate),ui steps,must,yes,no,spec M10,M10
+Assert table column values / visibility / heading,ui steps,should,yes,no,,M10
+Console apps (primary / secondary tab context; close leftover tabs),ui steps,should,yes,partial,locators scope to active sub-tab,M10
+Visualforce pages,ui steps,must,yes,no,spec M10,M10
+Custom LWC components (shadow DOM),ui steps,must,yes,partial,open shadow pierced for standard components; no custom-component mapping,M10
+Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,no,,M10
+Tooltip text assert (hover then read),ui steps,could,yes,partial,hover + read attribute works; no tooltip target,M10
+Screenshot area choice (field area vs full page),ui steps,could,yes,partial,we have never/failure/always/before-after,M9
+Group step,control flow,must,yes,yes,M1/M7,done
+If / Else,control flow,must,yes,no,,M8
+For Each over a list,control flow,must,yes,no,,M8
+While loop with counter,control flow,should,yes,no,,M8
+Switch / case / default,control flow,should,yes,no,,M8
+Break,control flow,should,yes,no,,M8
+Fail test with message,control flow,should,yes,no,,M8
+Finally (always-run cleanup block),control flow,must,yes,no,,M8
+Sleep step,control flow,should,yes,partial,sleep exists as a custom wait only,M8
+Wait For condition (poll attempts + interval),control flow,should,yes,no,,M8
+Assert step,control flow,must,yes,yes,M5 equals contains matches not empty,done
+Assert numeric less-than / greater-than and regex/case modifiers,control flow,should,yes,no,,M8
+Set Values with scopes,control flow,must,yes,yes,M5 test/reusable/plan/env,done
+Result scope per step (run / folder / test / group / step),control flow,should,yes,partial,four scopes today,M8
+reusable tests with input / output parameters,control flow,must,yes,no,,M8
+Call step created by dragging a reusable test,control flow,should,yes,no,,M8
+Test-level error mode (skip test / continue / inherit),control flow,should,yes,partial,per-step continueOnFail only,M8
+Setup and teardown tests per folder,control flow,should,yes,no,,M11
+BDD Given / When / Then grouping steps,control flow,could,yes,no,spec M13+,M13
+Disable a step,control flow,must,yes,yes,M7,done
+Excel data source on a test or group,data,must,yes,no,,M8
+CSV data source,data,must,yes,no,,M8
+JSON data source,data,should,yes,no,,M8
+Run a whole test once per data row,data,must,yes,no,M8 done-when: 5-row Lead test,M8
+Row filter on a data source,data,should,yes,no,,M8
+Write results to Excel (replace / append / update by condition),data,should,yes,no,,M8
+Read a text file or URL into a variable,data,could,yes,no,,M8
+String steps: regex match / replace / split,data,should,yes,partial,StringReplace function only,M8
+List Compare (match / compare / ignore columns),data,should,yes,no,,M8
+Expression functions (Count DateAdd DateFormat DateParse NumberFormat Round String* UniqueId IsSorted Not GetEnvironmentVariable TestCaseName),data,must,yes,yes,M5 chevrotain parser,done
+Run-introspection functions (selected env / test path / outcome / errors),data,should,yes,no,,M9
+Expression editor with content assist,data,should,yes,partial,value editor lists functions; no Monaco autocomplete yet,M9
+API create record,sf api,must,yes,yes,M5 sf.create,done
+API read record by id (+ assert fields),sf api,should,yes,no,,M8
+API update record,sf api,must,yes,no,,M8
+API delete record,sf api,must,yes,yes,M5 sf.delete,done
+SOQL query into a list,sf api,must,yes,yes,M5 sf.query,done
+Anonymous Apex execute with output filter,sf api,should,yes,no,,M8
+Bulk API load from a data variable,sf api,should,yes,no,,M8
+Convert Lead step,sf api,could,yes,no,announced upstream,M8
+Submit for approval / approve work item,sf api,could,yes,no,announced upstream,M8
+Register records for automatic cleanup after the test,sf api,should,yes,no,announced upstream; e2e-cleanup script exists outside engine,M8
+Extract an object's layout + field permissions to a spreadsheet,sf api,could,yes,no,,M13
+Assert live layout against a saved spreadsheet,sf api,could,yes,no,,M13
+Generate starter tests + data template per object,sf api,could,yes,no,,M13
+Page objects for non-metadata pages,page objects,must,yes,partial,pageObject locator fallback + model ref; no editor or files,M10
+Locator kinds (label id xpath css JS shadow-path),page objects,should,yes,partial,pageObject strategy accepts CSS/XPath/JS resolver,M10
+Per-field value type and before/after waits in a page object,page objects,should,yes,no,,M10
+Table mapping in page objects (table / row / header / columns),page objects,should,yes,no,,M10
+Page-object folders / namespaces,page objects,could,yes,no,,M10
+Page-object editor (form view + source view),page objects,should,yes,no,,M10
+Unused page-object element cleaner,page objects,could,yes,no,,M13
+Custom step types written in code (typed params + logger),extensibility,should,yes,no,our registry already supports it internally; no user-facing API,M13
+Third-party libraries for custom steps,extensibility,could,yes,no,,M13
+Run a test from the editor / right-click a folder,running,must,yes,partial,engine runTest exists; no Studio run UI,M9
+Abort a running test,running,must,yes,no,,M9
+Run tab per run (step tree timings screenshots data),running,must,yes,no,,M9
+Debug mode (breakpoints step forward/back run to here pause on error),running,must,yes,no,,M9
+Auto-retry with per-step override,running,must,yes,yes,M5 retries,done
+Global auto-retry override (CLI / env / variable),running,should,yes,no,,M11
+Screenshots (never / on failure / always / before & after),running,must,yes,yes,M5,done
+Environment and browser selector in the IDE,running,must,yes,no,,M9
+Chrome / Edge / Firefox / headless browsers,running,must,yes,partial,schema lists them; engine launches Chromium only,M11
+Browser options (switches / prefs / window size),running,could,yes,no,,M11
+Watchdog for frozen runs,running,should,yes,partial,step timeouts exist; no process watchdog,M11
+HTML / PDF run report,reporting,must,yes,no,reporter package is a stub,M9
+JUnit / xUnit XML,reporting,must,yes,no,,M9
+CSV export of results,reporting,could,yes,no,,M9
+Salesforce record ids captured in the report,reporting,could,yes,partial,LastRecordId variable only,M9
+Report summary by tag / owner / functional area / SLA,reporting,could,yes,no,,M11
+Consolidated report across rerun cycles,reporting,should,yes,no,,M11
+Custom run-monitor hooks in code,reporting,could,yes,no,,M13
+Playwright trace + video of failures,reporting,could,no,no,our addition (spec §7) - not scored,M9
+Test plans with folders and test instances,plans,must,yes,partial,TestPlanSchema include/exclude/tags/env/browser/workers; no editor or runner,M11
+Plan settings with folder / instance overrides,plans,should,yes,no,,M11
+Tag and SLA definitions (owner area maintainer expected/max time),plans,should,yes,partial,step tags + plan tag filters; no SLA,M11
+Test cycles (rerun failed / failed + skipped),plans,should,yes,no,,M11
+Environments with variables,plans,must,yes,yes,M1 environments/*.yaml,done
+CLI runner (env browser plan tags report options),ci,must,yes,no,cli package is a stub,M11
+Config precedence CLI > env var > project file,ci,should,yes,no,,M11
+Parallel workers,ci,should,yes,no,workers field only,M11
+Docker image,ci,should,yes,no,theirs is experimental,M11
+GitHub Actions / Azure Pipelines / Jenkins / GitLab templates,ci,must,yes,no,spec §9,M11
+CircleCI / Bitbucket / Travis templates,ci,could,yes,no,,M11
+Dedicated Jenkins plugin,ci,could,yes,no,,M13
+Linux headless execution,ci,must,yes,partial,e2e runs headless locally; not proven in Linux CI,M11
+Metadata cache mode for CI (reuse / refresh / reload + path),ci,should,yes,no,`saral cache refresh` deferred from M3,M11
+Email results after a run (SMTP),ci,should,yes,no,,M11
+Remote-trigger a run via webhook,ci,could,yes,no,,M11
+DevOps-tool hooks (Copado Gearset Flosum via CI webhook),ci,could,yes,no,covered by CI templates + docs,M13
+Windows / macOS installers incl. silent install and Apple Silicon,packaging,must,yes,no,,M12
+Auto-update,packaging,should,yes,no,,M12
+Settings screen (browsers proxy timeouts AI feature flags),settings,should,yes,no,spec §8.8,M12
+Feature flags / properties file,settings,could,yes,no,,M12
+Jira: create an issue on failure,integrations,should,yes,no,spec M13+,M13
+Slack: post results / upload report,integrations,should,yes,no,spec M13+,M13
+Zephyr two-way test sync + results,integrations,could,yes,no,,M13
+TestRail / ALM result reporting,integrations,could,yes,no,,M13
+Vendor's own test-management app sync,integrations,could,yes,skip,their separate product,out
+Legacy AppExchange results package,integrations,could,yes,skip,deprecated upstream,out
+Send email step,app testing,should,yes,no,spec M13+,M13
+Receive / wait for email and assert,app testing,should,yes,no,spec M13+,M13
+REST request step,app testing,should,yes,no,spec M13+,M13
+SOAP request step,app testing,could,yes,no,,M13
+PDF / Word text extraction and assert,app testing,should,yes,no,spec M13+,M13
+Database query / insert / update / delete steps,app testing,should,yes,no,spec M13+,M13
+Salesforce mobile web emulation,app testing,could,yes,skip,Salesforce retired mobile web; upstream dropped it,out
+Internet Explorer click methods,app testing,could,yes,skip,IE is dead,out
+AI test authoring from plain language inside the builder,ai,should,yes,no,authoring-time only; runs stay deterministic,M13
+LLM provider manager (bring your own key; OpenAI Anthropic Gemini; custom endpoint),ai,should,yes,no,,M13
+Admin switch to turn AI off,ai,should,yes,no,,M13
+Self-healing locators at run time,ai,should,yes,partial,our semantic strategy chain survives layout changes deterministically; no AI healing,M13
+AI test data generation,ai,could,yes,no,spec M13+,M13
+Utterance generator for agent tests,ai,could,yes,no,,M13
+Intent validator,ai,could,yes,no,,M13
+Image validator,ai,could,yes,no,,M13
+Agentforce agent API steps (start session / send message / assert),ai,should,yes,no,,M13
+MCP server (inspect validate generate run root-cause),ai,should,yes,no,mcp package is a stub,M13
+Migration prompts from other test tools,ai,could,yes,no,,M13

@@ -36,6 +36,8 @@ test('Saral Recorder: Frame scope and Re-run Step', async () => {
   if (typeof conn === 'string') return;
   test.setTimeout(420_000);
   const secrets = new MemorySecretStore();
+  // F047 / F065: a Password variable the Variables panel must mask.
+  await secrets.set('variables', 'E2EPortal', 'Pw-e2e-Secret');
   const root = await mkdtemp(join(tmpdir(), 'saral-m75rec-'));
   await cp('fixtures/sample-project', root, { recursive: true });
   const admin = { ...conn, name: 'AdminDev' };
@@ -44,6 +46,7 @@ test('Saral Recorder: Frame scope and Re-run Step', async () => {
   await saveFile(root, rel, 'test', {
     id: 't_m75rec',
     name: 'Frame and Re-run',
+    parameters: { portalPassword: { type: 'password', key: 'E2EPortal' } },
     steps: [
       { id: 's_0001', type: 'ui.connect', connection: 'AdminDev' },
       {
@@ -142,6 +145,24 @@ test('Saral Recorder: Frame scope and Re-run Step', async () => {
     expect(undone.redoLabel).toBe('Re-run Step');
     expect(JSON.stringify(undone.test)).toContain('Rerun One');
     await docs.redo(root, rel);
+
+    // F065 Variables panel: a read with saveTo shows its variable, scope and value; the
+    // Password variable shows ***.
+    const readCo = await record((await scope()).getByLabel('Company'), (e) => ({
+      ...e,
+      interaction: 'read',
+      options: { ...e.options, saveTo: 'companyRead' },
+    }));
+    expect(readCo.draft.target).toMatchObject({ field: 'Company' });
+    const vars = host.variables();
+    expect(vars.variables).toEqual(
+      expect.arrayContaining([
+        { name: 'companyRead', scope: 'test', value: 'Rerun Two' },
+        { name: 'portalPassword', scope: 'test', value: '***' },
+      ]),
+    );
+    expect(vars.lastOutput).toEqual({ stepId: readCo.stepId, value: 'Rerun Two' });
+    expect(JSON.stringify(vars)).not.toContain('Pw-e2e-Secret');
 
     // F051 Field drop: Lead.Title from the Metadata Explorer onto the Lead UI Page Context.
     const pcId = findPageContextOf(r.test, company.stepId);

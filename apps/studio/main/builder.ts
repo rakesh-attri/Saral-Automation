@@ -28,6 +28,7 @@ import {
   type Target,
   type TestCase,
   type UiPageContextStep,
+  type VariableValue,
 } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
 import { editsFromDraft, stepFromEdits } from '@saral/steps/builder';
@@ -39,6 +40,7 @@ import type {
   BuilderAddResult,
   BuilderEvent,
   BuilderRerunInput,
+  BuilderVariablesDto,
   BuilderStateDto,
   LocatorTestDto,
 } from '../shared/ipc';
@@ -64,6 +66,10 @@ export interface BuilderLike {
   ): Promise<LocatorCandidate[]>;
   setRecordClicks(on: boolean): Promise<void>;
   setVar(name: string, value: unknown): void;
+  /** Variables panel (optional in fakes). */
+  variables?(): { name: string; scope: string; value: unknown }[];
+  /** Test parameters into the session, Password variables from the keychain (optional in fakes). */
+  loadParameters?(params: Record<string, VariableValue>): Promise<void>;
   close(): Promise<void>;
   browser: { context: { on(event: 'close', cb: () => void): unknown } };
 }
@@ -88,6 +94,8 @@ interface Active {
   recordClicks: boolean;
   /** Insertion point for recorded clicks: last inserted or selected step. */
   cursor: string | null;
+  /** Output of the last step run in the session (Variables panel). */
+  lastOutput: { stepId: string; value: unknown } | null;
 }
 
 const VAR_NAME = /^[A-Za-z_]\w*$/;
@@ -128,6 +136,13 @@ export function createBuilderHost(deps: BuilderDeps) {
       const a = need();
       return docs.edit(a.root, a.relPath, label, (test) => fn(a, test));
     });
+
+  /** The test's parameters into the session (Password variables read from the keychain). */
+  const loadParams = async (a: Active) => {
+    if (!a.session.loadParameters) return;
+    const test = await docs.read(a.root, a.relPath).catch(() => null);
+    if (test?.parameters) await a.session.loadParameters(test.parameters);
+  };
 
   /** Offers to store the saved record's id (default {LastRecordId}). */
   const offerSave = (stepId: string, object: string, recordId: string) => {
@@ -210,6 +225,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         relPath: rel,
         recordClicks: false,
         cursor: null,
+        lastOutput: null,
       };
       active = a;
       session.browser.context.on('close', () => {
@@ -219,7 +235,14 @@ export function createBuilderHost(deps: BuilderDeps) {
         }
       });
       await this.ensureConnect();
+      await loadParams(a);
       return state(a);
+    },
+
+    /** Variables panel: the session's variables (secrets masked) and the last step's output. */
+    variables(): BuilderVariablesDto {
+      const a = need();
+      return { variables: a.session.variables?.() ?? [], lastOutput: a.lastOutput };
     },
 
     /** Every Builder test starts by connecting: inserts `ui.connect` when missing. */
@@ -296,9 +319,10 @@ export function createBuilderHost(deps: BuilderDeps) {
 
     state: (): BuilderStateDto | null => (active ? state(active) : null),
 
-    setTest(relPath: string): BuilderStateDto {
+    async setTest(relPath: string): Promise<BuilderStateDto> {
       const a = need();
       a.relPath = testRelPath(relPath);
+      await loadParams(a);
       return state(a);
     },
 
@@ -333,6 +357,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
         const out = done.result.output;
+        a.lastOutput = { stepId: r.stepId, value: out ?? null };
         if (
           passed &&
           typeof out === 'string' &&
@@ -367,6 +392,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         if (!input.run || !r.pageStep)
           return { test: r.test, stepId: input.stepId, status: 'Saved', passed: null };
         const done = await a.session.doStep(r.pageStep, r.step);
+        a.lastOutput = { stepId: input.stepId, value: done.result.output ?? null };
         return {
           test: r.test,
           stepId: input.stepId,

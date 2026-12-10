@@ -16,6 +16,8 @@ import type {
   Step,
   Target,
   UiPageContextStep,
+  VariableScope,
+  VariableValue,
 } from '@saral/model';
 import { activeScope } from '@saral/locators';
 import {
@@ -30,7 +32,7 @@ import {
 } from '@saral/recorder';
 import type { Page } from 'playwright';
 import { launchLoggedIn, type LoggedInBrowser } from './browser';
-import { RunContext } from './context';
+import { MissingPassword, RunContext } from './context';
 import { launchAsUser, resolveRunAsUser } from './runAs';
 import type { ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
@@ -103,6 +105,13 @@ export interface LocatorTest {
  * run context so "Add & Run" executes steps through the engine in the same browser and variables
  * persist between steps.
  */
+/** One row of the Variables panel. */
+export interface SessionVariable {
+  name: string;
+  scope: VariableScope;
+  value: unknown;
+}
+
 export class BuilderSession {
   readonly browser: LoggedInBrowser;
   readonly ctx: RunContext;
@@ -338,6 +347,27 @@ export class BuilderSession {
   }
 
   /** Sets a Builder variable (e.g. the stored record id) so later proposals can use it. */
+  /**
+   * Loads a test's parameters into the session's test scope (values already set win), then reads
+   * Password variables from the keychain.
+   */
+  async loadParameters(params: Record<string, VariableValue>): Promise<void> {
+    for (const [k, v] of Object.entries(params))
+      if (this.ctx.vars.get(k) === undefined) this.ctx.vars.set(k, v, 'test');
+    await this.ctx.resolvePasswords();
+  }
+
+  /** Variables panel: every visible variable with its scope; secrets show `***`. */
+  variables(): SessionVariable[] {
+    return this.ctx.vars.entries().map((e) => ({
+      ...e,
+      value:
+        e.value instanceof MissingPassword
+          ? '*** (not in the keychain)'
+          : this.ctx.redactValue(e.value),
+    }));
+  }
+
   setVar(name: string, value: unknown): void {
     this.ctx.setVar(name, value);
   }

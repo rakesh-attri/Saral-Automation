@@ -11,6 +11,7 @@ import { BuilderPanel, type ExistingStep } from '../components/BuilderPanel';
 import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/BuilderRecording';
 import type { NavProposal } from '@saral/recorder/navigation';
 import { NewTestDialog } from '../components/NewTestDialog';
+import { VariablesPanel } from '../components/VariablesPanel';
 
 interface Props {
   project: ProjectSnapshot;
@@ -27,6 +28,8 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
   const [draft, setDraft] = useState<DraftStep | null>(null);
   const [draftSeq, setDraftSeq] = useState(0);
+  /** Bumped after each Add / Save so the Variables panel refreshes. */
+  const [varsSeq, setVarsSeq] = useState(0);
   /** Re-run Step: an existing step loaded into the side panel (a new draft replaces it). */
   const [rerun, setRerun] = useState<ExistingStep | null>(null);
   const [selection, setSelection] = useState<TreeSelection>(EMPTY_SELECTION);
@@ -289,18 +292,27 @@ export function Workspace({ project, onClose, onReload }: Props) {
             setDraftSeq((n) => n + 1);
           }}
           selectedStepId={builder.relPath === selected ? stepId : null}
-          onAdded={(_test, id) => selectStep(id)}
+          onAdded={(_test, id) => {
+            selectStep(id);
+            setVarsSeq((n) => n + 1);
+          }}
           recording={
-            <BuilderRecording
-              builder={builder}
-              proposals={proposals}
-              offers={offers}
-              selectedStepId={builder.relPath === selected ? stepId : null}
-              onBuilder={setBuilder}
-              onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
-              onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
-              onAdded={(_test, id) => selectStep(id)}
-            />
+            <>
+              <BuilderRecording
+                builder={builder}
+                proposals={proposals}
+                offers={offers}
+                selectedStepId={builder.relPath === selected ? stepId : null}
+                onBuilder={setBuilder}
+                onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
+                onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
+                onAdded={(_test, id) => {
+                  selectStep(id);
+                  setVarsSeq((n) => n + 1);
+                }}
+              />
+              <VariablesPanel refreshKey={varsSeq} />
+            </>
           }
           onClose={() =>
             void window.saral.closeBuilder().then(() => {

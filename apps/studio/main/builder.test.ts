@@ -144,6 +144,9 @@ describe('Builder host', () => {
     expect(undoRerun.redoLabel).toBe('Re-run Step');
     expect(JSON.stringify(undoRerun.test)).not.toContain('Acme 2');
     await h['doc:redo'](root, rel);
+    expect(await h['builder:variables']()).toMatchObject({
+      lastOutput: { stepId: company },
+    });
     const saveOnly = await h['builder:rerun']({
       stepId: company,
       step: field('Company'),
@@ -295,6 +298,6 @@ describe('Builder host', () => {
     await expect(host.launch(root, 'Nope', 'tests/lead/CreateLead.test.yaml')).rejects.toThrow(
       /not found/,
     );
-    expect(() => host.setTest('tests/a.test.yaml')).toThrow(/not running/);
+    await expect(host.setTest('tests/a.test.yaml')).rejects.toThrow(/not running/);
   });
 });

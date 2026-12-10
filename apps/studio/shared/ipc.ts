@@ -129,6 +129,8 @@ export interface IpcContract {
   'builder:setRecordClicks': { args: [on: boolean]; result: BuilderStateDto };
   /** Where recorded clicks go: the step selected in the tree. */
   'builder:setCursor': { args: [stepId: string | null]; result: null };
+  /** Variables panel: the session's variables and the last step's output (secrets masked). */
+  'builder:variables': { args: []; result: BuilderVariablesDto };
 }
 
 export interface EnvironmentDto {
@@ -189,6 +191,12 @@ export interface BuilderAddResult {
   /** Status line, e.g. "Done · field Lead.Status → selectionName in modal (picklist)". */
   status: string;
   passed: boolean | null;
+}
+
+export interface BuilderVariablesDto {
+  variables: { name: string; scope: string; value: unknown }[];
+  /** Output of the last step run with Add & Run or Save & Run; null before the first. */
+  lastOutput: { stepId: string; value: unknown } | null;
 }
 
 export interface LocatorTestDto {
@@ -402,6 +410,7 @@ export const bridgeChannels = {
   builderStoreRecordId: 'builder:storeRecordId',
   builderSetRecordClicks: 'builder:setRecordClicks',
   builderSetCursor: 'builder:setCursor',
+  builderVariables: 'builder:variables',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;

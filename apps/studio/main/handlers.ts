@@ -142,6 +142,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     },
     'builder:add': (input) => builder.add(input),
     'builder:rerun': (input) => builder.rerun(input),
+    'builder:variables': () => builder.variables(),
     'builder:testLocator': (target, page, frame) => builder.testLocator(target, page, frame),
     'builder:refreshLocators': (target, page, frame) =>
       builder.refreshLocators(target, page, frame),

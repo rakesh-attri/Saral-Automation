@@ -10,7 +10,7 @@ const action = (id: string): Step => ({
   type: 'ui.action',
   target: { kind: 'sfButton', name: 'SaveEdit' },
   interaction: 'click',
-  flags: { tabOff: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
+  flags: { leaveField: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
   waits: { before: 'auto', after: 'auto', timeoutMs: 30000, pollMs: 100, waitForRefresh: false },
   options: {
     screenshot: 'onFailure',
@@ -29,7 +29,7 @@ const base = (): TestCase => ({
     { id: 's_c1', type: 'ui.connect', connection: 'A' } as Step,
     {
       id: 's_o1',
-      type: 'ui.onScreen',
+      type: 'ui.pageContext',
       connection: 'A',
       page: lead,
       steps: [action('s_a1'), action('s_a2')],
@@ -39,10 +39,10 @@ const base = (): TestCase => ({
 const opts = { pageContext: lead, connection: 'A' };
 
 describe('insertStep', () => {
-  it('appends to the last matching On-Screen when nothing is selected', () => {
+  it('appends to the last matching Page Context when nothing is selected', () => {
     const r = insertStep(base(), action('s_n'), opts);
     expect(r.wrapped).toBe(false);
-    expect(r.onScreen.id).toBe('s_o1');
+    expect(r.pageStep.id).toBe('s_o1');
     expect((r.test.steps[1] as { steps: Step[] }).steps.map((s) => s.id)).toEqual([
       's_a1',
       's_a2',
@@ -59,21 +59,25 @@ describe('insertStep', () => {
   });
   it('appends as child when a matching container is selected', () => {
     const r = insertStep(base(), action('s_n'), { ...opts, selectedId: 's_o1' });
-    expect(r.onScreen.steps.at(-1)?.id).toBe('s_n');
+    expect(r.pageStep.steps.at(-1)?.id).toBe('s_n');
   });
-  it('wraps in a new On-Screen for a different page, after the current one', () => {
+  it('wraps in a new Page Context for a different page, after the current one', () => {
     const r = insertStep(base(), action('s_n'), {
       pageContext: view,
       connection: 'A',
       selectedId: 's_a1',
     });
     expect(r.wrapped).toBe(true);
-    expect(r.test.steps.map((s) => s.type)).toEqual(['ui.connect', 'ui.onScreen', 'ui.onScreen']);
-    expect(r.onScreen.page.mode).toBe('view');
+    expect(r.test.steps.map((s) => s.type)).toEqual([
+      'ui.connect',
+      'ui.pageContext',
+      'ui.pageContext',
+    ]);
+    expect(r.pageStep.page.mode).toBe('view');
   });
   it('wraps after a non-UI selected step', () => {
     const r = insertStep(base(), action('s_n'), { ...opts, selectedId: 's_c1' });
-    expect(r.test.steps[1]?.type).toBe('ui.onScreen');
+    expect(r.test.steps[1]?.type).toBe('ui.pageContext');
     expect(r.test.steps[1]?.id).not.toBe('s_o1');
   });
   it('does not mutate the input', () => {
@@ -103,7 +107,7 @@ describe('ensureConnect', () => {
     expect(ensureConnect(base(), 'B').test.steps.map((s) => s.type)).toEqual([
       'ui.connect',
       'ui.connect',
-      'ui.onScreen',
+      'ui.pageContext',
     ]);
   });
 });
@@ -113,7 +117,7 @@ describe('insertTopLevel', () => {
   it('appends without a selection', () => {
     expect(insertTopLevel(base(), nav('s_n')).test.steps.at(-1)?.id).toBe('s_n');
   });
-  it('goes after the On-Screen that holds the selection', () => {
+  it('goes after the Page Context that holds the selection', () => {
     const r = insertTopLevel(base(), nav('s_n'), 's_a1');
     expect(r.test.steps.map((s) => s.id)).toEqual(['s_c1', 's_o1', 's_n']);
   });

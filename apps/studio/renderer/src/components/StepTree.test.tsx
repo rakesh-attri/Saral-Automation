@@ -46,7 +46,7 @@ const sample = (): TestCase =>
       { id: 's_c1', type: 'ui.connect', connection: 'A' },
       {
         id: 's_o1',
-        type: 'ui.onScreen',
+        type: 'ui.pageContext',
         connection: 'A',
         page: lead,
         steps: [field('s_a1', 'LastName'), field('s_a2', 'Company'), field('s_a3', 'Status')],
@@ -234,11 +234,11 @@ describe('TestViewer tree editing', () => {
     await act(async () => void drag('drop', row('s_a1'), 3, dataTransfer));
     expect(ids()).toEqual(['s_c1', 's_o1', 's_a3', 's_a1', 's_a2', 's_v1']);
 
-    // A UI action dropped next to a top-level step would leave its On-Screen.
+    // A UI action dropped next to a top-level step would leave its Page Context.
     fireEvent.dragStart(row('s_a2'), { dataTransfer });
     drag('dragOver', row('s_v1'), 15, dataTransfer);
     expect(row('s_v1')).toHaveClass('drop-after', 'drop-bad');
-    expect(row('s_v1')).toHaveAttribute('title', expect.stringMatching(/On-Screen/));
+    expect(row('s_v1')).toHaveAttribute('title', expect.stringMatching(/Page Context/));
     await act(async () => void drag('drop', row('s_v1'), 15, dataTransfer));
     expect(window.saral.docApply).toHaveBeenCalledTimes(1);
 
@@ -264,7 +264,7 @@ describe('TestViewer tree editing', () => {
     await act(async () => void fireEvent.keyDown(search, { key: 'Enter' }));
     expect(doc.test.steps.map((s) => s.type)).toEqual([
       'ui.connect',
-      'ui.onScreen',
+      'ui.pageContext',
       'setValues',
       'sf.query',
     ]);
@@ -301,7 +301,7 @@ describe('TestViewer tree editing', () => {
     const search = screen.getByRole('searchbox', { name: 'Search steps' });
     fireEvent.change(search, { target: { value: 'navigate' } });
     await act(async () => void fireEvent.keyDown(search, { key: 'Enter' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/cannot go inside an On-Screen/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot go inside a Page Context/);
   });
 
   it('renames a group inline with F2', async () => {

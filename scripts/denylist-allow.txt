@@ -1,0 +1,10 @@
+# Paths where denylisted terms may appear, with the reason. Globs: ** any depth, * one segment.
+# Keep this list short; anything else must use the terms in docs/GLOSSARY.md.
+
+# Legal / clean-room notes name the vendor on purpose.
+docs/legal/**
+# The denylist itself.
+scripts/denylist.txt
+# Loads test files written before the vocabulary rename: the old ids must be spelled out.
+packages/model/src/legacy.ts
+packages/model/src/legacy.test.ts

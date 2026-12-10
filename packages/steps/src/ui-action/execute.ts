@@ -19,7 +19,7 @@ import {
   type MetadataSource,
 } from '@saral/locators';
 import type { PageContext, Target, UiActionStep } from '@saral/model';
-import { RECORD_URL } from '../ui-on-screen/execute';
+import { RECORD_URL } from '../ui-page-context/execute';
 import { describe, describeTarget, NEEDS_VALUE, schema } from './schema';
 
 const INPUT = 'input:not([type="hidden"]), textarea';
@@ -113,7 +113,7 @@ async function highlight(loc: Locator): Promise<void> {
 }
 
 async function keysAfter(page: Page, step: UiActionStep): Promise<void> {
-  if (step.flags.tabOff) await page.keyboard.press('Tab');
+  if (step.flags.leaveField) await page.keyboard.press('Tab');
   if (step.flags.pressEnter) await page.keyboard.press('Enter');
 }
 
@@ -213,7 +213,7 @@ async function genericAction(
 ): Promise<StepOutcome> {
   const t = step.waits.timeoutMs;
   const pc = ctx.pageContext;
-  if (!pc) throw new Error('UI Action must be inside a UI On Screen step');
+  if (!pc) throw new Error('UI Action must be inside a UI Page Context step');
   switch (step.interaction) {
     case 'click': {
       const isSave =
@@ -310,8 +310,8 @@ async function fieldAction(
       if (step.waits.waitForRefresh) await lightningIdle(page, { timeoutMs: t });
       return { output: v };
     }
-    case 'setByIndex': {
-      const label = await h.setByIndex(Number(valueOf(step, ctx)));
+    case 'selectByPosition': {
+      const label = await h.selectByPosition(Number(valueOf(step, ctx)));
       await keysAfter(page, step);
       return { output: label };
     }
@@ -349,7 +349,7 @@ export const uiAction: StepExecutor<UiActionStep> = {
   describe,
   async execute(step, ctx) {
     const pc = ctx.pageContext;
-    if (!pc) throw new Error('UI Action must be inside a UI On Screen step');
+    if (!pc) throw new Error('UI Action must be inside a UI Page Context step');
     if (NEEDS_VALUE.has(step.interaction) && !step.value)
       throw new Error(`"${step.interaction}" needs a value`);
     const conn = ctx.requireActiveConnection();

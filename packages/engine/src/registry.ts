@@ -20,7 +20,7 @@ export interface StepExecutor<S extends Step = Step> {
   execute(step: S, ctx: RunContext): Promise<StepOutcome | undefined>;
 }
 
-/** Maps step types to executors. Builder "Add & Do", Studio runs and the CLI share one registry. */
+/** Maps step types to executors. Builder "Add & Run", Studio runs and the CLI share one registry. */
 export class ExecutorRegistry {
   private readonly map = new Map<string, StepExecutor>();
 

@@ -38,8 +38,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function describeStep(s: Step): string {
   switch (s.type) {
-    case 'ui.onScreen':
-      return `On screen: ${describePage(s.page)} (${s.connection})`;
+    case 'ui.pageContext':
+      return `Page context: ${describePage(s.page)} (${s.connection})`;
     case 'group':
       return `Group: ${s.name}`;
     case 'ui.action': {

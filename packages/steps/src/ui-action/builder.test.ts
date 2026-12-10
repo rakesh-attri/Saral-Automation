@@ -21,7 +21,7 @@ const draft = (over: Partial<DraftStep> = {}): DraftStep => ({
 describe('Builder draft → ui.action', () => {
   it('filters interactions by target and editability', () => {
     expect(interactionsFor(draft().target, 'picklist', true)).toEqual(
-      expect.arrayContaining(['set', 'setByIndex', 'clear', 'assert']),
+      expect.arrayContaining(['set', 'selectByPosition', 'clear', 'assert']),
     );
     expect(interactionsFor(draft().target, 'text', false)).not.toContain('set');
     expect(interactionsFor(draft().target, 'list', true)).toContain('select');
@@ -52,13 +52,13 @@ describe('Builder draft → ui.action', () => {
     const s = UiActionStepSchema.parse(
       stepFromEdits({
         ...e,
-        flags: { ...e.flags, tabOff: true },
+        flags: { ...e.flags, leaveField: true },
         waits: { ...e.waits, after: 'sleep', sleepMs: 500 },
         options: { ...e.options, saveTo: 'st', screenshot: 'always', tags: 'a, b' },
       }),
     );
     expect(s.assertion).toEqual({ op: 'equals', expected: 'Open', saveTo: 'st' });
-    expect(s.flags.tabOff).toBe(true);
+    expect(s.flags.leaveField).toBe(true);
     expect(s.waits.afterCustom).toEqual({ kind: 'sleep', ms: 500 });
     expect(s.options.tags).toEqual(['a', 'b']);
     expect(s.options.saveTo).toBeUndefined();

@@ -5,7 +5,7 @@ const bad = `id: t_1
 name: Broken
 steps:
   - id: s_1
-    type: ui.onScreen
+    type: ui.pageContext
     connection: A
     page:
       kind: sfRecord

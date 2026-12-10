@@ -124,16 +124,16 @@ export function withDisabled(step: Step, disabled: boolean): Step {
   return { ...step, options } as Step;
 }
 
-/** Whether the subtree holds a UI action that is not already under its own On-Screen. */
+/** Whether the subtree holds a UI action that is not already under its own Page Context. */
 function needsPage(step: Step): boolean {
   if (step.type === 'ui.action') return true;
   if (step.type === 'group') return step.steps.some(needsPage);
   return false;
 }
 
-/** Whether the subtree changes or declares the page (never allowed inside an On-Screen). */
+/** Whether the subtree changes or declares the page (never allowed inside a Page Context). */
 function changesPage(step: Step): boolean {
-  if (step.type === 'ui.onScreen' || step.type === 'ui.navigate' || step.type === 'ui.connect')
+  if (step.type === 'ui.pageContext' || step.type === 'ui.navigate' || step.type === 'ui.connect')
     return true;
   if (step.type === 'group') return step.steps.some(changesPage);
   return false;
@@ -141,10 +141,10 @@ function changesPage(step: Step): boolean {
 
 /** Placement rules for steps whose new ancestors are `ancestors`; returns an error message or null. */
 function placementError(steps: Step[], ancestors: Step[]): string | null {
-  const inPage = ancestors.some((a) => a.type === 'ui.onScreen');
-  if (!inPage && steps.some(needsPage)) return 'UI actions must stay inside an On-Screen step';
+  const inPage = ancestors.some((a) => a.type === 'ui.pageContext');
+  if (!inPage && steps.some(needsPage)) return 'UI actions must stay inside a Page Context step';
   if (inPage && steps.some(changesPage))
-    return 'On-Screen, Navigate and Connect steps cannot go inside an On-Screen step';
+    return 'Page Context, Navigate and Connect steps cannot go inside a Page Context step';
   return null;
 }
 
@@ -154,7 +154,7 @@ function ancestorsAt(test: TestCase, to: DropTarget): Step[] {
   const ref = need(test, to.refId);
   if (to.position === 'inside') {
     if (!isContainer(ref.step))
-      throw new Error('Steps can only go inside a Group or On-Screen step');
+      throw new Error('Steps can only go inside a Group or Page Context step');
     return [...ref.ancestors, ref.step];
   }
   return ref.ancestors;
@@ -174,7 +174,7 @@ export function placementProblem(
     const ref = locate(test.steps, to.refId);
     if (!ref) return `Step ${to.refId} not found`;
     if (to.position === 'inside' && !isContainer(ref.step))
-      return 'Steps can only go inside a Group or On-Screen step';
+      return 'Steps can only go inside a Group or Page Context step';
     if (moving) {
       const ids = new Set(steps.map((s) => s.id));
       const chain = to.position === 'inside' ? [...ref.ancestors, ref.step] : ref.ancestors;
@@ -401,7 +401,7 @@ export function applyOp(test: TestCase, op: TreeOp, rand: () => number = Math.ra
 }
 
 const TYPE_TITLES: Record<StepType, string> = {
-  'ui.onScreen': 'UI On Screen',
+  'ui.pageContext': 'UI Page Context',
   group: 'Group',
   'ui.action': 'UI Action',
   'ui.connect': 'UI Connect',
@@ -427,16 +427,16 @@ export function contextAt(
     const ref = locate(test.steps, to.refId);
     if (ref) chain.push(...ref.ancestors, ref.step);
   }
-  const onScreen = [...chain].reverse().find((s) => s.type === 'ui.onScreen');
+  const pageStep = [...chain].reverse().find((s) => s.type === 'ui.pageContext');
   const withConn = flatten(test.steps).find(
     (s): s is Step & { connection: string } => 'connection' in s,
   );
   return {
     connection:
-      (onScreen && 'connection' in onScreen ? onScreen.connection : undefined) ??
+      (pageStep && 'connection' in pageStep ? pageStep.connection : undefined) ??
       withConn?.connection ??
       'Default',
-    page: onScreen?.type === 'ui.onScreen' ? onScreen.page : null,
+    page: pageStep?.type === 'ui.pageContext' ? pageStep.page : null,
   };
 }
 
@@ -448,7 +448,7 @@ export function defaultStep(
   const { id, connection } = ctx;
   const input: Record<StepType, object> = {
     group: { name: 'Group', steps: [] },
-    'ui.onScreen': {
+    'ui.pageContext': {
       connection,
       page: ctx.page ?? { kind: 'sfRecord', object: 'Account', mode: 'view' },
       steps: [],

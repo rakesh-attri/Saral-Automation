@@ -22,7 +22,7 @@ steps:
     connection: AdminDev
     to: { kind: new, object: Lead }
   - id: s_7f2a
-    type: ui.onScreen
+    type: ui.pageContext
     connection: AdminDev
     page:
       kind: sfRecord
@@ -45,7 +45,7 @@ steps:
         target: { kind: sfField, object: Lead, field: Status, section: null }
         interaction: set
         value: { type: picklist, expr: '{leadStatus}' }
-        flags: { tabOff: false, pressEnter: false }
+        flags: { leaveField: false, pressEnter: false }
         waits: { before: auto, after: auto, timeoutMs: 30000 }
         options: { screenshot: onFailure, continueOnFail: false, retries: inherit, disabled: false }
       - id: s_7f2e
@@ -54,7 +54,7 @@ steps:
         interaction: click
         options: { screenshot: always, saveTo: leadId }
   - id: s_8a01
-    type: ui.onScreen
+    type: ui.pageContext
     connection: AdminDev
     page:
       kind: sfRecord

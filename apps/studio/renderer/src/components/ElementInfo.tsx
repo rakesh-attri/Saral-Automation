@@ -10,7 +10,7 @@ interface Props {
 
 const isPicklist = (t: string) => t === 'Picklist' || t === 'MultiPicklist';
 
-export function FieldDetails({ root, conn, object, field }: Props) {
+export function ElementInfo({ root, conn, object, field }: Props) {
   const rts = object.recordTypes.filter((r) => r.available);
   const [rt, setRt] = useState<string | null>(object.defaultRecordTypeId);
   const [picklist, setPicklist] = useState<PicklistMeta | null>(null);
@@ -29,7 +29,7 @@ export function FieldDetails({ root, conn, object, field }: Props) {
   }, [root, conn, object.apiName, field.apiName, field.dataType, rt]);
 
   return (
-    <div className="field-details" aria-label="Field details">
+    <div className="element-info" aria-label="Element info">
       <h3>{field.label}</h3>
       <dl>
         <dt>API name</dt>

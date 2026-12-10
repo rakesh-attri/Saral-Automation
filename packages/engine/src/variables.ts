@@ -1,7 +1,7 @@
 import type { VariableScope } from '@saral/model';
 
 /** Lookup order: innermost (test) to outermost (env). */
-export const SCOPE_ORDER: readonly VariableScope[] = ['test', 'callable', 'plan', 'env'];
+export const SCOPE_ORDER: readonly VariableScope[] = ['test', 'reusable', 'plan', 'env'];
 
 /** Variables in four scopes. Names are case-sensitive; lookup falls back to case-insensitive. */
 export class VariableStore {

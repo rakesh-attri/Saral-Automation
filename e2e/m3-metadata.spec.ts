@@ -52,7 +52,7 @@ test('loads Lead: Status picklist values and the New (Create) layout sections', 
     expect(again.cache.picklists('Lead', lead.defaultRecordTypeId ?? '')).not.toBeNull();
     expect(again.cache.layout('Lead', 'Create', layout.recordTypeId)).not.toBeNull();
 
-    // Org Browser data sources and "Refresh changed" run against the real APIs.
+    // Metadata Explorer data sources and "Refresh changed" run against the real APIs.
     expect((await again.actions('Lead')).length).toBeGreaterThan(0);
     for (const kind of ['app', 'flexipage', 'lwc', 'aura', 'vf'] as const)
       expect(Array.isArray(await again.components(kind))).toBe(true);

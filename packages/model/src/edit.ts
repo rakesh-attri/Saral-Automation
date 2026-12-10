@@ -1,4 +1,4 @@
-import { isContainer, type PageContext, type Step, type UiOnScreenStep } from './schemas/step';
+import { isContainer, type PageContext, type Step, type UiPageContextStep } from './schemas/step';
 import type { TestCase } from './schemas/testCase';
 
 /** All step ids in the tree. */
@@ -25,19 +25,19 @@ export function newStepId(test: TestCase, rand: () => number = Math.random): str
 export function findStep(
   steps: Step[],
   id: string,
-  parent: UiOnScreenStep | null = null,
-): { step: Step; siblings: Step[]; index: number; onScreen: UiOnScreenStep | null } | null {
+  parent: UiPageContextStep | null = null,
+): { step: Step; siblings: Step[]; index: number; pageStep: UiPageContextStep | null } | null {
   for (const [i, s] of steps.entries()) {
-    if (s.id === id) return { step: s, siblings: steps, index: i, onScreen: parent };
+    if (s.id === id) return { step: s, siblings: steps, index: i, pageStep: parent };
     if (isContainer(s)) {
-      const hit = findStep(s.steps, id, s.type === 'ui.onScreen' ? s : parent);
+      const hit = findStep(s.steps, id, s.type === 'ui.pageContext' ? s : parent);
       if (hit) return hit;
     }
   }
   return null;
 }
 
-/** Same page for On-Screen reuse: kind, object, mode and record type. */
+/** Same page for Page Context reuse: kind, object, mode and record type. */
 export function samePage(a: PageContext, b: PageContext): boolean {
   return (
     a.kind === b.kind &&
@@ -48,18 +48,18 @@ export function samePage(a: PageContext, b: PageContext): boolean {
   );
 }
 
-function lastOnScreen(steps: Step[]): UiOnScreenStep | null {
-  const on = steps.filter((s): s is UiOnScreenStep => s.type === 'ui.onScreen');
+function lastPageContext(steps: Step[]): UiPageContextStep | null {
+  const on = steps.filter((s): s is UiPageContextStep => s.type === 'ui.pageContext');
   return on[on.length - 1] ?? null;
 }
 
 export interface InsertOptions {
   /** Insertion point: after this step, or inside it when it is a container. */
   selectedId?: string | null | undefined;
-  /** Page the new step acts on; decides reuse vs a new `ui.onScreen` wrapper. */
+  /** Page the new step acts on; decides reuse vs a new `ui.pageContext` wrapper. */
   pageContext: PageContext;
   connection: string;
-  /** Force a new On-Screen wrapper even when the page matches. */
+  /** Force a new Page Context wrapper even when the page matches. */
   wrap?: boolean;
 }
 
@@ -67,9 +67,9 @@ export interface InsertResult {
   test: TestCase;
   /** The inserted leaf step. */
   stepId: string;
-  /** The On-Screen container that holds it (new or reused). */
-  onScreen: UiOnScreenStep;
-  /** Whether a new On-Screen wrapper was created. */
+  /** The Page Context container that holds it (new or reused). */
+  pageStep: UiPageContextStep;
+  /** Whether a new Page Context wrapper was created. */
   wrapped: boolean;
 }
 
@@ -103,9 +103,9 @@ export function ensureConnect(
 }
 
 /**
- * Inserts a step that starts a new page (navigate / On-Screen) at the level of the selection:
- * after the selected step's enclosing top-level On-Screen (or after the selected step itself when it
- * is not inside an On-Screen), otherwise at the end. Returns a new test.
+ * Inserts a step that starts a new page (navigate / Page Context) at the level of the selection:
+ * after the selected step's enclosing top-level Page Context (or after the selected step itself when it
+ * is not inside a Page Context), otherwise at the end. Returns a new test.
  */
 export function insertTopLevel(
   test: TestCase,
@@ -116,10 +116,10 @@ export function insertTopLevel(
   const leaf = structuredClone(step);
   const sel = selectedId ? findStep(next.steps, selectedId) : null;
   if (sel) {
-    // Climb out of the enclosing On-Screen: a page change never nests inside another page.
+    // Climb out of the enclosing Page Context: a page change never nests inside another page.
     const anchor =
-      sel.step.type !== 'ui.onScreen' && sel.onScreen
-        ? (findStep(next.steps, sel.onScreen.id) ?? sel)
+      sel.step.type !== 'ui.pageContext' && sel.pageStep
+        ? (findStep(next.steps, sel.pageStep.id) ?? sel)
         : sel;
     anchor.siblings.splice(anchor.index + 1, 0, leaf);
     return { test: next, stepId: leaf.id };
@@ -147,60 +147,60 @@ export function setStepOption(
 
 /**
  * Inserts a UI leaf step (spec §6.1 step 7): after the selected step, or as the last child of the
- * selected container; with no selection, into the last top-level On-Screen step. When the
- * insertion point is not inside an On-Screen step on the same page, the step is wrapped in a new
- * `ui.onScreen`. Returns a new test (the input is not mutated).
+ * selected container; with no selection, into the last top-level Page Context step. When the
+ * insertion point is not inside a Page Context step on the same page, the step is wrapped in a new
+ * `ui.pageContext`. Returns a new test (the input is not mutated).
  */
 export function insertStep(test: TestCase, step: Step, opts: InsertOptions): InsertResult {
   const next: TestCase = structuredClone(test);
   const leaf = structuredClone(step);
-  const makeWrapper = (): UiOnScreenStep => {
-    const w: UiOnScreenStep = {
+  const makeWrapper = (): UiPageContextStep => {
+    const w: UiPageContextStep = {
       id: newStepId(next),
-      type: 'ui.onScreen',
+      type: 'ui.pageContext',
       connection: opts.connection,
       page: structuredClone(opts.pageContext),
       steps: [leaf],
     };
     return w;
   };
-  const fits = (o: UiOnScreenStep | null): boolean =>
+  const fits = (o: UiPageContextStep | null): boolean =>
     !!o && !opts.wrap && samePage(o.page, opts.pageContext);
 
   const sel = opts.selectedId ? findStep(next.steps, opts.selectedId) : null;
   if (sel) {
-    const { step: s, siblings, index, onScreen } = sel;
-    if (s.type === 'ui.onScreen' && fits(s)) {
+    const { step: s, siblings, index, pageStep } = sel;
+    if (s.type === 'ui.pageContext' && fits(s)) {
       s.steps.push(leaf);
-      return { test: next, stepId: leaf.id, onScreen: s, wrapped: false };
+      return { test: next, stepId: leaf.id, pageStep: s, wrapped: false };
     }
     if (s.type === 'group') {
-      // Group inside a matching On-Screen: append; otherwise wrap inside the group.
-      if (onScreen && fits(onScreen)) {
+      // Group inside a matching Page Context: append; otherwise wrap inside the group.
+      if (pageStep && fits(pageStep)) {
         s.steps.push(leaf);
-        return { test: next, stepId: leaf.id, onScreen, wrapped: false };
+        return { test: next, stepId: leaf.id, pageStep, wrapped: false };
       }
       const w = makeWrapper();
       s.steps.push(w);
-      return { test: next, stepId: leaf.id, onScreen: w, wrapped: true };
+      return { test: next, stepId: leaf.id, pageStep: w, wrapped: true };
     }
-    if (s.type !== 'ui.onScreen' && onScreen && fits(onScreen)) {
+    if (s.type !== 'ui.pageContext' && pageStep && fits(pageStep)) {
       siblings.splice(index + 1, 0, leaf);
-      return { test: next, stepId: leaf.id, onScreen, wrapped: false };
+      return { test: next, stepId: leaf.id, pageStep, wrapped: false };
     }
-    // Different page: new wrapper right after the selected step's On-Screen (or the step itself).
+    // Different page: new wrapper right after the selected step's Page Context (or the step itself).
     const anchor =
-      (onScreen && s.type !== 'ui.onScreen' ? findStep(next.steps, onScreen.id) : null) ?? sel;
+      (pageStep && s.type !== 'ui.pageContext' ? findStep(next.steps, pageStep.id) : null) ?? sel;
     const w = makeWrapper();
     anchor.siblings.splice(anchor.index + 1, 0, w);
-    return { test: next, stepId: leaf.id, onScreen: w, wrapped: true };
+    return { test: next, stepId: leaf.id, pageStep: w, wrapped: true };
   }
-  const last = lastOnScreen(next.steps);
+  const last = lastPageContext(next.steps);
   if (last && fits(last) && next.steps[next.steps.length - 1] === last) {
     last.steps.push(leaf);
-    return { test: next, stepId: leaf.id, onScreen: last, wrapped: false };
+    return { test: next, stepId: leaf.id, pageStep: last, wrapped: false };
   }
   const w = makeWrapper();
   next.steps.push(w);
-  return { test: next, stepId: leaf.id, onScreen: w, wrapped: true };
+  return { test: next, stepId: leaf.id, pageStep: w, wrapped: true };
 }

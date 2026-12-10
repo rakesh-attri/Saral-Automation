@@ -4,13 +4,14 @@ Read `docs/SaralAutomation-Build-Spec.md` before any task. Work one milestone (M
 
 ## Clean-room rules
 
-- Never copy Provar code, XML schemas, docs text, icons, screenshots or product names (Provar, ProvarX, NitroX, Quality Hub, etc.). Only our own names and formats.
+- Never copy another vendor's code, XML schemas, docs text, icons, screenshots, product names or feature terms (see `docs/legal/CLEAN-ROOM.md`). Only our own names and formats.
+- New names (UI labels, step type ids, YAML keys, identifiers, docs) must come from `docs/GLOSSARY.md`; add a glossary entry first if the concept is new. Never use the terms in `scripts/denylist.txt`. `pnpm brand:check` (part of `pnpm lint`) enforces this.
 - Do not decompile or inspect any third-party jar.
 
 ## Architecture rules
 
 - Steps store semantic targets (object + field API name + page context). Never persist raw XPath/CSS for Salesforce metadata fields; selectors are resolved at run time by `packages/locators`.
-- All execution goes through `packages/engine` — Builder "Add & Do", Studio runs and the CLI share it.
+- All execution goes through `packages/engine` — Builder "Add & Run", Studio runs and the CLI share it.
 - Renderer never touches Node APIs directly; use the typed preload IPC bridge. `contextIsolation: true`, `nodeIntegration: false`.
 - Secrets (passwords, tokens, keys) only in the OS keychain via keytar; never in YAML, logs or reports.
 - All schemas in `packages/model` with zod; validate on load and save.

@@ -179,7 +179,7 @@ export async function fillAndVerify(
       !f.controllerName &&
       !/CountryCode$/.test(f.apiName)
     ) {
-      const picked = await handle.setByIndex(0).catch((e: unknown) => {
+      const picked = await handle.selectByPosition(0).catch((e: unknown) => {
         throw new Error(`${object}.${f.apiName}: ${String(e)}`);
       });
       expect(await handle.read(), `${f.apiName} by index`).toBe(picked);

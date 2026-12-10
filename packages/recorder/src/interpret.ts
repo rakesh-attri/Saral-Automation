@@ -19,11 +19,11 @@ export type ValueType = NonNullable<UiActionStep['value']>['type'];
 /** Target as interpreted; `unknown` means "no semantic match — offer a page object field". */
 export type DraftTarget = Target | { kind: 'unknown'; description: string };
 
-/** What the Builder side panel edits before Add / Add & Do. */
+/** What the Builder side panel edits before Add / Add & Run. */
 export interface DraftStep {
   action: CaptureAction;
   pageContext: PageContext;
-  /** Breadcrumbs for Page Structure: modal / related list / frame. */
+  /** Breadcrumbs for Element Tree: modal / related list / frame. */
   subContext: string[];
   target: DraftTarget;
   field: FieldMeta | null;

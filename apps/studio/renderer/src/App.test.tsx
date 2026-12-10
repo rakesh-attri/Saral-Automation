@@ -28,7 +28,7 @@ const leadTest: ReadTestResult = {
     steps: [
       {
         id: 's_1',
-        type: 'ui.onScreen',
+        type: 'ui.pageContext',
         connection: 'AdminDev',
         page: { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null },
         steps: [
@@ -38,7 +38,12 @@ const leadTest: ReadTestResult = {
             target: { kind: 'sfField', object: 'Lead', field: 'Status', section: null },
             interaction: 'set',
             value: { type: 'picklist', expr: 'New' },
-            flags: { tabOff: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
+            flags: {
+              leaveField: false,
+              pressEnter: false,
+              typeSlowly: false,
+              clearBeforeSet: false,
+            },
             waits: {
               before: 'auto',
               after: 'auto',
@@ -103,7 +108,7 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     deleteConnection: vi.fn(),
     testConnection: vi.fn(),
     authorizeConnection: vi.fn(),
-    openOrgBrowser: vi.fn(),
+    openMetadataExplorer: vi.fn(),
     metadataStatus: vi.fn(),
     metadataObjects: vi.fn(),
     metadataObject: vi.fn(),
@@ -162,7 +167,7 @@ describe('Studio', () => {
 
     fireEvent.click(within(explorer).getByRole('button', { name: 'CreateLead.test.yaml' }));
     const steps = await screen.findByRole('tree', { name: 'Steps' });
-    expect(steps).toHaveTextContent('On screen: Lead · New (AdminDev)');
+    expect(steps).toHaveTextContent('Page context: Lead · New (AdminDev)');
     expect(steps).toHaveTextContent('Set Status = "New"');
     expect(window.saral.docOpen).toHaveBeenCalledWith('/p', 'tests/lead/CreateLead.test.yaml');
   });

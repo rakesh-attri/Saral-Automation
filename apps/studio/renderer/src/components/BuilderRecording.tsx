@@ -95,7 +95,7 @@ function ProposalCard({
 }: {
   proposal: NavProposal;
   onAccept: (input: {
-    kind: 'navigate' | 'onScreen';
+    kind: 'navigate' | 'pageContext';
     to?: NavigateTarget;
     page: NavProposal['page'];
   }) => Promise<void>;
@@ -127,10 +127,10 @@ function ProposalCard({
           <input
             type="radio"
             name={`k_${proposal.id}`}
-            checked={kind === 'onScreen'}
-            onChange={() => setKind('onScreen')}
+            checked={kind === 'pageContext'}
+            onChange={() => setKind('pageContext')}
           />{' '}
-          On screen
+          Page context
         </label>
       </div>
       {kind === 'navigate' && to?.kind === 'record' && (

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ApiNameSchema, NameSchema, StepIdSchema } from './common';
+import { migrateLegacyStep } from '../legacy';
 import { PageObjectRefSchema } from './pageObjectRef';
 
 export const PageKindSchema = z.enum([
@@ -54,7 +55,7 @@ export type Target = z.infer<typeof TargetSchema>;
 
 export const InteractionSchema = z.enum([
   'set',
-  'setByIndex',
+  'selectByPosition',
   'clear',
   'read',
   'assert',
@@ -108,7 +109,7 @@ export const AssertionSchema = z.strictObject({
 const WaitModeSchema = z.enum(['auto', 'none', 'custom', 'pageLoad', 'element', 'text', 'sleep']);
 
 export const FlagsSchema = z.strictObject({
-  tabOff: z.boolean().default(false),
+  leaveField: z.boolean().default(false),
   pressEnter: z.boolean().default(false),
   typeSlowly: z.boolean().default(false),
   clearBeforeSet: z.boolean().default(false),
@@ -252,7 +253,7 @@ export const SfDeleteStepSchema = z.strictObject({
 });
 export type SfDeleteStep = z.infer<typeof SfDeleteStepSchema>;
 
-export const VariableScopeSchema = z.enum(['test', 'callable', 'plan', 'env']);
+export const VariableScopeSchema = z.enum(['test', 'reusable', 'plan', 'env']);
 export type VariableScope = z.infer<typeof VariableScopeSchema>;
 
 export const SetValuesStepSchema = z.strictObject({
@@ -294,10 +295,10 @@ export type LeafStep =
   | SetValuesStep
   | AssertStep;
 
-export interface UiOnScreenStep {
+export interface UiPageContextStep {
   id: string;
   label?: string | undefined;
-  type: 'ui.onScreen';
+  type: 'ui.pageContext';
   connection: string;
   page: PageContext;
   /** Skips the whole container when true (leaves use `options.disabled`). */
@@ -312,13 +313,13 @@ export interface GroupStep {
   disabled?: boolean | undefined;
   steps: Step[];
 }
-export type Step = UiOnScreenStep | GroupStep | LeafStep;
+export type Step = UiPageContextStep | GroupStep | LeafStep;
 
 type StepArray = z.ZodDefault<z.ZodArray<z.ZodType<Step, unknown>>>;
 
-const UiOnScreenObject = z.strictObject({
+const UiPageContextObject = z.strictObject({
   ...stepBase,
-  type: z.literal('ui.onScreen'),
+  type: z.literal('ui.pageContext'),
   connection: NameSchema,
   page: PageContextSchema,
   disabled: z.boolean().optional(),
@@ -339,7 +340,7 @@ const GroupObject = z.strictObject({
 
 /** Discriminated on `type` so errors point inside the matching step instead of at the whole step. */
 const StepUnion = z.discriminatedUnion('type', [
-  UiOnScreenObject,
+  UiPageContextObject,
   GroupObject,
   UiActionStepSchema,
   UiConnectStepSchema,
@@ -351,19 +352,20 @@ const StepUnion = z.discriminatedUnion('type', [
   AssertStepSchema,
 ]);
 
-export const UiOnScreenStepSchema = UiOnScreenObject as unknown as z.ZodType<
-  UiOnScreenStep,
+export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
+  UiPageContextStep,
   unknown
 >;
 export const GroupStepSchema = GroupObject as unknown as z.ZodType<GroupStep, unknown>;
 // Cast: recursive input/output types differ because of defaults; the output is exactly `Step`.
-export const StepSchema: z.ZodType<Step, unknown> = StepUnion as unknown as z.ZodType<
-  Step,
-  unknown
->;
+// Legacy ids (pre-rename files) are mapped first, so loading then saving rewrites them.
+export const StepSchema: z.ZodType<Step, unknown> = z.preprocess(
+  migrateLegacyStep,
+  StepUnion,
+) as unknown as z.ZodType<Step, unknown>;
 
 export const STEP_TYPES = [
-  'ui.onScreen',
+  'ui.pageContext',
   'group',
   'ui.action',
   'ui.connect',
@@ -376,6 +378,6 @@ export const STEP_TYPES = [
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 
-export function isContainer(step: Step): step is UiOnScreenStep | GroupStep {
+export function isContainer(step: Step): step is UiPageContextStep | GroupStep {
   return 'steps' in step;
 }

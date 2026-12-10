@@ -265,7 +265,7 @@ describe('objectsUsedBy', () => {
       steps: [
         {
           id: 's_1',
-          type: 'ui.onScreen',
+          type: 'ui.pageContext',
           connection: 'Dev',
           page: { kind: 'sfRecord', object: 'Lead', recordType: null },
           steps: [

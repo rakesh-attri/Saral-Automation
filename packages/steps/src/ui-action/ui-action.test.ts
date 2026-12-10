@@ -96,7 +96,7 @@ async function run(steps: unknown[]) {
     steps: [
       {
         id: 's_os',
-        type: 'ui.onScreen',
+        type: 'ui.pageContext',
         connection: 'Fixture',
         page: { kind: 'sfRecord', object: 'Lead', mode: 'new' },
         steps,
@@ -153,7 +153,7 @@ describe('ui.action on fields', () => {
         id: 's_5',
         type: 'ui.action',
         target: field('Status'),
-        interaction: 'setByIndex',
+        interaction: 'selectByPosition',
         value: { type: 'index', expr: '0' },
         waits: fast,
       },
@@ -163,7 +163,7 @@ describe('ui.action on fields', () => {
         target: field('Phone'),
         interaction: 'set',
         value: { type: 'text', expr: '555' },
-        flags: { typeSlowly: true, tabOff: true },
+        flags: { typeSlowly: true, leaveField: true },
         waits: fast,
       },
       { id: 's_7', type: 'ui.action', target: field('Phone'), interaction: 'clear', waits: fast },

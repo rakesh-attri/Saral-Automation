@@ -13,13 +13,13 @@ export interface NavState {
 /**
  * Proposed step for a page change, shown in the side panel (accept / ignore):
  * - `navigate`: the user went there directly (address bar, nav bar, App Launcher) → replay navigates.
- * - `onScreen`: a recorded click / Add & Do led there → replay only checks the page.
+ * - `pageContext`: a recorded click / Add & Run led there → replay only checks the page.
  * Never carries a raw Salesforce URL: object, mode, list view, record-id variable or app name.
  */
 export interface NavProposal {
   id: string;
-  kind: 'navigate' | 'onScreen';
-  /** Navigate target (also on On-Screen proposals); absent when the page cannot be navigated to. */
+  kind: 'navigate' | 'pageContext';
+  /** Navigate target (also on Page Context proposals); absent when the page cannot be navigated to. */
   to?: NavigateTarget;
   page: PageContext;
   /** The record id did not match any variable, so the literal id is used. */
@@ -29,7 +29,7 @@ export interface NavProposal {
 
 export interface ProposeOptions {
   prev: NavState | null;
-  /** A recorded click or Add & Do happened just before the change. */
+  /** A recorded click or Add & Run happened just before the change. */
   causedByAction: boolean;
   /** Current Builder variables (record id → `{Var}` matching). */
   vars: Record<string, unknown>;
@@ -48,7 +48,7 @@ export function recordIdVariable(id: string, vars: Record<string, unknown>): str
   const same = (v: unknown) =>
     typeof v === 'string' && v.length >= 15 && v.slice(0, 15) === id.slice(0, 15);
   const names = Object.keys(vars).filter((k) => same(vars[k]));
-  // User-named variables first, then LastRecordId; RecordId (set by the last On-Screen) last.
+  // User-named variables first, then LastRecordId; RecordId (set by the last Page Context) last.
   const rank = (n: string) => (n === 'RecordId' ? 2 : n === 'LastRecordId' ? 1 : 0);
   names.sort((a, b) => rank(a) - rank(b));
   return names[0] ?? null;
@@ -56,7 +56,7 @@ export function recordIdVariable(id: string, vars: Record<string, unknown>): str
 
 /** Human label for the panel card, e.g. "Navigate · Lead · New". */
 export function describeProposal(p: Pick<NavProposal, 'kind' | 'to' | 'page'>): string {
-  const head = p.kind === 'navigate' ? 'Navigate' : 'On screen';
+  const head = p.kind === 'navigate' ? 'Navigate' : 'Page context';
   const t = p.kind === 'navigate' ? p.to : undefined;
   if (t?.kind === 'app') return `${head} · app ${t.app}`;
   if (t?.kind === 'record') return `${head} · ${t.object} · ${cap(t.mode)} · ${t.recordId}`;
@@ -147,8 +147,8 @@ export function proposeNavigation(
   if (page.kind === 'sfApp') return { state, proposal: null };
 
   const t = targetFor(page, u, recordId, opts);
-  const kind = opts.causedByAction || !t ? ('onScreen' as const) : ('navigate' as const);
-  // `to` is kept for On-Screen proposals too, so the panel can flip them to Navigate.
+  const kind = opts.causedByAction || !t ? ('pageContext' as const) : ('navigate' as const);
+  // `to` is kept for Page Context proposals too, so the panel can flip them to Navigate.
   const p = { kind, page, ...(t ? { to: t.to } : {}) };
   return {
     state,

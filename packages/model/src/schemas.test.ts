@@ -21,22 +21,22 @@ describe('schemas', () => {
   it('fills step defaults', () => {
     const s = StepSchema.parse(action);
     expect(s).toMatchObject({
-      flags: { tabOff: false },
+      flags: { leaveField: false },
       waits: { before: 'auto', timeoutMs: 30000 },
       options: { retries: 'inherit' },
       target: { section: null },
     });
   });
 
-  it('parses nested onScreen trees', () => {
+  it('parses nested page context trees', () => {
     const s = StepSchema.parse({
       id: 's_0',
-      type: 'ui.onScreen',
+      type: 'ui.pageContext',
       connection: 'A',
       page: { kind: 'sfRecord', object: 'Lead', mode: 'new' },
       steps: [action],
     });
-    expect(s.type === 'ui.onScreen' && s.steps).toHaveLength(1);
+    expect(s.type === 'ui.pageContext' && s.steps).toHaveLength(1);
   });
 
   it('rejects raw selectors on Salesforce field targets', () => {

@@ -51,7 +51,7 @@ const base = (): TestCase => ({
     { id: 's_c1', type: 'ui.connect', connection: 'A' } as Step,
     {
       id: 's_o1',
-      type: 'ui.onScreen',
+      type: 'ui.pageContext',
       connection: 'A',
       page: lead,
       steps: [act('s_a1'), act('s_a2'), act('s_a3')],
@@ -107,16 +107,16 @@ describe('move', () => {
   });
   it('enforces placement rules', () => {
     const t = base();
-    expect(canMove(t, ['s_a1'], { refId: 's_v1', position: 'after' })).toMatch(/On-Screen/);
+    expect(canMove(t, ['s_a1'], { refId: 's_v1', position: 'after' })).toMatch(/Page Context/);
     expect(canMove(t, ['s_c1'], { refId: 's_a1', position: 'after' })).toMatch(/cannot go inside/);
     expect(canMove(t, ['s_o1'], { refId: 's_a1', position: 'before' })).toMatch(/inside itself/);
     expect(canMove(t, ['s_v1'], { refId: 's_a1', position: 'inside' })).toMatch(
-      /Group or On-Screen/,
+      /Group or Page Context/,
     );
     expect(canMove(t, ['s_v1'], { refId: 's_a1', position: 'after' })).toBeNull();
     expect(() =>
       applyOp(t, { kind: 'move', ids: ['s_a1'], to: { refId: null, position: 'inside' } }),
-    ).toThrow(/On-Screen/);
+    ).toThrow(/Page Context/);
   });
 });
 
@@ -214,7 +214,7 @@ describe('insert / replace / defaults', () => {
   it('every step type has a valid default', () => {
     for (const type of [
       'group',
-      'ui.onScreen',
+      'ui.pageContext',
       'ui.action',
       'ui.connect',
       'ui.navigate',

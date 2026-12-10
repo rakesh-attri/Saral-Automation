@@ -23,7 +23,7 @@ export function actionValueType(step: UiActionStep, field?: FieldMeta | null): V
 
 /**
  * Switches the interaction and keeps the step consistent: a value only for value interactions
- * (index type for "set by index"), an assertion only for assert, attribute / menu item only where
+ * (index type for "select by position"), an assertion only for assert, attribute / menu item only where
  * they mean something. Existing expressions are carried over.
  */
 export function withInteraction(
@@ -35,7 +35,7 @@ export function withInteraction(
   const next: UiActionStep = { ...rest, interaction };
   if (VALUE_INTERACTIONS.includes(interaction))
     next.value = {
-      type: interaction === 'setByIndex' ? 'index' : valueType,
+      type: interaction === 'selectByPosition' ? 'index' : valueType,
       expr: value?.expr ?? '',
     };
   if (interaction === 'assert')
@@ -47,7 +47,7 @@ export function withInteraction(
   return next;
 }
 
-/** Changes the value type (a no-op for actions without a value, or set by index). */
+/** Changes the value type (a no-op for actions without a value, or select by position). */
 export function withValueType(step: UiActionStep, valueType: ValueType): UiActionStep {
   if (!step.value || step.value.type === 'index') return step;
   return { ...step, value: { ...step.value, type: valueType } };

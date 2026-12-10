@@ -1,0 +1,22 @@
+# Terms SaralAutomation must never use (product names and feature terms of another vendor).
+# One term per line; matching ignores case, and spaces may also be written as nothing, -, _ or .
+# so camelCase and kebab-case spellings are caught too (e.g. "Foo Bar" also matches fooBar).
+# Checked by `pnpm brand:check` (part of `pnpm lint` and CI). Our own terms: docs/GLOSSARY.md.
+Provar
+ProvarX
+NitroX
+ProvarDX
+Quality Hub
+Test Builder
+Test Palette
+Org Browser
+Org Cache
+On Screen
+With Row
+Add & Do
+Callable Test
+Page Structure
+Field Details
+Interaction Type
+Set By Index
+Tab off

@@ -8,7 +8,7 @@ import {
   PageContextSchema,
   UiActionStepSchema,
   UiNavigateStepSchema,
-  UiOnScreenStepSchema,
+  UiPageContextStepSchema,
   describeType,
   ensureConnect,
   insertStep,
@@ -19,7 +19,7 @@ import {
   type Step,
   type Target,
   type TestCase,
-  type UiOnScreenStep,
+  type UiPageContextStep,
 } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
 import { editsFromDraft, stepFromEdits } from '@saral/steps/builder';
@@ -40,7 +40,7 @@ import { createDocumentStore, type DocumentStore } from './documents';
 export interface BuilderLike {
   page: Page;
   doStep(
-    onScreen: UiOnScreenStep,
+    pageStep: UiPageContextStep,
     step: Step,
   ): Promise<{ status: string; result: { status: string; output?: unknown } }>;
   testLocator(target: Target, page: PageContext): Promise<LocatorTestDto>;
@@ -219,12 +219,12 @@ export function createBuilderHost(deps: BuilderDeps) {
       return state(a);
     },
 
-    /** Accepted proposal → `ui.navigate` or an empty `ui.onScreen` at the page level (not run). */
+    /** Accepted proposal → `ui.navigate` or an empty `ui.pageContext` at the page level (not run). */
     acceptNav(
       input: AcceptNavInput,
       selectedId: string | null,
     ): Promise<{ test: TestCase; stepId: string }> {
-      return edit(input.kind === 'navigate' ? 'Add UI Navigate' : 'Add On-Screen', (a, test) => {
+      return edit(input.kind === 'navigate' ? 'Add UI Navigate' : 'Add Page Context', (a, test) => {
         const page = PageContextSchema.parse(input.page);
         const id = newStepId(test);
         let step: Step;
@@ -239,9 +239,9 @@ export function createBuilderHost(deps: BuilderDeps) {
             to,
           });
         } else {
-          step = UiOnScreenStepSchema.parse({
+          step = UiPageContextStepSchema.parse({
             id,
-            type: 'ui.onScreen',
+            type: 'ui.pageContext',
             connection: a.connection,
             page,
             steps: [],
@@ -285,7 +285,7 @@ export function createBuilderHost(deps: BuilderDeps) {
       if (a) await a.session.close().catch(() => undefined);
     },
 
-    /** Add (save) or Add & Do (save, then run through the engine in the Builder browser). */
+    /** Add (save) or Add & Run (save, then run through the engine in the Builder browser). */
     add(input: BuilderAddInput): Promise<BuilderAddResult> {
       return serial(async (): Promise<BuilderAddResult> => {
         const a = need();
@@ -307,16 +307,16 @@ export function createBuilderHost(deps: BuilderDeps) {
         const step = r.step;
         a.cursor = r.stepId;
         if (!input.run) return { test: r.test, stepId: r.stepId, status: 'Added', passed: null };
-        const done = await a.session.doStep(r.onScreen, step);
+        const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
         const out = done.result.output;
         if (
           passed &&
           typeof out === 'string' &&
           RECORD_ID.test(out) &&
-          isSaveDraft({ target: step.target, pageContext: r.onScreen.page })
+          isSaveDraft({ target: step.target, pageContext: r.pageStep.page })
         )
-          offerSave(r.stepId, r.onScreen.page.object ?? '', out);
+          offerSave(r.stepId, r.pageStep.page.object ?? '', out);
         return { test: r.test, stepId: r.stepId, status: done.status, passed };
       });
     },

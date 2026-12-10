@@ -37,7 +37,7 @@ export interface IpcContract {
   'connection:test': { args: [root: string, name: string]; result: OrgInfoDto };
   'connection:authorizeWeb': { args: [root: string, name: string]; result: null };
   'connection:openBrowser': { args: [root: string, name: string]; result: OpenBrowserResult };
-  /** Metadata channels take (root, connection name, �); the org cache opens on first use. */
+  /** Metadata channels take (root, connection name, �); the metadata cache opens on first use. */
   'metadata:status': { args: [root: string, conn: string]; result: MetadataStatusDto };
   'metadata:objects': { args: [root: string, conn: string]; result: ObjectSummary[] };
   'metadata:object': { args: [root: string, conn: string, object: string]; result: ObjectMeta };
@@ -96,7 +96,7 @@ export interface IpcContract {
     args: [target: Target, page: PageContext];
     result: LocatorCandidate[];
   };
-  /** Accepted navigation proposal → `ui.navigate` or an empty `ui.onScreen` (not executed). */
+  /** Accepted navigation proposal → `ui.navigate` or an empty `ui.pageContext` (not executed). */
   'builder:acceptNav': {
     args: [proposal: AcceptNavInput, selectedId: string | null];
     result: { test: TestCase; stepId: string };
@@ -113,7 +113,7 @@ export interface IpcContract {
 
 /** What the panel sends back for an accepted proposal (validated in main). */
 export interface AcceptNavInput {
-  kind: 'navigate' | 'onScreen';
+  kind: 'navigate' | 'pageContext';
   to?: NavigateTarget | undefined;
   page: PageContext;
 }
@@ -142,7 +142,7 @@ export interface BuilderAddInput {
   wrap: boolean;
   /** Insertion point in the test tree. */
   selectedId: string | null;
-  /** Add & Do: execute through the engine after saving. */
+  /** Add & Run: execute through the engine after saving. */
   run: boolean;
 }
 
@@ -325,7 +325,7 @@ export const bridgeChannels = {
   deleteConnection: 'connection:delete',
   testConnection: 'connection:test',
   authorizeConnection: 'connection:authorizeWeb',
-  openOrgBrowser: 'connection:openBrowser',
+  openMetadataExplorer: 'connection:openBrowser',
   metadataStatus: 'metadata:status',
   metadataObjects: 'metadata:objects',
   metadataObject: 'metadata:object',

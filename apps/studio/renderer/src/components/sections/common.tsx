@@ -4,7 +4,7 @@ import type { ValueType } from '@saral/recorder';
 
 export const INTERACTION_LABEL: Record<Interaction, string> = {
   set: 'Set',
-  setByIndex: 'Set by index',
+  selectByPosition: 'Select by position',
   clear: 'Clear',
   read: 'Read',
   assert: 'Assert',

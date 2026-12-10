@@ -177,7 +177,7 @@ describe('runner', () => {
 });
 
 describe('variables', () => {
-  it('looks up test → callable → plan → env; case-insensitive fallback', () => {
+  it('looks up test → reusable → plan → env; case-insensitive fallback', () => {
     const v = new VariableStore({ env: { a: 'env', b: 'env' }, plan: { a: 'plan' } });
     v.set('a', 'test');
     expect(v.get('a')).toBe('test');

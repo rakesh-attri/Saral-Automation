@@ -13,8 +13,8 @@ F011,Git stage / commit / push / switch branch from the IDE,projects,should,yes,
 F012,Git merge-conflict resolution view,projects,could,yes,no,,M13
 F013,Explorer filters (recent / favourites / search),projects,could,yes,no,,M9
 F014,Editor tabs and side-by-side split editors,projects,should,yes,no,M7.1 has one editor + properties panel,M9
-F015,Project validation / recompile (lint all files),projects,should,yes,partial,zod validation on load/save; `saral lint` not built,M11
-F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,no,deferred from M3,M10
+F015,Project validation / recompile (lint all files),projects,should,yes,yes,"M7.5 Validate Project (Studio header; project:validate): schema errors, connection names (steps, Run as user), fields against every Metadata Cache, legacy ids in files; results open the step. `saral lint` (CLI) in M11",M7.5
+F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,partial,"M7.5 Find Usages for fields (Metadata Explorer right-click) and connections (Connections panel): ui.action targets, sf.create fields, sf.query SOQL, Run as user, environments; unsaved edits count. Reusable tests (M8) and page objects (M10) when they exist",M7.5
 F017,Rename or move a page object updates every reference,projects,should,yes,no,,M10
 F018,Dark theme,projects,could,yes,no,,M12
 F019,Salesforce OAuth web-server flow connection,connections,must,yes,yes,M2 PKCE + loopback,done
@@ -24,7 +24,7 @@ F022,Username + password + security token login,connections,should,yes,skip,deli
 F023,Custom My Domain / sandbox vs production login host,connections,must,yes,yes,M2,done
 F024,Test connection result card,connections,must,yes,yes,M2,done
 F025,Run as another user via an admin connection (log-on-as),connections,must,yes,yes,"M7.5 auth: runAs (runAs: { via, user }): frontdoor with the admin session, then log-in-as-user, page user checked before steps; API via the user's browser session, metadata via admin; Studio form, test, open browser, Saral Recorder; e2e m7.5-run-as passed (second admin as the user; no Standard User in the Dev org)",M7.5
-F026,Experience Cloud / community user connection,connections,should,yes,no,deferred from M2,M10
+F026,Experience Cloud / community user connection,connections,should,yes,partial,"M7.5 runAs.site: Run as user into an Experience Cloud site as a member (site log-in-as path, waits for the site home). Not verified against an org: the Dev org has no site (enabling Digital Experiences cannot be undone); e2e m7.5-site-user runs when SARAL_SF_SITE / SARAL_SF_SITE_USER are set",M7.5
 F027,Legacy customer-portal user connection,connections,could,yes,no,,M10
 F028,Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13
 F029,Per-environment connection overrides,connections,must,yes,yes,M7.5 environments/<env>.yaml overrides: { <connection>: {…} } applied when the engine resolves a connection; Studio Connections → Per environment editor; renames/deletes keep overrides in sync,M7.5
@@ -45,25 +45,25 @@ F043,Vendor-hosted parallel execution grid,connections,could,yes,skip,their host
 F044,Proxy profiles (HTTP SOCKS PAC) with connectivity test,settings,should,yes,no,spec §8.8,M11
 F045,Secrets kept out of project files,secrets,must,yes,yes,ours: OS keychain via keytar (theirs: encrypted file in project),done
 F046,Secrets from env vars in CI (CLI > env > project precedence),secrets,must,yes,yes,M7.5 EnvSecretStore: SARAL_SECRET_<REF>_<KEY> env vars win over the keychain (engine/CLI default); values read are redacted in logs and results; CLI flag layer in M11,M7.5
-F047,Password-type variables masked in expressions logs and reports,secrets,should,yes,partial,RunContext redacts secrets; no password variable type,M8
+F047,Password-type variables masked in expressions logs and reports,secrets,should,yes,yes,"M7.5 Password variable { type: password, key } in test parameters / environment variables; value from the keychain (ref variables) or SARAL_SECRET_VARIABLES_<KEY>; *** in logs, step labels, outputs and result variables; Studio stores values (Connections panel)",M7.5
 F048,Org metadata cache,metadata,must,yes,yes,M3 SQLite per org,done
 F049,Reload cache: reconnect / refresh changed / reload all,metadata,must,yes,yes,M3,done
 F050,Metadata Explorer (objects fields record types layouts actions),metadata,must,yes,yes,M3,done
-F051,Drag an object or field from the Metadata Explorer into a test,metadata,should,yes,no,deferred from M3; creates API / UI steps,M8
+F051,Drag an object or field from the Metadata Explorer into a test,metadata,should,yes,partial,"M7.5 Field drop: drag a field from the Metadata Explorer (docked in the test editor) onto a UI Page Context for its object → ui.action set with an sfField target, no selector. API-step variants and dragging objects wait for M8",M7.5
 F052,Record data explorer (browse records → API step),metadata,could,yes,no,,M13
 F053,Extra metadata downloads (reports etc.),metadata,could,yes,no,,M13
-F054,Non-English org labels (one test across locales),metadata,should,yes,partial,locale date/number formats done; label-language matching untested,M10
+F054,Non-English org labels (one test across locales),metadata,should,yes,yes,M7.5 the Metadata Cache records the user language and refetches labels when it changes; e2e m7.5-language: English Lead test passes with the Dev org user in German,M7.5
 F055,Record steps by right-click on the live app,builder,must,yes,yes,M6,done
 F056,Draft step editor (page / field / interaction / value),builder,must,yes,yes,M6 five sections,done
 F057,Add vs Add & Run (Enter = Add & Run),builder,must,yes,yes,M6,done
 F058,Record navigation as Navigate / UI Page Context steps,builder,should,yes,yes,M6.1,done
 F059,Record button clicks and store new record id,builder,should,yes,yes,M6.1,done
 F060,Refresh / reselect locators with ranked candidates,builder,must,yes,yes,M6 listCandidates + Test locator,done
-F061,Edit an existing step and re-run it (re-run an edited step),builder,should,yes,no,,M9
+F061,Edit an existing step and re-run it (re-run an edited step),builder,should,yes,yes,M7.5 Re-run Step (builder:rerun): step tree action loads a ui.action into the Saral Recorder; Save / Save & Run (Enter) replace it in place as one undo entry and run it in the same browser,M7.5
 F062,Map an unknown element to a new page-object field from the builder,builder,must,yes,no,deferred from M6,M10
 F063,Record on non-Salesforce pages,builder,should,yes,no,,M10
 F064,Debug inside the builder (breakpoints step to step back pause on error),builder,must,yes,no,spec §6.5,M9
-F065,Variables and step-output view in the builder,builder,should,yes,no,spec §6.5,M9
+F065,Variables and step-output view in the builder,builder,should,yes,yes,"M7.5 Variables panel in the Saral Recorder: name, scope, value (Password variables ***) and the last step output; test parameters loaded into the session",M7.5
 F066,Add all (or all required) fields of a screen in one go,builder,could,yes,no,theirs is AI; ours can be metadata-driven,M10
 F067,Multi-select / group / drag / clone / disable / delete steps,editing,must,yes,yes,M7,done
 F068,Searchable step palette,editing,must,yes,yes,M7,done
@@ -73,8 +73,8 @@ F071,Collapsible step tree,editing,should,yes,yes,M7.1,done
 F072,Connect step,ui steps,must,yes,yes,M5 ui.connect,done
 F073,UI Page Context container (object / mode / record type / record id),ui steps,must,yes,yes,M5 ui.pageContext,done
 F074,UI Page Context navigate modes (never / always / only if URL differs),ui steps,should,yes,yes,M7.5 ui.pageContext navigate: never | always | ifUrlDiffers; record pages open page.recordId (default {RecordId}),M7.5
-F075,Window handling (switch to main / newest window; close; maximize),ui steps,should,yes,no,,M10
-F076,Automatic iframe handling,ui steps,should,yes,partial,recorder spans frames; engine frame scoping partial,M10
+F075,Window handling (switch to main / newest window; close; maximize),ui steps,should,yes,yes,M7.5 type: ui.window (UI Window): main / newest (waits for the new window) / close / maximize; e2e m7.5-ui-steps,M7.5
+F076,Automatic iframe handling,ui steps,should,yes,yes,M7.5 Frame scope: ui.action frame { url } (path) from the recorder; locators and the Engine resolve inside that frame; classic input buttons captured; e2e: step recorded in the Custom Settings Setup frame replays,M7.5
 F077,Navigate refresh / back / forward,ui steps,should,yes,yes,M7.5 ui.navigate to.kind refresh / back / forward,M7.5
 F078,Set / click / clear / check field,ui steps,must,yes,yes,M5 ui.action,done
 F079,Select picklist option by position,ui steps,should,yes,yes,M4/M5,done
@@ -83,13 +83,13 @@ F081,Inline edit on record detail,ui steps,should,yes,yes,M4 follow-up Dynamic F
 F082,Press Tab / Enter after set,ui steps,must,yes,yes,M5 flags,done
 F083,Download a file into a variable (parsed PDF / text / raw),ui steps,should,yes,no,,M13
 F084,Assert field state (visible enabled read-only required),ui steps,must,yes,yes,M5 assert state,done
-F085,Assert field validation message / picklist options / focused / in view,ui steps,should,yes,no,,M8
-F086,Assert page messages (toasts / page errors),ui steps,should,yes,no,,M8
+F085,Assert field validation message / picklist options / focused / in view,ui steps,should,yes,yes,"M7.5 Assert state / Read attribute: focused, inView, validationMessage, picklistOptions (vs the Metadata Cache unless expected given); e2e m7.5-ui-steps",M7.5
+F086,Assert page messages (toasts / page errors),ui steps,should,yes,yes,"M7.5 type: ui.pageMessage (Page Message): toast (recorded in the page, so a closed toast still counts) or page error, assert operators, dismiss; e2e m7.5-ui-steps",M7.5
 F087,Fill many fields from a data row or list,ui steps,should,yes,no,,M8
 F088,Handle browser alert / confirm by expected message,ui steps,should,yes,yes,"M7.5 type: ui.dialog (Handle Dialog): accept / dismiss the next native dialog, expectedMessage check fails the raising step with both texts, promptText",M7.5
 F089,Row Scope on list views and related lists (row number or where-condition + auto-paginate),ui steps,must,yes,no,spec M10,M10
 F090,Assert table column values / visibility / heading,ui steps,should,yes,no,,M10
-F091,Console apps (primary / secondary tab context; close leftover tabs),ui steps,should,yes,partial,locators scope to active sub-tab,M10
+F091,Console apps (primary / secondary tab context; close leftover tabs),ui steps,should,yes,yes,"M7.5 page.consoleTab primary | subtab on UI Page Context; type: ui.closeTabs (Close Console Tabs, all | subtabs); e2e m7.5-console in the Sales Console",M7.5
 F092,Visualforce pages,ui steps,must,yes,no,spec M10,M10
 F093,Custom LWC components (shadow DOM),ui steps,must,yes,partial,open shadow pierced for standard components; no custom-component mapping,M10
 F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,no,,M10
@@ -104,11 +104,11 @@ F102,Break,control flow,should,yes,no,,M8
 F103,Fail test with message,control flow,should,yes,no,,M8
 F104,Finally (always-run cleanup block),control flow,must,yes,no,,M8
 F105,Sleep step,control flow,should,yes,yes,M7.5 type: sleep (ms) step in the Step Library (Control flow),M7.5
-F106,Wait For condition (poll attempts + interval),control flow,should,yes,no,,M8
+F106,Wait For condition (poll attempts + interval),control flow,should,yes,yes,"M7.5 type: waitUntil (Wait until): condition expression, attempts, intervalMs; fails naming the condition and last value",M7.5
 F107,Assert step,control flow,must,yes,yes,M5 equals contains matches not empty,done
-F108,Assert numeric less-than / greater-than and regex/case modifiers,control flow,should,yes,yes,"M7.5 lessThan/lessOrEqual/greaterThan/greaterOrEqual with locale numbers (locale, default en-US) and ignoreCase on Assert steps and ui.action asserts",M7.5
+F108,Assert numeric less-than / greater-than and regex/case modifiers,control flow,should,yes,yes,"M7.5 lessThan/lessOrEqual/greaterThan/greaterOrEqual with locale numbers (locale, default en-US) and ignoreCase on Assert steps and ui.action asserts; Ignore case / Number locale in the Saral Recorder Action section",M7.5
 F109,Set Values with scopes,control flow,must,yes,yes,M5 test/reusable/plan/env,done
-F110,Result scope per step (run / folder / test / group / step),control flow,should,yes,partial,four scopes today,M8
+F110,Result scope per step (run / folder / test / group / step),control flow,should,yes,partial,M7.5 Result scope: step and group frames plus test / reusable / plan / env; options.saveScope and Set Values scope. Run and folder scopes wait for the runner (M9/M11),M7.5
 F111,reusable tests with input / output parameters,control flow,must,yes,no,,M8
 F112,Call step created by dragging a reusable test,control flow,should,yes,no,,M8
 F113,Test-level error mode (skip test / continue / inherit),control flow,should,yes,yes,M7.5 test onError: inherit | skip | continue (RunOptions.onError is the inherited value; default skip),M7.5
@@ -126,7 +126,7 @@ F124,String steps: regex match / replace / split,data,should,yes,yes,M7.5 RegexM
 F125,List Compare (match / compare / ignore columns),data,should,yes,no,,M8
 F126,Expression functions (Count DateAdd DateFormat DateParse NumberFormat Round String* UniqueId IsSorted Not GetEnvironmentVariable TestCaseName),data,must,yes,yes,M5 chevrotain parser,done
 F127,Run-introspection functions (selected env / test path / outcome / errors),data,should,yes,partial,M7.5 EnvironmentName() and TestPath(); outcome and errors functions wait for the runner,M9
-F128,Expression editor with content assist,data,should,yes,partial,value editor lists functions; no Monaco autocomplete yet,M9
+F128,Expression editor with content assist,data,should,yes,yes,"M7.5 Content assist in expression fields: variables in scope, functions, TODAY/NOW, cached field names; inline parse errors before save",M7.5
 F129,API create record,sf api,must,yes,yes,M5 sf.create,done
 F130,API read record by id (+ assert fields),sf api,should,yes,no,,M8
 F131,API update record,sf api,must,yes,no,,M8

@@ -1,7 +1,9 @@
 # M7.5 backfill: gaps in areas built in M0–M7
 
 Source: `replica/features.csv` (215 rows) and `replica/parity.md`, checked against the code on
-`master` @ 9808097 on 2026-12-10. Plan only. Nothing here is built yet.
+`master` @ 9808097 on 2026-12-10.
+
+**Status (2026-12-10, branch `m7.5-backfill`):** every row is built. Done: 23. Partial: F016, F026, F051, F110, F127 (see `replica/build-log.md`). F026 has no org check, because the Dev org has no Experience Cloud site.
 
 **Feature id** = the `id` column of `features.csv` (`F001`–`F215`, stable; new rows take the next
 free id rather than renumbering).

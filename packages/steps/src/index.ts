@@ -13,6 +13,7 @@ import { setValues } from './set-values/execute';
 import { sleep } from './sleep/execute';
 import { uiAction } from './ui-action/execute';
 import { uiConnect } from './ui-connect/execute';
+import { uiDialog } from './ui-dialog/execute';
 import { uiNavigate } from './ui-navigate/execute';
 import { uiPageContext } from './ui-page-context/execute';
 
@@ -29,9 +30,10 @@ export {
   assert,
   group,
   sleep,
+  uiDialog,
 };
-export { navigatePath } from './ui-navigate/execute';
-export { urlMatches, RECORD_URL } from './ui-page-context/execute';
+export { navigatePath, openTarget, isHistoryTarget } from './ui-navigate/execute';
+export { urlMatches, urlDiffers, pageTarget, RECORD_URL } from './ui-page-context/execute';
 export { stateOf, waitForSave } from './ui-action/execute';
 export { plainRecords, idList } from './sf-api';
 export type { StepUi } from './types';
@@ -49,7 +51,8 @@ export function builtinRegistry(): ExecutorRegistry {
     .register(setValues)
     .register(assert)
     .register(group)
-    .register(sleep);
+    .register(sleep)
+    .register(uiDialog);
 }
 
 /** `runTest(path, env)` with the built-in steps. */

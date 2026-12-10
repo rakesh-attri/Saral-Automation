@@ -134,6 +134,9 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
       await waitFor('before');
       const run = executor.execute(step, ctx);
       const outcome = (isContainer ? await run : await withTimeout(run, timeoutMs)) ?? {};
+      // A dialog this step raised did not match its Handle Dialog step.
+      const dialogError = isContainer ? null : ctx.takeDialogError();
+      if (dialogError) throw dialogError;
       if (outcome.children) result.children = outcome.children;
       if (outcome.output !== undefined) {
         result.output = outcome.output;
@@ -150,7 +153,7 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
       break;
     } catch (e) {
       result.status = 'failed';
-      result.error = toError(e, ctx);
+      result.error = toError((isContainer ? null : ctx.takeDialogError()) ?? e, ctx);
       if (attempt > retries) break;
       ctx.log(`${step.id}: attempt ${attempt} failed (${result.error.message}); retrying`);
       await sleep(ctx.settings.retryDelayMs);

@@ -412,6 +412,7 @@ const TYPE_TITLES: Record<StepType, string> = {
   setValues: 'Set Values',
   assert: 'Assert',
   sleep: 'Sleep',
+  'ui.dialog': 'Handle Dialog',
 };
 
 export function describeType(type: StepType): string {
@@ -473,6 +474,7 @@ export function defaultStep(
     setValues: { values: [{ name: 'myVariable', expr: '' }] },
     assert: { actual: '{myVariable}', op: 'equals', expected: '' },
     sleep: { ms: 1000 },
+    'ui.dialog': { response: 'accept' },
   };
   return StepSchema.parse({ id, type, ...input[type] });
 }

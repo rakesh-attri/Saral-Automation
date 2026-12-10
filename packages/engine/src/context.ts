@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Page } from 'playwright';
+import type { Dialog, Page } from 'playwright';
 import {
   connect,
   connectedFromSession,
@@ -100,6 +100,8 @@ export class RunContext {
   private readonly conns = new Map<string, ConnState>();
   private readonly secretValues = new Set<string>();
   private readonly init: ContextInit;
+  /** Failure from a Handle Dialog answer, reported by the step that raised the dialog. */
+  private dialogError: Error | null = null;
   logs: string[] = [];
 
   constructor(init: ContextInit) {
@@ -284,6 +286,37 @@ export class RunContext {
   requireActiveConnection(): string {
     if (!this.activeConnection) throw new Error('No active UI connection');
     return this.activeConnection;
+  }
+
+  // ---- dialogs -----------------------------------------------------------------------------
+
+  /**
+   * Handle Dialog: answers the next native dialog on `page`. `check` runs synchronously when the
+   * dialog opens and returns an error to fail the raising step with (the dialog is then dismissed).
+   */
+  handleNextDialog(
+    page: Page,
+    check: (d: Dialog) => Error | null,
+    answer: (d: Dialog) => Promise<void>,
+  ): void {
+    page.once('dialog', (d) => {
+      const err = check(d);
+      if (err) {
+        this.dialogError = err;
+        void d.dismiss().catch(() => undefined);
+        return;
+      }
+      answer(d).catch((e: unknown) => {
+        this.dialogError = e instanceof Error ? e : new Error(String(e));
+      });
+    });
+  }
+
+  /** The pending Handle Dialog failure, once. */
+  takeDialogError(): Error | null {
+    const e = this.dialogError;
+    this.dialogError = null;
+    return e;
   }
 
   // ---- children ----------------------------------------------------------------------------

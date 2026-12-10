@@ -11,6 +11,7 @@ import {
   type TestCase,
   type TreeOp,
 } from '@saral/model';
+import { describeNavigateTarget } from '@saral/steps/ui';
 
 const MODE_LABEL = { new: 'New', edit: 'Edit', view: 'View', clone: 'Clone' } as const;
 
@@ -51,22 +52,8 @@ export function describeStep(s: Step): string {
     }
     case 'ui.connect':
       return `Connect: ${s.connection}`;
-    case 'ui.navigate': {
-      const t = s.to;
-      const where =
-        t.kind === 'app'
-          ? `app ${t.app}`
-          : t.kind === 'objectHome'
-            ? `${t.object} home`
-            : t.kind === 'list'
-              ? `${t.object} list${t.filter ? ` (${t.filter})` : ''}`
-              : t.kind === 'new'
-                ? `new ${t.object}`
-                : t.kind === 'record'
-                  ? `${t.object} ${t.recordId} (${t.mode})`
-                  : t.url;
-      return `Navigate: ${where}`;
-    }
+    case 'ui.navigate':
+      return `Navigate: ${describeNavigateTarget(s.to)}`;
     case 'sf.create':
       return `Create ${s.object} (${s.connection})`;
     case 'sf.query':
@@ -79,6 +66,8 @@ export function describeStep(s: Step): string {
       return `Assert ${s.actual} ${s.op}${s.expected !== undefined ? ` "${s.expected}"` : ''}`;
     case 'sleep':
       return `Sleep ${s.ms} ms`;
+    case 'ui.dialog':
+      return `Handle dialog: ${s.response}${s.expectedMessage !== undefined ? ` "${s.expectedMessage}"` : ''}`;
   }
 }
 

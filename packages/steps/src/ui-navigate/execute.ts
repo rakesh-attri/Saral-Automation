@@ -5,9 +5,17 @@ import { describe, schema } from './schema';
 
 const ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 
+/** Targets that open a URL (everything except the history targets). */
+export type UrlTarget = Exclude<NavigateTarget, { kind: 'refresh' | 'back' | 'forward' }>;
+
+export const isHistoryTarget = (
+  to: NavigateTarget,
+): to is Extract<NavigateTarget, { kind: 'refresh' | 'back' | 'forward' }> =>
+  to.kind === 'refresh' || to.kind === 'back' || to.kind === 'forward';
+
 /** Lightning path for a navigation target (values already evaluated). */
 export function navigatePath(
-  to: NavigateTarget,
+  to: UrlTarget,
   values: { recordId?: string; url?: string; recordTypeId?: string | null; appId?: string } = {},
 ): string {
   switch (to.kind) {
@@ -86,42 +94,72 @@ export async function settleNewRecordModal(
     .waitFor({ timeout: timeoutMs });
 }
 
+/**
+ * Opens a URL target in the page: evaluates its expressions, resolves app / record type ids, steps
+ * through the new-record modal, and waits for Lightning to settle. Logs `goto <path>`.
+ */
+export async function openTarget(
+  ctx: RunContext,
+  page: Page,
+  connection: string,
+  to: UrlTarget,
+  timeoutMs: number,
+): Promise<string> {
+  const values: Parameters<typeof navigatePath>[1] = {};
+  if (to.kind === 'record') values.recordId = ctx.text(to.recordId).trim();
+  if (to.kind === 'url') values.url = ctx.text(to.url).trim();
+  if (to.kind === 'app') {
+    const app = ctx.text(to.app).trim();
+    if (!QUALIFIED_APP.test(app)) values.appId = await appId(ctx, connection, app);
+  }
+  if (to.kind === 'new' && to.recordType)
+    values.recordTypeId = await recordTypeId(ctx, connection, to.object, ctx.text(to.recordType));
+  const target = new URL(
+    navigatePath(to, values),
+    page.url().startsWith('http') ? page.url() : undefined,
+  );
+  ctx.log(`goto ${target.pathname}${target.search}`);
+  await page.goto(target.toString(), { timeout: timeoutMs });
+  if (target.pathname.startsWith('/lightning'))
+    await page.waitForURL(/\/lightning\//, { timeout: timeoutMs });
+  if (to.kind === 'new')
+    await settleNewRecordModal(page, timeoutMs, to.recordType ? ctx.text(to.recordType) : null);
+  await lightningIdle(page, { timeoutMs: Math.min(timeoutMs, 15_000) });
+  return page.url();
+}
+
+/** Navigate history: reload, back or forward (Lightning moves within one document, so no response is expected). */
+async function moveInHistory(
+  ctx: RunContext,
+  page: Page,
+  kind: 'refresh' | 'back' | 'forward',
+  timeoutMs: number,
+): Promise<string> {
+  const before = page.url();
+  ctx.log(kind === 'refresh' ? 'reload' : `history ${kind}`);
+  if (kind === 'refresh') await page.reload({ timeout: timeoutMs });
+  else {
+    if (kind === 'back') await page.goBack({ timeout: timeoutMs });
+    else await page.goForward({ timeout: timeoutMs });
+    // Same-document moves resolve before the URL changes; give it a moment to update.
+    await page
+      .waitForURL((u) => u.toString() !== before, { timeout: Math.min(timeoutMs, 5_000) })
+      .catch(() => ctx.log(`history ${kind}: the URL did not change`));
+  }
+  await page.waitForLoadState('domcontentloaded', { timeout: timeoutMs });
+  await lightningIdle(page, { timeoutMs: Math.min(timeoutMs, 15_000) });
+  return page.url();
+}
+
 export const uiNavigate: StepExecutor<UiNavigateStep> = {
   type: 'ui.navigate',
   schema,
   describe,
   async execute(step, ctx) {
     const page = await ctx.useConnection(step.connection);
-    const to = step.to;
-    const values: Parameters<typeof navigatePath>[1] = {};
-    if (to.kind === 'record') values.recordId = ctx.text(to.recordId).trim();
-    if (to.kind === 'url') values.url = ctx.text(to.url).trim();
-    if (to.kind === 'app') {
-      const app = ctx.text(to.app).trim();
-      if (!QUALIFIED_APP.test(app)) values.appId = await appId(ctx, step.connection, app);
-    }
-    if (to.kind === 'new' && to.recordType)
-      values.recordTypeId = await recordTypeId(
-        ctx,
-        step.connection,
-        to.object,
-        ctx.text(to.recordType),
-      );
-    const target = new URL(
-      navigatePath(to, values),
-      page.url().startsWith('http') ? page.url() : undefined,
-    );
-    ctx.log(`goto ${target.pathname}${target.search}`);
-    await page.goto(target.toString(), { timeout: step.waits.timeoutMs });
-    if (target.pathname.startsWith('/lightning'))
-      await page.waitForURL(/\/lightning\//, { timeout: step.waits.timeoutMs });
-    if (to.kind === 'new')
-      await settleNewRecordModal(
-        page,
-        step.waits.timeoutMs,
-        to.recordType ? ctx.text(to.recordType) : null,
-      );
-    await lightningIdle(page, { timeoutMs: Math.min(step.waits.timeoutMs, 15_000) });
-    return { output: page.url() };
+    const url = isHistoryTarget(step.to)
+      ? await moveInHistory(ctx, page, step.to.kind, step.waits.timeoutMs)
+      : await openTarget(ctx, page, step.connection, step.to, step.waits.timeoutMs);
+    return { output: url };
   },
 };

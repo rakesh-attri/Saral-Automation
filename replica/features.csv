@@ -72,10 +72,10 @@ F070,Schema-driven step properties panel,editing,must,yes,yes,M7.1,done
 F071,Collapsible step tree,editing,should,yes,yes,M7.1,done
 F072,Connect step,ui steps,must,yes,yes,M5 ui.connect,done
 F073,UI Page Context container (object / mode / record type / record id),ui steps,must,yes,yes,M5 ui.pageContext,done
-F074,UI Page Context navigate modes (never / always / only if URL differs),ui steps,should,yes,partial,we use a separate Navigate step,M8
+F074,UI Page Context navigate modes (never / always / only if URL differs),ui steps,should,yes,yes,M7.5 ui.pageContext navigate: never | always | ifUrlDiffers; record pages open page.recordId (default {RecordId}),M7.5
 F075,Window handling (switch to main / newest window; close; maximize),ui steps,should,yes,no,,M10
 F076,Automatic iframe handling,ui steps,should,yes,partial,recorder spans frames; engine frame scoping partial,M10
-F077,Navigate refresh / back / forward,ui steps,should,yes,partial,ui.navigate has app/objectHome/new/record/list/url only,M8
+F077,Navigate refresh / back / forward,ui steps,should,yes,yes,M7.5 ui.navigate to.kind refresh / back / forward,M7.5
 F078,Set / click / clear / check field,ui steps,must,yes,yes,M5 ui.action,done
 F079,Select picklist option by position,ui steps,should,yes,yes,M4/M5,done
 F080,Hover / double-click / right-click menu / drag-to / upload,ui steps,should,yes,yes,M5,done
@@ -86,7 +86,7 @@ F084,Assert field state (visible enabled read-only required),ui steps,must,yes,y
 F085,Assert field validation message / picklist options / focused / in view,ui steps,should,yes,no,,M8
 F086,Assert page messages (toasts / page errors),ui steps,should,yes,no,,M8
 F087,Fill many fields from a data row or list,ui steps,should,yes,no,,M8
-F088,Handle browser alert / confirm by expected message,ui steps,should,yes,partial,click-and-confirm/cancel handles native dialogs; no standalone step,M8
+F088,Handle browser alert / confirm by expected message,ui steps,should,yes,yes,"M7.5 type: ui.dialog (Handle Dialog): accept / dismiss the next native dialog, expectedMessage check fails the raising step with both texts, promptText",M7.5
 F089,Row Scope on list views and related lists (row number or where-condition + auto-paginate),ui steps,must,yes,no,spec M10,M10
 F090,Assert table column values / visibility / heading,ui steps,should,yes,no,,M10
 F091,Console apps (primary / secondary tab context; close leftover tabs),ui steps,should,yes,partial,locators scope to active sub-tab,M10

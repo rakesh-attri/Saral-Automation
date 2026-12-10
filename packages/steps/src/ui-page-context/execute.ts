@@ -1,7 +1,8 @@
 import type { Page } from 'playwright';
-import { lightningIdle, type StepExecutor } from '@saral/engine';
+import { id15, lightningIdle, type RunContext, type StepExecutor } from '@saral/engine';
 import { activeScope } from '@saral/locators';
 import type { PageContext, UiPageContextStep } from '@saral/model';
+import { openTarget, type UrlTarget } from '../ui-navigate/execute';
 import { describe, describePage, schema } from './schema';
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -46,6 +47,91 @@ export function urlMatches(p: PageContext, url: string, modalOpen: boolean): boo
   }
 }
 
+/**
+ * Where Page Context navigate goes for a page context. Record pages need the record id (from
+ * `page.recordId`, default `{RecordId}`), already evaluated.
+ */
+export function pageTarget(p: PageContext, recordId: string | null): UrlTarget {
+  const object = p.object;
+  const need = (what: string) =>
+    new Error(`Page Context navigate cannot open ${describePage(p)}: ${what}`);
+  switch (p.kind) {
+    case 'sfRecord':
+      if (!object) throw need('no object');
+      if ((p.mode ?? 'view') === 'new')
+        return { kind: 'new', object, recordType: p.recordType ?? null };
+      if (p.mode === 'clone')
+        throw need('clone forms open from a record; add the steps that open one');
+      if (!recordId) throw need('no record id; set page.recordId');
+      return { kind: 'record', object, recordId, mode: p.mode === 'edit' ? 'edit' : 'view' };
+    case 'sfList':
+      if (!object) throw need('no object');
+      return { kind: 'list', object };
+    case 'sfHome':
+      return object ? { kind: 'objectHome', object } : { kind: 'url', url: '/lightning/page/home' };
+    case 'sfApp':
+      if (!p.app) throw need('no app');
+      return { kind: 'app', app: p.app };
+    case 'vf':
+      if (!p.page) throw need('no Visualforce page name');
+      return { kind: 'url', url: `/apex/${p.page}` };
+    case 'community':
+    case 'pageObject':
+      throw need('no URL rule for this page kind; add a UI Navigate step');
+  }
+}
+
+/** `ifUrlDiffers`: whether the browser is on a different page than the page context (or record). */
+export function urlDiffers(
+  p: PageContext,
+  url: string,
+  modalOpen: boolean,
+  recordId: string | null,
+): boolean {
+  if (urlMatches(p, url, modalOpen) === false) return true;
+  if (p.kind === 'sfRecord' && recordId && p.mode !== 'new' && p.mode !== 'clone') {
+    const current = RECORD_URL.exec(new URL(url).pathname)?.[2];
+    return !current || id15(current) !== id15(recordId);
+  }
+  return false;
+}
+
+const RECORD_PAGE = (p: PageContext) =>
+  p.kind === 'sfRecord' && p.mode !== 'new' && p.mode !== 'clone';
+
+/** Page Context navigate: opens the page first when the step asks for it. */
+async function navigateIfNeeded(
+  step: UiPageContextStep,
+  ctx: RunContext,
+  page: Page,
+): Promise<void> {
+  const mode = step.navigate ?? 'never';
+  if (mode === 'never') return;
+  let recordId: string | null = null;
+  if (RECORD_PAGE(step.page)) {
+    try {
+      recordId = ctx.text(step.page.recordId ?? '{RecordId}').trim() || null;
+    } catch (e) {
+      // No record id yet: fine while the record is already open; else pageTarget explains.
+      ctx.log(`page record: ${(e as Error).message}`);
+    }
+  }
+  if (mode === 'ifUrlDiffers') {
+    const modalOpen = (await activeScope(page)).kind === 'modal';
+    if (!urlDiffers(step.page, page.url(), modalOpen, recordId)) {
+      ctx.log(`already on ${describePage(step.page)}; not navigating`);
+      return;
+    }
+  }
+  await openTarget(
+    ctx,
+    page,
+    step.connection,
+    pageTarget(step.page, recordId),
+    ctx.settings.actionTimeoutMs,
+  );
+}
+
 async function waitForPage(page: Page, p: PageContext, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -66,6 +152,7 @@ export const uiPageContext: StepExecutor<UiPageContextStep> = {
   describe,
   async execute(step, ctx) {
     const page = await ctx.useConnection(step.connection);
+    await navigateIfNeeded(step, ctx, page);
     await waitForPage(page, step.page, ctx.settings.actionTimeoutMs);
     const rec = RECORD_URL.exec(new URL(page.url()).pathname);
     if (rec?.[2]) ctx.setVar('RecordId', rec[2]);

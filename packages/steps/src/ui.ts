@@ -12,6 +12,7 @@ import { ui as setValuesUi } from './set-values/ui';
 import { ui as assertUi } from './assert/ui';
 import { ui as groupUi } from './group/ui';
 import { ui as sleepUi } from './sleep/ui';
+import { ui as uiDialogUi } from './ui-dialog/ui';
 
 export type { StepUi } from './types';
 export {
@@ -26,6 +27,7 @@ export {
   assertUi,
   groupUi,
   sleepUi,
+  uiDialogUi,
 };
 
 /** Every step type the step palette offers, in palette order. */
@@ -34,6 +36,7 @@ export const stepUis: readonly StepUi<Step>[] = [
   uiNavigateUi,
   uiPageContextUi,
   uiActionUi,
+  uiDialogUi,
   sfCreateUi,
   sfQueryUi,
   sfDeleteUi,
@@ -43,3 +46,4 @@ export const stepUis: readonly StepUi<Step>[] = [
   sleepUi,
   // Cast: each descriptor is typed for its own step; the palette only reads type/title/category.
 ] as unknown as readonly StepUi<Step>[];
+export { describeTarget as describeNavigateTarget } from './ui-navigate/schema';

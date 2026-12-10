@@ -22,6 +22,8 @@ export const PageContextSchema = z.strictObject({
   app: z.string().optional(),
   page: z.string().optional(),
   pageObject: PageObjectRefSchema.optional(),
+  /** Page record: expression for the record a record page opens when navigating (`{RecordId}`). */
+  recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{RecordId}' }).optional(),
 });
 export type PageContext = z.infer<typeof PageContextSchema>;
 
@@ -230,6 +232,10 @@ export const NavigateTargetSchema = z.discriminatedUnion('kind', [
     mode: z.enum(['view', 'edit']).default('view'),
   }),
   z.strictObject({ kind: z.literal('url'), url: z.string().min(1) }),
+  // Navigate history: reload, or go back / forward in the browser history.
+  z.strictObject({ kind: z.literal('refresh') }),
+  z.strictObject({ kind: z.literal('back') }),
+  z.strictObject({ kind: z.literal('forward') }),
 ]);
 export type NavigateTarget = z.infer<typeof NavigateTargetSchema>;
 
@@ -306,6 +312,19 @@ export const AssertStepSchema = z.strictObject({
 });
 export type AssertStep = z.infer<typeof AssertStepSchema>;
 
+/** Handle Dialog: answers the next native dialog (alert / confirm / prompt) a later step raises. */
+export const UiDialogStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.dialog'),
+  response: z.enum(['accept', 'dismiss']).default('accept'),
+  /** Expression; the dialog's message must equal it (trimmed), else the raising step fails. */
+  expectedMessage: z.string().meta({ title: 'Expected message' }).optional(),
+  /** Expression typed into a prompt dialog before accepting. */
+  promptText: z.string().meta({ title: 'Prompt text' }).optional(),
+  ...common,
+});
+export type UiDialogStep = z.infer<typeof UiDialogStepSchema>;
+
 /** Longest Sleep (1 hour); the step timeout default sits above it. */
 export const MAX_SLEEP_MS = 3_600_000;
 
@@ -332,7 +351,12 @@ export type LeafStep =
   | SfDeleteStep
   | SetValuesStep
   | AssertStep
-  | SleepStep;
+  | SleepStep
+  | UiDialogStep;
+
+/** Page Context navigate: open the page first never, always, or only when the URL differs. */
+export const PageNavigateSchema = z.enum(['never', 'always', 'ifUrlDiffers']);
+export type PageNavigate = z.infer<typeof PageNavigateSchema>;
 
 export interface UiPageContextStep {
   id: string;
@@ -340,6 +364,8 @@ export interface UiPageContextStep {
   type: 'ui.pageContext';
   connection: string;
   page: PageContext;
+  /** Default `never`: only check the page. */
+  navigate?: PageNavigate | undefined;
   /** Skips the whole container when true (leaves use `options.disabled`). */
   disabled?: boolean | undefined;
   steps: Step[];
@@ -361,6 +387,7 @@ const UiPageContextObject = z.strictObject({
   type: z.literal('ui.pageContext'),
   connection: NameSchema,
   page: PageContextSchema,
+  navigate: PageNavigateSchema.optional(),
   disabled: z.boolean().optional(),
   get steps(): StepArray {
     return z.array(StepSchema).default([]);
@@ -390,6 +417,7 @@ const StepUnion = z.discriminatedUnion('type', [
   SetValuesStepSchema,
   AssertStepSchema,
   SleepStepSchema,
+  UiDialogStepSchema,
 ]);
 
 export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
@@ -416,6 +444,7 @@ export const STEP_TYPES = [
   'setValues',
   'assert',
   'sleep',
+  'ui.dialog',
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 

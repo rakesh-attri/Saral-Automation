@@ -8,6 +8,7 @@ import {
   GroupStepSchema,
   SetValuesStepSchema,
   SleepStepSchema,
+  UiDialogStepSchema,
   SfCreateStepSchema,
   SfDeleteStepSchema,
   SfQueryStepSchema,
@@ -330,6 +331,7 @@ export const STEP_SCHEMAS: Record<StepType, z.ZodType> = {
   setValues: SetValuesStepSchema,
   assert: AssertStepSchema,
   sleep: SleepStepSchema,
+  'ui.dialog': UiDialogStepSchema,
 };
 
 /** The form for one step type, without `id`, `type` and `steps`. */

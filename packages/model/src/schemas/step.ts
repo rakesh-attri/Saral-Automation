@@ -24,6 +24,11 @@ export const PageContextSchema = z.strictObject({
   pageObject: PageObjectRefSchema.optional(),
   /** Page record: expression for the record a record page opens when navigating (`{RecordId}`). */
   recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{RecordId}' }).optional(),
+  /**
+   * Console tab (console apps): `primary` focuses the workspace tab's own record, `subtab` the
+   * newest sub-tab, before the page is checked; child steps then act in that tab.
+   */
+  consoleTab: z.enum(['primary', 'subtab']).optional(),
 });
 export type PageContext = z.infer<typeof PageContextSchema>;
 
@@ -408,6 +413,16 @@ export const UiWindowStepSchema = z.strictObject({
 });
 export type UiWindowStep = z.infer<typeof UiWindowStepSchema>;
 
+export const UiCloseTabsStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.closeTabs'),
+  connection: NameSchema,
+  /** `all`: every workspace tab (a clean console); `subtabs`: the sub-tabs of the active workspace tab. */
+  scope: z.enum(['all', 'subtabs']).default('all'),
+  ...common,
+});
+export type UiCloseTabsStep = z.infer<typeof UiCloseTabsStepSchema>;
+
 export type LeafStep =
   | UiActionStep
   | UiConnectStep
@@ -421,7 +436,8 @@ export type LeafStep =
   | UiDialogStep
   | WaitUntilStep
   | UiPageMessageStep
-  | UiWindowStep;
+  | UiWindowStep
+  | UiCloseTabsStep;
 
 /** Page Context navigate: open the page first never, always, or only when the URL differs. */
 export const PageNavigateSchema = z.enum(['never', 'always', 'ifUrlDiffers']);
@@ -490,6 +506,7 @@ const StepUnion = z.discriminatedUnion('type', [
   WaitUntilStepSchema,
   UiPageMessageStepSchema,
   UiWindowStepSchema,
+  UiCloseTabsStepSchema,
 ]);
 
 export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
@@ -520,6 +537,7 @@ export const STEP_TYPES = [
   'waitUntil',
   'ui.pageMessage',
   'ui.window',
+  'ui.closeTabs',
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 

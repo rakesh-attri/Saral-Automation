@@ -16,6 +16,7 @@ import { uiConnect } from './ui-connect/execute';
 import { uiDialog } from './ui-dialog/execute';
 import { uiNavigate } from './ui-navigate/execute';
 import { uiPageContext } from './ui-page-context/execute';
+import { uiCloseTabs } from './ui-close-tabs/execute';
 import { uiWindow } from './ui-window/execute';
 import { uiPageMessage } from './ui-page-message/execute';
 import { waitUntil } from './wait-until/execute';
@@ -37,6 +38,7 @@ export {
   waitUntil,
   uiPageMessage,
   uiWindow,
+  uiCloseTabs,
 };
 export { navigatePath, openTarget, isHistoryTarget } from './ui-navigate/execute';
 export { urlMatches, urlDiffers, pageTarget, RECORD_URL } from './ui-page-context/execute';
@@ -59,6 +61,7 @@ export function builtinRegistry(): ExecutorRegistry {
     .register(group)
     .register(sleep)
     .register(uiDialog)
+    .register(uiCloseTabs)
     .register(uiWindow)
     .register(uiPageMessage)
     .register(waitUntil);

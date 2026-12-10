@@ -137,7 +137,8 @@ function changesPage(step: Step): boolean {
     step.type === 'ui.pageContext' ||
     step.type === 'ui.navigate' ||
     step.type === 'ui.connect' ||
-    step.type === 'ui.window'
+    step.type === 'ui.window' ||
+    step.type === 'ui.closeTabs'
   )
     return true;
   if (step.type === 'group') return step.steps.some(changesPage);
@@ -421,6 +422,7 @@ const TYPE_TITLES: Record<StepType, string> = {
   waitUntil: 'Wait until',
   'ui.pageMessage': 'Page Message',
   'ui.window': 'UI Window',
+  'ui.closeTabs': 'Close Console Tabs',
 };
 
 export function describeType(type: StepType): string {
@@ -510,6 +512,7 @@ export function defaultStep(
     waitUntil: { condition: '{myVariable}', attempts: 10, intervalMs: 1000 },
     'ui.pageMessage': { source: 'toast', op: 'contains', expected: 'was created' },
     'ui.window': { action: 'newest' },
+    'ui.closeTabs': { connection, scope: 'all' },
   };
   return StepSchema.parse({ id, type, ...input[type] });
 }

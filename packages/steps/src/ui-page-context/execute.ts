@@ -132,6 +132,31 @@ async function navigateIfNeeded(
   );
 }
 
+/** Sub-tabs of the active console workspace tab: the first is the workspace's own record. */
+export const CONSOLE_SUBTABS =
+  '.oneWorkspace.active .slds-sub-tabs li.slds-sub-tabs__item a.tabHeader';
+
+/** Console tab: focuses the workspace's primary record or its newest sub-tab. */
+async function focusConsoleTab(
+  page: Page,
+  which: 'primary' | 'subtab',
+  ctx: { log(m: string): void },
+): Promise<void> {
+  const tabs = page.locator(CONSOLE_SUBTABS).filter({ visible: true });
+  const n = await tabs.count();
+  if (n === 0) {
+    // No sub-tabs: the workspace shows its own record.
+    if (which === 'subtab') throw new Error('The console workspace tab has no sub-tab');
+    return;
+  }
+  const tab = which === 'primary' ? tabs.first() : tabs.last();
+  if ((await tab.getAttribute('aria-selected')) !== 'true') {
+    await tab.click();
+    await lightningIdle(page, { timeoutMs: 10_000 });
+  }
+  ctx.log(`console ${which} tab: ${(await tab.getAttribute('title')) ?? ''}`);
+}
+
 async function waitForPage(page: Page, p: PageContext, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -153,6 +178,7 @@ export const uiPageContext: StepExecutor<UiPageContextStep> = {
   async execute(step, ctx) {
     const page = await ctx.useConnection(step.connection);
     await navigateIfNeeded(step, ctx, page);
+    if (step.page.consoleTab) await focusConsoleTab(page, step.page.consoleTab, ctx);
     await waitForPage(page, step.page, ctx.settings.actionTimeoutMs);
     const rec = RECORD_URL.exec(new URL(page.url()).pathname);
     if (rec?.[2]) ctx.setVar('RecordId', rec[2]);

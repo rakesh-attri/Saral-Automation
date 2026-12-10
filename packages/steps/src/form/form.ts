@@ -9,6 +9,7 @@ import {
   SetValuesStepSchema,
   SleepStepSchema,
   UiDialogStepSchema,
+  UiCloseTabsStepSchema,
   UiWindowStepSchema,
   UiPageMessageStepSchema,
   WaitUntilStepSchema,
@@ -338,6 +339,7 @@ export const STEP_SCHEMAS: Record<StepType, z.ZodType> = {
   waitUntil: WaitUntilStepSchema,
   'ui.pageMessage': UiPageMessageStepSchema,
   'ui.window': UiWindowStepSchema,
+  'ui.closeTabs': UiCloseTabsStepSchema,
 };
 
 /** The form for one step type, without `id`, `type` and `steps`. */

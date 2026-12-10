@@ -131,9 +131,23 @@ async function assertEventually(
 export async function openDetailsTab(page: Surface): Promise<boolean> {
   const scope = (await activeScope(page)).locator;
   const tab = scope.getByRole('tab', { name: 'Details', exact: true }).filter({ visible: true });
-  if ((await tab.count()) !== 1 || (await tab.getAttribute('aria-selected')) === 'true')
-    return false;
-  await tab.click();
+  if ((await tab.count()) === 1) {
+    if ((await tab.getAttribute('aria-selected')) === 'true') return false;
+    await tab.click();
+  } else {
+    // Narrow pages (console apps, small windows) fold tabs into a "More" menu.
+    const more = scope.getByRole('button', { name: /^More( Tabs)?$/ }).filter({ visible: true });
+    if ((await more.count()) !== 1) return false;
+    await more.click();
+    const item = topPage(page)
+      .getByRole('menuitem', { name: 'Details', exact: true })
+      .filter({ visible: true });
+    if ((await item.count()) === 0) {
+      await topPage(page).keyboard.press('Escape');
+      return false;
+    }
+    await item.first().click();
+  }
   await lightningIdle(topPage(page), { timeoutMs: 10_000 });
   return true;
 }

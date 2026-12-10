@@ -6,7 +6,7 @@ import { TestViewer } from '../components/TestViewer';
 import { EMPTY_SELECTION, single, type TreeSelection } from '../components/StepTree';
 import { ErrorList } from '../components/ErrorList';
 import { ConnectionsPanel } from '../components/ConnectionsPanel';
-import { OrgBrowser } from '../components/OrgBrowser';
+import { MetadataExplorer } from '../components/MetadataExplorer';
 import { BuilderPanel } from '../components/BuilderPanel';
 import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/BuilderRecording';
 import type { NavProposal } from '@saral/recorder/navigation';
@@ -19,7 +19,7 @@ interface Props {
 }
 
 const CONNECTIONS = '::connections';
-const ORG_BROWSER = '::org-browser';
+const METADATA_EXPLORER = '::metadata-explorer';
 
 export function Workspace({ project, onClose, onReload }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -172,7 +172,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
           </>
         )}
         <button onClick={() => setSelected(CONNECTIONS)}>Connections</button>
-        <button onClick={() => setSelected(ORG_BROWSER)}>Org Browser</button>
+        <button onClick={() => setSelected(METADATA_EXPLORER)}>Metadata Explorer</button>
         <button onClick={() => void reload()}>Reload</button>
         <button onClick={() => void closeProject()}>Close project</button>
       </header>
@@ -218,8 +218,8 @@ export function Workspace({ project, onClose, onReload }: Props) {
           />
         ) : selected === CONNECTIONS ? (
           <ConnectionsPanel root={project.root} onFilesChanged={() => void reload()} />
-        ) : selected === ORG_BROWSER ? (
-          <OrgBrowser root={project.root} />
+        ) : selected === METADATA_EXPLORER ? (
+          <MetadataExplorer root={project.root} />
         ) : selected && kind === 'test' ? (
           <TestViewer
             key={selected}

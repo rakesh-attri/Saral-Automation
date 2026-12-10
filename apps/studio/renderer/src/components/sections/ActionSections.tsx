@@ -38,27 +38,27 @@ const MODES = ['new', 'edit', 'view', 'clone'] as const;
 type Errors = Record<string, string>;
 const err = (errors: Errors | undefined, key: string) => errors?.[key];
 
-// ① Page Structure ---------------------------------------------------------------------------
+// ① Element Tree ---------------------------------------------------------------------------
 
-export function PageStructureSection({
+export function ElementTreeSection({
   page,
   sub = [],
   wrap,
   onPage,
   onWrap,
-  onSelectOnScreen,
+  onSelectPageContext,
 }: {
   page: PageContext | null;
   sub?: string[] | undefined;
-  /** Builder only: force a new On-Screen wrapper. */
+  /** Builder only: force a new Page Context wrapper. */
   wrap?: boolean | undefined;
-  /** Omitted: the page belongs to the enclosing On-Screen step and is read-only here. */
+  /** Omitted: the page belongs to the enclosing Page Context step and is read-only here. */
   onPage?: ((p: PageContext) => void) | undefined;
   onWrap?: ((w: boolean) => void) | undefined;
-  onSelectOnScreen?: (() => void) | undefined;
+  onSelectPageContext?: (() => void) | undefined;
 }) {
   return (
-    <Section title="Page Structure">
+    <Section title="Element Tree">
       {page ? (
         <p>
           <strong>Main page:</strong> {describePage(page)}{' '}
@@ -67,7 +67,7 @@ export function PageStructureSection({
           </span>
         </p>
       ) : (
-        <p className="muted">Not inside an On-Screen step.</p>
+        <p className="muted">Not inside a Page Context step.</p>
       )}
       {sub.length > 0 && (
         <nav aria-label="Sub-context" className="breadcrumbs">
@@ -101,20 +101,20 @@ export function PageStructureSection({
         </label>
       )}
       {onWrap && (
-        <Check label="Wrap in new On-Screen step" checked={wrap ?? false} onChange={onWrap} />
+        <Check label="Wrap in new Page Context step" checked={wrap ?? false} onChange={onWrap} />
       )}
-      {!onPage && onSelectOnScreen && (
-        <button type="button" className="link" onClick={onSelectOnScreen}>
-          Edit On-Screen step
+      {!onPage && onSelectPageContext && (
+        <button type="button" className="link" onClick={onSelectPageContext}>
+          Edit Page Context step
         </button>
       )}
     </Section>
   );
 }
 
-// ② Field Details ----------------------------------------------------------------------------
+// ② Element Info ----------------------------------------------------------------------------
 
-export function FieldDetailsSection({
+export function ElementInfoSection({
   step,
   onChange,
   fields,
@@ -138,7 +138,7 @@ export function FieldDetailsSection({
   const [query, setQuery] = useState('');
   const target = step.target;
   return (
-    <Section title="Field Details">
+    <Section title="Element Info">
       {target.kind === 'sfField' ? (
         <>
           <label>
@@ -219,7 +219,7 @@ export function FieldDetailsSection({
   );
 }
 
-// ③ Interaction Type -------------------------------------------------------------------------
+// ③ Action -------------------------------------------------------------------------
 
 export function InteractionSection({
   step,
@@ -242,7 +242,7 @@ export function InteractionSection({
     : [step.interaction, ...interactions];
   const a = step.assertion;
   return (
-    <Section title="Interaction Type">
+    <Section title="Action">
       <label>
         Interaction
         <select
@@ -261,7 +261,7 @@ export function InteractionSection({
       </label>
       {VALUE_INTERACTIONS.includes(step.interaction) && step.value && (
         <ValueEditor
-          label={step.interaction === 'setByIndex' ? 'Index' : 'Value'}
+          label={step.interaction === 'selectByPosition' ? 'Index' : 'Value'}
           value={step.value.expr}
           options={picklistValues}
           error={err(errors, 'value.expr')}
@@ -339,7 +339,7 @@ export function InteractionSection({
       <div className="checks">
         {(
           [
-            ['tabOff', 'Tab off field'],
+            ['leaveField', 'Leave field'],
             ['pressEnter', 'Press Enter after'],
             ['typeSlowly', 'Type slowly'],
             ['clearBeforeSet', 'Clear before set'],

@@ -13,7 +13,7 @@ import {
   UiActionStepSchema,
   UiConnectStepSchema,
   UiNavigateStepSchema,
-  UiOnScreenStepSchema,
+  UiPageContextStepSchema,
   type StepType,
 } from '@saral/model';
 import type { z } from 'zod';
@@ -318,7 +318,7 @@ export function validate(schema: z.ZodType, value: unknown): Record<string, stri
 
 /** Per-type schemas (the full step, including waits/options). */
 export const STEP_SCHEMAS: Record<StepType, z.ZodType> = {
-  'ui.onScreen': UiOnScreenStepSchema as unknown as z.ZodType,
+  'ui.pageContext': UiPageContextStepSchema as unknown as z.ZodType,
   group: GroupStepSchema as unknown as z.ZodType,
   'ui.action': UiActionStepSchema,
   'ui.connect': UiConnectStepSchema,

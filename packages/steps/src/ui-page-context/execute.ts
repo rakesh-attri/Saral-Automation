@@ -1,7 +1,7 @@
 import type { Page } from 'playwright';
 import { lightningIdle, type StepExecutor } from '@saral/engine';
 import { activeScope } from '@saral/locators';
-import type { PageContext, UiOnScreenStep } from '@saral/model';
+import type { PageContext, UiPageContextStep } from '@saral/model';
 import { describe, describePage, schema } from './schema';
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -60,8 +60,8 @@ async function waitForPage(page: Page, p: PageContext, timeoutMs: number): Promi
 }
 
 /** Sets the page context for its children after checking the browser is on that page. */
-export const uiOnScreen: StepExecutor<UiOnScreenStep> = {
-  type: 'ui.onScreen',
+export const uiPageContext: StepExecutor<UiPageContextStep> = {
+  type: 'ui.pageContext',
   schema,
   describe,
   async execute(step, ctx) {

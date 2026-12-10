@@ -49,7 +49,7 @@ export interface ContextInit {
   variables?: VariableStore;
   functions?: Record<string, ExprFunction>;
   onEvent?: (e: RunEvent) => void;
-  /** Re-use an existing browser (Builder "Add & Do") instead of launching one. */
+  /** Re-use an existing browser (Builder "Add & Run") instead of launching one. */
   browser?: { connection: string; browser: LoggedInBrowser };
   /** Override metadata loading (tests, Builder sharing an open cache). */
   openMetadata?: (connection: string) => Promise<MetadataService>;
@@ -75,7 +75,7 @@ export class RunContext {
   readonly secrets: SecretStore;
   readonly projectRoot: string;
   readonly settings: RunSettings;
-  /** Page context of the innermost `ui.onScreen`. */
+  /** Page context of the innermost `ui.pageContext`. */
   pageContext: PageContext | null = null;
   /** Connection of the active page. */
   activeConnection: string | null = null;
@@ -217,7 +217,7 @@ export class RunContext {
 
   async requirePage(): Promise<Page> {
     const p = await this.currentPage();
-    if (!p) throw new Error('No browser is open: add a UI Connect or UI On Screen step first');
+    if (!p) throw new Error('No browser is open: add a UI Connect or UI Page Context step first');
     return p;
   }
 

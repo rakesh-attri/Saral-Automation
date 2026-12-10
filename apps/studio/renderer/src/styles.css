@@ -99,7 +99,7 @@ button {
   display: inline-block;
   padding: 2px 0;
 }
-.step.ui-onScreen {
+.step.ui-pageContext {
   font-weight: 600;
 }
 .disabled > .step {
@@ -151,36 +151,36 @@ button {
 .small {
   font-size: 12px;
 }
-.org-browser {
+.metadata-explorer {
   display: grid;
   grid-template-columns: minmax(320px, 2fr) 3fr;
   gap: 16px;
   height: 100%;
 }
-.org-browser-tree {
+.metadata-explorer-tree {
   overflow: auto;
   border-right: 1px solid #e5e7eb;
   padding-right: 12px;
 }
-.org-browser-tree .toolbar {
+.metadata-explorer-tree .toolbar {
   display: flex;
   gap: 8px;
   margin-bottom: 6px;
 }
-.org-browser-tree input[type='search'] {
+.metadata-explorer-tree input[type='search'] {
   width: 100%;
   padding: 4px 8px;
   margin-bottom: 8px;
   box-sizing: border-box;
 }
-.org-browser-detail {
+.metadata-explorer-detail {
   overflow: auto;
 }
-.org-browser-detail dt {
+.metadata-explorer-detail dt {
   font-weight: 600;
   margin-top: 6px;
 }
-.org-browser-detail dd {
+.metadata-explorer-detail dd {
   margin-left: 0;
 }
 .chips {

@@ -208,9 +208,9 @@ describe('type adapters (set, read, clear)', () => {
 
   it('picks picklist values by index (skipping --None--)', async () => {
     const h = await handle('Status');
-    expect(await h.setByIndex(2)).toBe('Closed');
+    expect(await h.selectByPosition(2)).toBe('Closed');
     expect(await h.read()).toBe('Closed');
-    await expect(h.setByIndex(9)).rejects.toThrow(/out of range/);
+    await expect(h.selectByPosition(9)).rejects.toThrow(/out of range/);
   });
 });
 

@@ -6,7 +6,7 @@ import type { MetadataService } from '@saral/metadata';
 import type { BuilderEvent } from '../shared/ipc';
 import { createBuilderHost, type BuilderLike } from './builder';
 import type { BuilderSessionOptions } from '@saral/engine';
-import type { PageContext, UiOnScreenStep } from '@saral/model';
+import type { PageContext, UiPageContextStep } from '@saral/model';
 import { loadFile, saveFile } from '@saral/model/node';
 import type { DraftStep } from '@saral/recorder';
 import { createHandlers } from './handlers';
@@ -48,7 +48,7 @@ function fakeSession() {
 }
 
 describe('Builder host', () => {
-  it('creates a test, then Add saves and Add & Do saves + runs in the session', async () => {
+  it('creates a test, then Add saves and Add & Run saves + runs in the session', async () => {
     const root = await copy();
     const events: BuilderEvent[] = [];
     const { session, doStep } = fakeSession();
@@ -111,8 +111,8 @@ describe('Builder host', () => {
     });
     expect(b.passed).toBe(true);
     expect(doStep).toHaveBeenCalledOnce();
-    // Both steps share one On-Screen container after the Connect step.
-    expect(b.test.steps.map((s) => s.type)).toEqual(['ui.connect', 'ui.onScreen']);
+    // Both steps share one Page Context container after the Connect step.
+    expect(b.test.steps.map((s) => s.type)).toEqual(['ui.connect', 'ui.pageContext']);
     // Builder edits stay in the document until saved, and are undoable.
     expect(await readFile(join(root, rel), 'utf8')).not.toContain('field: Company');
     expect(await h['doc:dirty'](root)).toEqual([rel]);
@@ -197,8 +197,8 @@ describe('Builder host', () => {
     const recorded = () => events.filter((e) => e.kind === 'recorded').length;
     opts?.onRecordedClick?.(draft(list, 'New'), null);
     await vi.waitFor(() => expect(recorded()).toBe(1));
-    const on = await host.acceptNav({ kind: 'onScreen', page: lead }, null);
-    // Save recorded in the new On-Screen; the record page shows → save offer.
+    const on = await host.acceptNav({ kind: 'pageContext', page: lead }, null);
+    // Save recorded in the new Page Context; the record page shows → save offer.
     opts?.onRecordedClick?.(
       draft(lead, 'SaveEdit'),
       Promise.resolve({ object: 'Lead', recordId: '00Q000000000001AAA' }),
@@ -216,12 +216,12 @@ describe('Builder host', () => {
     expect(t.steps.map((s) => s.type)).toEqual([
       'ui.connect',
       'ui.navigate',
-      'ui.onScreen',
-      'ui.onScreen',
+      'ui.pageContext',
+      'ui.pageContext',
     ]);
     expect(t.steps[1]?.id).toBe(nav.stepId);
     expect(t.steps[3]?.id).toBe(on.stepId);
-    const kids = (i: number) => (t.steps[i] as UiOnScreenStep).steps;
+    const kids = (i: number) => (t.steps[i] as UiPageContextStep).steps;
     expect(kids(2).map((s) => (s.type === 'ui.action' ? s.target : null))).toEqual([
       { kind: 'sfButton', object: 'Lead', name: 'New' },
     ]);
@@ -231,7 +231,7 @@ describe('Builder host', () => {
     const yaml = await readFile(join(root, rel), 'utf8');
     expect(yaml).not.toMatch(/\/lightning\/|00Q000/);
 
-    // Add & Do Save with an id output → save offer too.
+    // Add & Run Save with an id output → save offer too.
     doStep.mockResolvedValueOnce({
       status: 'Done',
       result: { status: 'passed', output: '00Q000000000002AAA' } as never,

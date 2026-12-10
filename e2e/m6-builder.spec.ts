@@ -15,7 +15,7 @@ import { connectionFromEnv } from './env';
 
 /**
  * M6: record "Create Lead" by right-clicking in the real Builder browser (recorder → interpreter →
- * draft → Add & Do through the Studio Builder host and the engine), then replay the saved YAML.
+ * draft → Add & Run through the Studio Builder host and the engine), then replay the saved YAML.
  */
 const conn = connectionFromEnv();
 
@@ -118,14 +118,14 @@ test('record Create Lead with the Builder, then replay it', async () => {
     await docs.save(root, rel);
   }
 
-  // Saved YAML: one On-Screen Lead/new with 4 semantic steps, no selectors.
+  // Saved YAML: one Page Context Lead/new with 4 semantic steps, no selectors.
   const yaml = await readFile(join(root, rel), 'utf8');
   await test.info().attach('RecordedLead.test.yaml', { body: yaml, contentType: 'text/yaml' });
   expect(yaml).not.toMatch(/xpath|css=|data-target-selection-name|locator\(/i);
   const saved = await loadFile(root, rel, 'test');
-  const on = saved.steps.filter((s) => s.type === 'ui.onScreen');
+  const on = saved.steps.filter((s) => s.type === 'ui.pageContext');
   expect(on).toHaveLength(1);
-  const children = on[0]?.type === 'ui.onScreen' ? on[0].steps : [];
+  const children = on[0]?.type === 'ui.pageContext' ? on[0].steps : [];
   expect(children.map((s) => (s.type === 'ui.action' ? s.target : null))).toEqual([
     { kind: 'sfField', object: 'Lead', field: 'LastName', section: null },
     { kind: 'sfField', object: 'Lead', field: 'Company', section: null },

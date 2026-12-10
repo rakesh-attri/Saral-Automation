@@ -19,7 +19,7 @@ export function describeTarget(t: Target): string {
 
 const VERB: Record<Interaction, string> = {
   set: 'Set',
-  setByIndex: 'Set by index',
+  selectByPosition: 'Select by position',
   clear: 'Clear',
   read: 'Read',
   assert: 'Assert',
@@ -48,7 +48,7 @@ export function describe(s: UiActionStep): string {
 /** Interactions that need a value. */
 export const NEEDS_VALUE: ReadonlySet<Interaction> = new Set([
   'set',
-  'setByIndex',
+  'selectByPosition',
   'select',
   'deselect',
   'upload',

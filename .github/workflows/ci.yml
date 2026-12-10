@@ -9,6 +9,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # Includes `brand:check`: fails on any term from scripts/denylist.txt (see docs/GLOSSARY.md).
       - run: pnpm lint
       - run: pnpm typecheck
       # packages/locators unit tests drive a real Chromium against HTML fixtures.

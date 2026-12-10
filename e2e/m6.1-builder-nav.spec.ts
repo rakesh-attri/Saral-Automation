@@ -5,7 +5,7 @@ import { expect, test, type Locator } from '@playwright/test';
 import { flattenResults } from '@saral/engine';
 import { activeScope } from '@saral/locators';
 import { MemorySecretStore, connect, openMetadataService } from '@saral/metadata';
-import type { UiOnScreenStep } from '@saral/model';
+import type { UiPageContextStep } from '@saral/model';
 import { loadFile, saveFile } from '@saral/model/node';
 import { recordViaClick, recordViaMenu, type DraftStep, type NavProposal } from '@saral/recorder';
 import { runTest } from '@saral/steps';
@@ -19,7 +19,7 @@ import { connectionFromEnv } from './env';
 /**
  * M6.1: record Connect → New Lead → 3 fields → Save entirely through the Builder recorder (session
  * start inserts Connect, navigation proposals accepted, button left-clicks recorded, right-click
- * Add & Do for fields, record id stored), then replay the saved YAML with runTest.
+ * Add & Run for fields, record id stored), then replay the saved YAML with runTest.
  */
 const conn = connectionFromEnv();
 
@@ -92,16 +92,16 @@ test('record navigation, clicks and the record id with the Builder, then replay'
     expect(toList.to).toMatchObject({ kind: 'list', object: 'Lead' });
     await host.acceptNav(toList, null);
 
-    // Left-click New: recorded as a button click, then an On-Screen proposal for the form.
+    // Left-click New: recorded as a button click, then a Page Context proposal for the form.
     const recorded = count('recorded');
     await recordViaClick((await scope()).getByRole('button', { name: 'New', exact: true }));
     await expect.poll(() => count('recorded'), { timeout: 30_000 }).toBe(recorded + 1);
     const toNew = await proposal((p) => p.page.kind === 'sfRecord' && p.page.mode === 'new');
-    expect(toNew.kind).toBe('onScreen');
+    expect(toNew.kind).toBe('pageContext');
     const onNew = await host.acceptNav(toNew, null);
     await (await scope()).getByLabel('Last Name').waitFor({ timeout: 60_000 });
 
-    // Fields: right-click → Add & Do (M6 path).
+    // Fields: right-click → Add & Run (M6 path).
     let selected = onNew.stepId;
     const record = async (loc: Locator, value: string) => {
       const n = count('draft');
@@ -128,12 +128,12 @@ test('record navigation, clicks and the record id with the Builder, then replay'
       'Working - Contacted',
     );
     host.setCursor(selected);
-    // Engine clicks (Add & Do) were not recorded as extra steps.
+    // Engine clicks (Add & Run) were not recorded as extra steps.
     expect(count('recorded')).toBe(recorded + 1);
 
-    // A person doesn't click within the 150 ms after Add & Do where engine clicks are ignored.
+    // A person doesn't click within the 150 ms after Add & Run where engine clicks are ignored.
     await page.waitForTimeout(500);
-    // Left-click Save: recorded, then the record id offer and an On-Screen proposal for the view.
+    // Left-click Save: recorded, then the record id offer and a Page Context proposal for the view.
     await recordViaClick((await scope()).getByRole('button', { name: 'Save', exact: true }));
     await expect.poll(() => count('saveOffer'), { timeout: 60_000 }).toBe(1);
 
@@ -143,14 +143,14 @@ test('record navigation, clicks and the record id with the Builder, then replay'
     ids.push(offer.recordId);
     await host.storeRecordId(offer.stepId, 'LastRecordId', offer.recordId);
     const toView = await proposal((p) => p.page.kind === 'sfRecord' && p.page.mode === 'view');
-    expect(toView.kind).toBe('onScreen');
+    expect(toView.kind).toBe('pageContext');
     await host.acceptNav(toView, null);
   } finally {
     await host.close();
     await docs.save(root, rel);
   }
 
-  // Saved YAML: Connect, Navigate(list), On-Screen list[New], On-Screen new[3 fields, Save], view.
+  // Saved YAML: Connect, Navigate(list), Page Context list[New], Page Context new[3 fields, Save], view.
   const yaml = await readFile(join(root, rel), 'utf8');
   await test.info().attach('RecordedNavLead.test.yaml', { body: yaml, contentType: 'text/yaml' });
   expect(yaml).not.toMatch(/xpath|css=|data-target-selection-name|locator\(/i);
@@ -159,16 +159,16 @@ test('record navigation, clicks and the record id with the Builder, then replay'
   expect(saved.steps.map((s) => s.type)).toEqual([
     'ui.connect',
     'ui.navigate',
-    'ui.onScreen',
-    'ui.onScreen',
-    'ui.onScreen',
+    'ui.pageContext',
+    'ui.pageContext',
+    'ui.pageContext',
   ]);
   const [, nav, onList, onNewForm, onView] = saved.steps as [
     unknown,
     { to: unknown },
-    UiOnScreenStep,
-    UiOnScreenStep,
-    UiOnScreenStep,
+    UiPageContextStep,
+    UiPageContextStep,
+    UiPageContextStep,
   ];
   expect(nav.to).toMatchObject({ kind: 'list', object: 'Lead' });
   expect(onList.page).toMatchObject({ kind: 'sfList', object: 'Lead' });

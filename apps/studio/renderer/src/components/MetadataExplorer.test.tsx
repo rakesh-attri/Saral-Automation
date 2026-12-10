@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { LayoutMeta, ObjectMeta } from '@saral/model';
 import type { SaralBridge } from '../../../shared/ipc';
-import { OrgBrowser } from './OrgBrowser';
+import { MetadataExplorer } from './MetadataExplorer';
 import { ReloadCacheDialog } from './ReloadCacheDialog';
 
 const RT = '012000000000000AAA';
@@ -111,15 +111,15 @@ function install(over: Partial<SaralBridge> = {}) {
   } as unknown as SaralBridge;
 }
 
-describe('OrgBrowser', () => {
+describe('MetadataExplorer', () => {
   it('browses Lead > Fields > Status and shows its details and picklist values', async () => {
     install();
-    render(<OrgBrowser root="/p" />);
+    render(<MetadataExplorer root="/p" />);
     expect(await screen.findByText(/Acme · 00D1/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /Lead \(Lead\)/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Fields \(2\)/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Lead Status/ }));
-    const pane = await screen.findByLabelText('Field details');
+    const pane = await screen.findByLabelText('Element info');
     expect(within(pane).getByText('Lead.Status')).toBeInTheDocument();
     expect(within(pane).getByText('Picklist')).toBeInTheDocument();
     expect(within(pane).getByText('required')).toBeInTheDocument();
@@ -139,18 +139,18 @@ describe('OrgBrowser', () => {
         },
       ]),
     });
-    render(<OrgBrowser root="/p" />);
+    render(<MetadataExplorer root="/p" />);
     expect(await screen.findByRole('button', { name: /Objects \(2\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Search metadata'), { target: { value: 'lea' } });
     expect(await screen.findByRole('button', { name: /Objects \(1\)/ })).toBeInTheDocument();
     const matches = await screen.findByLabelText('Field matches');
     fireEvent.click(within(matches).getByRole('button', { name: /Lead\.Lead Status/ }));
-    expect(await screen.findByLabelText('Field details')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Element info')).toBeInTheDocument();
   });
 
   it('shows the New layout sections', async () => {
     install();
-    render(<OrgBrowser root="/p" />);
+    render(<MetadataExplorer root="/p" />);
     fireEvent.click(await screen.findByRole('button', { name: /Lead \(Lead\)/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Layouts/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Create (New)' }));

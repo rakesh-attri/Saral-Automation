@@ -8,7 +8,7 @@ import type {
   ObjectSummary,
 } from '@saral/model';
 import type { MetadataStatusDto, ReloadResultDto, SearchHitDto } from '../../../shared/ipc';
-import { FieldDetails } from './FieldDetails';
+import { ElementInfo } from './ElementInfo';
 import { ReloadCacheDialog } from './ReloadCacheDialog';
 
 interface Props {
@@ -86,7 +86,7 @@ function Leaf({ label, sub, onClick }: { label: string; sub?: string; onClick: (
   );
 }
 
-export function OrgBrowser({ root }: Props) {
+export function MetadataExplorer({ root }: Props) {
   const [conns, setConns] = useState<string[]>([]);
   const [conn, setConn] = useState<string | null>(null);
   const [status, setStatus] = useState<MetadataStatusDto | null>(null);
@@ -271,8 +271,8 @@ export function OrgBrowser({ root }: Props) {
 
   const warm = status?.warmUp;
   return (
-    <div className="org-browser">
-      <div className="org-browser-tree">
+    <div className="metadata-explorer">
+      <div className="metadata-explorer-tree">
         <div className="toolbar">
           <select
             aria-label="Connection"
@@ -370,9 +370,9 @@ export function OrgBrowser({ root }: Props) {
           ))}
         </ul>
       </div>
-      <div className="org-browser-detail">
+      <div className="metadata-explorer-detail">
         {detail?.kind === 'field' && (
-          <FieldDetails
+          <ElementInfo
             key={`${detail.object.apiName}.${detail.field.apiName}`}
             root={root}
             conn={c}

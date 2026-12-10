@@ -1,10 +1,10 @@
-import type { UiOnScreenStep } from '@saral/model';
+import type { UiPageContextStep } from '@saral/model';
 import type { StepUi } from '../types';
 import { describe } from './schema';
 
-export const ui: StepUi<UiOnScreenStep> = {
-  type: 'ui.onScreen',
-  title: 'UI On Screen',
+export const ui: StepUi<UiPageContextStep> = {
+  type: 'ui.pageContext',
+  title: 'UI Page Context',
   category: 'UI',
   keywords: ['page', 'screen'],
   Summary: ({ step }) => (

@@ -226,7 +226,7 @@ describe('navigation proposals', () => {
     });
     expect(rec?.hardCodedId).toBe(true);
     expect(go('/lightning/page/home', at('/lightning/o/Lead/list'))).toMatchObject({
-      kind: 'onScreen',
+      kind: 'pageContext',
       page: { kind: 'sfHome' },
     });
     expect(go('/lightning/setup/SetupOneHome/home', home)).toBeNull();
@@ -252,17 +252,17 @@ describe('navigation proposals', () => {
     expect(p?.hardCodedId).toBeUndefined();
   });
 
-  it('proposes On-Screen after a recorded action, nothing for the same page', () => {
+  it('proposes Page Context after a recorded action, nothing for the same page', () => {
     const list = at('/lightning/o/Lead/list?filterName=Recent');
     const p = go('/lightning/o/Lead/new?count=1&backgroundContext=x', list, {
       causedByAction: true,
     });
     expect(p).toMatchObject({
-      kind: 'onScreen',
+      kind: 'pageContext',
       page: { kind: 'sfRecord', object: 'Lead', mode: 'new' },
     });
     expect(p?.to).toEqual({ kind: 'new', object: 'Lead', recordType: null });
-    expect(p?.label).toBe('On screen · Lead · New');
+    expect(p?.label).toBe('Page context · Lead · New');
     expect(go('/lightning/o/Lead/list?filterName=AllOpenLeads', list)).toBeNull();
     const view = at('/lightning/r/Lead/00Q000000000001AAA/view');
     expect(go('/lightning/r/Lead/00Q000000000001AAA/view?tab=related', view)).toBeNull();

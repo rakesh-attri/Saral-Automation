@@ -101,7 +101,7 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
     return result;
   };
 
-  // Leaves: options.disabled; containers (group, On-Screen): disabled.
+  // Leaves: options.disabled; containers (group, Page Context): disabled.
   if (c.options?.disabled || (step as { disabled?: boolean }).disabled) {
     result.status = 'skipped';
     return finish();

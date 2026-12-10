@@ -4,13 +4,13 @@ import type { DraftStep, DraftTarget, ValueType } from '@saral/recorder';
 /** Interactions that take a value input. */
 export const VALUE_INTERACTIONS: Interaction[] = [
   'set',
-  'setByIndex',
+  'selectByPosition',
   'select',
   'deselect',
   'upload',
 ];
 
-/** Interaction list for the Builder's "Interaction Type" section, filtered by target (spec §6.3 ③). */
+/** Interaction list for the Builder's "Action" section, filtered by target (spec §6.3 ③). */
 export function interactionsFor(
   target: DraftTarget,
   valueType: ValueType,
@@ -23,7 +23,7 @@ export function interactionsFor(
       if (editable) {
         if (valueType === 'list') out.push('select', 'deselect');
         else out.push('set');
-        if (valueType === 'picklist') out.push('setByIndex');
+        if (valueType === 'picklist') out.push('selectByPosition');
         out.push('clear');
       }
       return [...out, ...common, 'click', 'doubleClick', 'rightClick'];
@@ -52,7 +52,7 @@ export function isEditable(draft: Pick<DraftStep, 'field' | 'pageContext'>): boo
 /** What the side panel edits on top of the draft. */
 export interface BuilderEdits {
   pageContext: PageContext;
-  /** Force a new On-Screen wrapper instead of reusing the current one. */
+  /** Force a new Page Context wrapper instead of reusing the current one. */
   wrap: boolean;
   target: Target;
   interaction: Interaction;
@@ -62,7 +62,7 @@ export interface BuilderEdits {
   expected: string;
   attribute: string;
   menuItem: string;
-  flags: { tabOff: boolean; pressEnter: boolean; typeSlowly: boolean; clearBeforeSet: boolean };
+  flags: { leaveField: boolean; pressEnter: boolean; typeSlowly: boolean; clearBeforeSet: boolean };
   waits: {
     before: 'auto' | 'none';
     after: 'auto' | 'none' | 'pageLoad' | 'sleep';
@@ -97,7 +97,7 @@ export function editsFromDraft(d: DraftStep): BuilderEdits | null {
     expected: d.interaction === 'assert' ? (d.value ?? '') : '',
     attribute: 'visible',
     menuItem: '',
-    flags: { tabOff: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
+    flags: { leaveField: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
     waits: {
       before: 'auto',
       after: 'auto',
@@ -132,7 +132,7 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
   };
   if (VALUE_INTERACTIONS.includes(e.interaction))
     step['value'] = {
-      type: e.interaction === 'setByIndex' ? 'index' : e.valueType,
+      type: e.interaction === 'selectByPosition' ? 'index' : e.valueType,
       expr: e.value,
     };
   if (e.interaction === 'assert')
@@ -145,7 +145,7 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
     step['attribute'] = e.attribute;
   if (e.interaction === 'rightClick' && e.menuItem) step['menuItem'] = e.menuItem;
   const f = e.flags;
-  if (f.tabOff || f.pressEnter || f.typeSlowly || f.clearBeforeSet) step['flags'] = { ...f };
+  if (f.leaveField || f.pressEnter || f.typeSlowly || f.clearBeforeSet) step['flags'] = { ...f };
   const w = e.waits;
   const waits: Record<string, unknown> = {};
   if (w.before !== 'auto') waits['before'] = w.before;

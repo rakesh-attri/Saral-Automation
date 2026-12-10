@@ -40,7 +40,7 @@ export interface FieldAdapter {
   set(c: AdapterContext, value: string): Promise<void>;
   clear(c: AdapterContext): Promise<void>;
   read(c: AdapterContext): Promise<string>;
-  setByIndex?(c: AdapterContext, index: number): Promise<string>;
+  selectByPosition?(c: AdapterContext, index: number): Promise<string>;
 }
 
 /** Element inside the host matching `sel` — or the host itself when the strategy returned the control. */
@@ -151,7 +151,7 @@ const picklist: FieldAdapter = {
     const exact = opt.filter({ has: c.page.getByText(label, { exact: true }) });
     await ((await exact.count()) > 0 ? exact : opt).first().click({ timeout: c.timeoutMs });
   },
-  async setByIndex(c, index) {
+  async selectByPosition(c, index) {
     await openCombo(c);
     const opts = options(c);
     // Options render asynchronously after the dropdown opens; wait until labels are populated.

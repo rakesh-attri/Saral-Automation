@@ -33,7 +33,7 @@ export interface RunOptions {
   retryDelayMs?: number;
   actionTimeoutMs?: number;
   userDataDir?: string;
-  /** Extra variables per scope (plan/callable values from callers). */
+  /** Extra variables per scope (plan/reusable values from callers). */
   variables?: Partial<Record<VariableScope, Record<string, unknown>>>;
   functions?: Record<string, ExprFunction>;
   onEvent?: (e: RunEvent) => void;

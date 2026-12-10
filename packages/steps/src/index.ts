@@ -13,13 +13,13 @@ import { setValues } from './set-values/execute';
 import { uiAction } from './ui-action/execute';
 import { uiConnect } from './ui-connect/execute';
 import { uiNavigate } from './ui-navigate/execute';
-import { uiOnScreen } from './ui-on-screen/execute';
+import { uiPageContext } from './ui-page-context/execute';
 
 export const PACKAGE_NAME = '@saral/steps';
 export {
   uiConnect,
   uiNavigate,
-  uiOnScreen,
+  uiPageContext,
   uiAction,
   sfCreate,
   sfQuery,
@@ -29,7 +29,7 @@ export {
   group,
 };
 export { navigatePath } from './ui-navigate/execute';
-export { urlMatches, RECORD_URL } from './ui-on-screen/execute';
+export { urlMatches, RECORD_URL } from './ui-page-context/execute';
 export { stateOf, waitForSave } from './ui-action/execute';
 export { plainRecords, idList } from './sf-api';
 export type { StepUi } from './types';
@@ -39,7 +39,7 @@ export function builtinRegistry(): ExecutorRegistry {
   return new ExecutorRegistry()
     .register(uiConnect)
     .register(uiNavigate)
-    .register(uiOnScreen)
+    .register(uiPageContext)
     .register(uiAction)
     .register(sfCreate)
     .register(sfQuery)

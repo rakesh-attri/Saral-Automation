@@ -184,7 +184,7 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
                 disabled={!!busy}
                 onClick={() =>
                   void run(`open:${c.name}`, async () => {
-                    const r = await window.saral.openOrgBrowser(root, c.name);
+                    const r = await window.saral.openMetadataExplorer(root, c.name);
                     setOpened(`${c.name}: browser open at ${r.url}`);
                   })
                 }

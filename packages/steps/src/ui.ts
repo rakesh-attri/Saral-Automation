@@ -3,7 +3,7 @@ import type { Step } from '@saral/model';
 import type { StepUi } from './types';
 import { ui as uiConnectUi } from './ui-connect/ui';
 import { ui as uiNavigateUi } from './ui-navigate/ui';
-import { ui as uiOnScreenUi } from './ui-on-screen/ui';
+import { ui as uiPageContextUi } from './ui-page-context/ui';
 import { ui as uiActionUi } from './ui-action/ui';
 import { ui as sfCreateUi } from './sf-create/ui';
 import { ui as sfQueryUi } from './sf-query/ui';
@@ -16,7 +16,7 @@ export type { StepUi } from './types';
 export {
   uiConnectUi,
   uiNavigateUi,
-  uiOnScreenUi,
+  uiPageContextUi,
   uiActionUi,
   sfCreateUi,
   sfQueryUi,
@@ -30,7 +30,7 @@ export {
 export const stepUis: readonly StepUi<Step>[] = [
   uiConnectUi,
   uiNavigateUi,
-  uiOnScreenUi,
+  uiPageContextUi,
   uiActionUi,
   sfCreateUi,
   sfQueryUi,

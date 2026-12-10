@@ -17,10 +17,10 @@ import {
 } from '@saral/steps/builder';
 import type { BuilderStateDto } from '../../../shared/ipc';
 import {
-  FieldDetailsSection,
+  ElementInfoSection,
   InteractionSection,
   OptionsSection,
-  PageStructureSection,
+  ElementTreeSection,
   WaitsSection,
 } from './sections/ActionSections';
 
@@ -41,7 +41,7 @@ function stepFromDraft(draft: DraftStep | null): UiActionStep | null {
 }
 
 /**
- * Builder side panel (spec §6.3): the five shared sections and Add / Add & Do.
+ * Builder side panel (spec §6.3): the five shared sections and Add / Add & Run.
  * Remount it (React `key`) for each new draft: the form state starts from the draft.
  */
 export function BuilderPanel({
@@ -139,7 +139,7 @@ export function BuilderPanel({
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void submit(true); // Enter = Add & Do
+    void submit(true); // Enter = Add & Run
   };
   const target = step?.target;
   const locator =
@@ -194,7 +194,7 @@ export function BuilderPanel({
       </header>
       {recording}
       <form onSubmit={onSubmit}>
-        <PageStructureSection
+        <ElementTreeSection
           page={pageContext}
           sub={draft.subContext}
           wrap={wrap}
@@ -203,7 +203,7 @@ export function BuilderPanel({
         />
         {step ? (
           <>
-            <FieldDetailsSection
+            <ElementInfoSection
               step={step}
               onChange={setStep}
               fields={fields}
@@ -234,7 +234,7 @@ export function BuilderPanel({
             Add
           </button>
           <button type="submit" disabled={!step || busy}>
-            Add &amp; Do
+            Add &amp; Run
           </button>
           <button type="button" onClick={() => setStep(null)} disabled={busy}>
             Cancel

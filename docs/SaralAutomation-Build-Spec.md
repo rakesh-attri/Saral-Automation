@@ -1,6 +1,6 @@
-# SaralAutomation — Desktop App & Test Builder Build Spec
+# SaralAutomation — Desktop App & Builder Build Spec
 
-Metadata-driven Salesforce test automation IDE. Clean-room build: we replicate *behaviour and workflow*, never Provar's code, file formats, text, icons or trademarked names.
+Metadata-driven Salesforce test automation IDE. Clean-room build: we replicate *behaviour and workflow*, never another vendor's code, file formats, text, icons or names (see `docs/legal/CLEAN-ROOM.md`; our terms are in `docs/GLOSSARY.md`).
 
 ---
 
@@ -10,9 +10,9 @@ A desktop IDE (Windows / macOS / Linux) with three cooperating pieces:
 
 | Piece | What it is | Tech |
 |---|---|---|
-| **Studio** | The IDE: project explorer, test editor, org browser, runner, reports | Electron + React + TypeScript |
+| **Studio** | The IDE: project explorer, test editor, metadata explorer, runner, reports | Electron + React + TypeScript |
 | **Builder** | Live browser session + side panel that turns right-clicks on Salesforce into test steps | Playwright-driven Chromium + injected recorder script + React panel |
-| **Engine** | Headless runtime shared by Studio, Builder ("Add & Do"), CLI and CI | Node + Playwright + jsforce |
+| **Engine** | Headless runtime shared by Studio, Builder ("Add & Run"), CLI and CI | Node + Playwright + jsforce |
 
 Everything executes through one Engine, so a step behaves identically in the Builder, in a Studio run, and in `saral run` on CI.
 
@@ -33,7 +33,7 @@ saral-automation/
 │  ├─ locators/               semantic ref -> DOM resolution strategies (Lightning, Classic, VF, LWC, Community)
 │  ├─ recorder/               script injected into the browser: hover highlight, right-click capture
 │  ├─ engine/                 step executors, waits, retries, variables, expressions, functions, debugger
-│  ├─ steps/                  one folder per step type (ui-connect, ui-navigate, ui-on-screen, ui-action, sf-api-*, if, for-each…)
+│  ├─ steps/                  one folder per step type (ui-connect, ui-navigate, ui-page-context, ui-action, sf-api-*, if, for-each…)
 │  ├─ reporter/               HTML, JUnit XML, JSON, screenshots, video
 │  ├─ cli/                    `saral` command
 │  └─ mcp/                    MCP server (later phase)
@@ -63,7 +63,7 @@ my-project/
 
 ```yaml
 - id: s_7f2a
-  type: ui.onScreen           # UI-on-screen container
+  type: ui.pageContext           # UI-page-context container
   connection: AdminUAT
   page:
     kind: sfRecord            # sfRecord | sfList | sfHome | sfApp | vf | community | pageObject
@@ -80,7 +80,7 @@ my-project/
         section: null
       interaction: set
       value: { type: text, expr: "New" }
-      flags: { tabOff: false, pressEnter: false }
+      flags: { leaveField: false, pressEnter: false }
       waits: { before: auto, after: auto, timeoutMs: 30000 }
       options: { screenshot: onFailure, continueOnFail: false, retries: inherit, disabled: false }
 ```
@@ -112,7 +112,7 @@ SQLite per org: `objects`, `fields`, `picklists`, `layouts`, `flexipages`, `acti
 
 **Reload Cache** dialog: *Reconnect only* · *Refresh changed* (compare `LastModifiedDate` via Tooling) · *Refresh all*.
 
-### Org Browser (Studio panel)
+### Metadata Explorer (Studio panel)
 Tree: Objects → Fields / Record Types / Layouts / Actions; Apps; LWC; VF. Drag a field into a test to create a step; "Find usages" shows tests referencing it.
 
 ---
@@ -155,9 +155,9 @@ Shadow DOM: Playwright pierces open shadow roots; for synthetic-shadow LWC use t
 ```
 ┌──────────────── Studio (Electron) ────────────────┐
 │ Test editor      │  Builder side panel (React)    │
-│ (step tree)      │  ┌ Page Structure ┐            │
-│                  │  ├ Field Details  ┤            │
-│                  │  ├ Interaction    ┤  Add | Add & Do
+│ (step tree)      │  ┌ Element Tree ┐            │
+│                  │  ├ Element Info  ┤            │
+│                  │  ├ Interaction    ┤  Add | Add & Run
 │                  │  ├ Waits          ┤            │
 │                  │  └ Options        ┘            │
 └────────▲─────────┴───────────▲────────────────────┘
@@ -171,7 +171,7 @@ Shadow DOM: Playwright pierces open shadow roots; for synthetic-shadow LWC use t
 3. Recorder shows a hover highlight. Right-click → custom menu: **Add to test**, **Add assertion**, **Refresh locators**, **Inspect**.
 4. Recorder sends a raw capture: element path, attributes, nearest LWC/Aura host tags, `data-target-selection-name`, label text, URL, frame, modal/tab context.
 5. Engine **interprets** the capture (section 6.2) into a *draft step* and sends it to the side panel.
-6. User edits the panels → **Add** (save only) or **Add & Do** (save, then execute through the Engine in the same browser; Enter = Add & Do).
+6. User edits the panels → **Add** (save only) or **Add & Run** (save, then execute through the Engine in the same browser; Enter = Add & Run).
 7. The step appears in the test tree at the current insertion point (after the selected step, or as child of the selected container).
 
 ### 6.2 Capture → draft step (the interpreter)
@@ -189,36 +189,36 @@ target = classify(capture)
   layout item with sfdc:RecordField.X.Y → sfField(X, Y)
   button in record header / modal footer → sfButton(name from actions metadata or label)
   related list card                      → sfRelatedList
-  row in list/related table               → table row target (With Row)
+  row in list/related table               → table row target (Row Scope)
   anything unknown                        → offer "Create page object field" (generates PO entry + locator candidates)
 fieldMeta = cache.field(X, Y)          → label, type, picklist values, required, updateable
 draft.valueType   = from fieldMeta.type
 draft.interaction = default for type/context (editable → set, read-only/view mode → read/assert, button → click)
 draft.value       = current DOM value (if any)
-draft.locatorCandidates = ranked list from locator engine (shown in Field Details ▸ advanced)
+draft.locatorCandidates = ranked list from locator engine (shown in Element Info ▸ advanced)
 ```
 
 ### 6.3 Side-panel sections — what each one does
 
-**① Page Structure** — *where* the step happens
+**① Element Tree** — *where* the step happens
 - **Main page**: auto-filled ("Lead · New"); dropdown to switch between *Salesforce layout* (metadata) and *Page object*.
 - Page mode (New/Edit/View/Clone), record type, app.
 - Sub-context: modal, console sub-tab, related list, section, frame. Shown as breadcrumbs; editable.
-- "Wrap in new On-Screen step" vs "Add to current On-Screen step" (auto-decided: same page context → reuse).
+- "Wrap in new Page Context step" vs "Add to current Page Context step" (auto-decided: same page context → reuse).
 
-**② Field Details** — *what* element
+**② Element Info** — *what* element
 - **Field name**: searchable dropdown of all fields of that object from the cache (label + API name), "Existing field" vs "New page object field".
 - **Value type**: derived from metadata (Text, Picklist, Boolean, Date, Lookup, Number…); overridable.
 - Read-only metadata chips: required, updateable, length, picklist values.
 - **Locator** (advanced, collapsed): strategy chain preview, chosen locator, "Refresh locators", "Pick again", "Test locator" (highlights match count live).
 - **AI Steps** toggle (later phase): natural-language → steps.
 
-**③ Interaction Type** — *what to do*. The list is filtered by target type:
+**③ Action** — *what to do*. The list is filtered by target type:
 
 | Interaction | Applies to | Value input |
 |---|---|---|
 | Set | editable fields | value / expression / variable; picklist → value dropdown from metadata |
-| Set by index | picklist, combobox, radio | integer |
+| Select by position | picklist, combobox, radio | integer |
 | Clear | editable fields | — |
 | Read / Assert | any field | assertion builder: equals / contains / matches / not / empty, save to variable |
 | Click | buttons, links, tabs, fields | — |
@@ -229,7 +229,7 @@ draft.locatorCandidates = ranked list from locator engine (shown in Field Detail
 | Drag to | drag targets | target ref |
 | Read attribute / Assert state | any | visible, enabled, required, read-only, attribute name |
 
-Plus per-interaction flags: **Tab off field**, **Press Enter after**, **Type slowly** (char delay), **Clear before set**.
+Plus per-interaction flags: **Leave field**, **Press Enter after**, **Type slowly** (char delay), **Clear before set**.
 Value editor accepts literals, `{Variable}`, functions (`{DateAdd(TODAY, 3)}`, `{UniqueId()}`), and data-row columns.
 
 **④ Waits** — *when*
@@ -244,7 +244,7 @@ Value editor accepts literals, `{Variable}`, functions (`{DateAdd(TODAY, 3)}`, `
 - Disabled, Description/Comment, Tags.
 - Scroll into view, highlight during run, store result in variable.
 
-Footer: **Add** · **Add & Do** · **Cancel**, status line ("Resolved via data-target-selection-name ✓ 1 match").
+Footer: **Add** · **Add & Run** · **Cancel**, status line ("Resolved via data-target-selection-name ✓ 1 match").
 
 ### 6.4 Test tree editing (Studio and Builder share it)
 Multi-select (Ctrl/Cmd), group, drag with drop-guide, clone, disable, delete, "add step before/after/as child" via a searchable step palette. Undo/redo through an operation log on the test document.
@@ -257,7 +257,7 @@ Breakpoints on steps, Run to here, Step over, Step back (re-runs from last check
 ## 7. Engine (`packages/engine`)
 
 - Step executor registry: each step type = `{ schema, defaultUI, execute(ctx) }`.
-- Context: variables (scopes: test, callable, plan, env), connection sessions, data row, browser/page handles.
+- Context: variables (scopes: test, reusable, plan, env), connection sessions, data row, browser/page handles.
 - Expression language: `{Var}`, `{Obj.Field}`, functions (Count, DateAdd, DateFormat, DateParse, NumberFormat, Round, StringReplace, StringTrim, StringNormalize, UniqueId, IsSorted, Not, GetEnvironmentVariable, TestCaseName, …) — implement our own parser (e.g. with `chevrotain`).
 - Control flow steps: Group, If, For Each, While, Switch, Break, Fail, Finally, Sleep, Wait For, Set Values, Assert, List Compare, Call Test (parameters in/out).
 - Salesforce API steps: Connect, Create, Read, Update, Delete, Query (SOQL), Apex Execute (anonymous), Bulk; results bind to variables.
@@ -270,7 +270,7 @@ Breakpoints on steps, Run to here, Step over, Step back (re-runs from last check
 1. Welcome / open project / new project / clone from Git
 2. Project explorer (tests, page objects, data, plans) + Git status
 3. Test editor: step tree + properties panel (same five sections as the Builder)
-4. Org Browser + Connections + Environments + Secrets
+4. Metadata Explorer + Connections + Environments + Secrets
 5. Test Plans editor (folders, tags, env, browser, parallel workers)
 6. Run view: live progress, per-step results, screenshots, rerun failed
 7. Reports browser (history, compare runs)
@@ -299,14 +299,14 @@ Each milestone ends with a green e2e test against a free Developer Edition org. 
 | M0 | Monorepo scaffold, Electron shell, typed IPC, CI lint/test | App opens, `pnpm test` green |
 | M1 | `model` schemas + YAML load/save + project explorer | Create/open project, edit raw test |
 | M2 | Connections (pwd, OAuth web, JWT) + keychain + frontdoor login | Browser opens logged in to Dev org |
-| M3 | Metadata fetch + SQLite cache + Org Browser + Reload dialog | Lead fields/picklists browsable |
+| M3 | Metadata fetch + SQLite cache + Metadata Explorer + Reload dialog | Lead fields/picklists browsable |
 | M4 | Locator engine for `sfField`/`sfButton` on Lightning record pages + type adapters | Unit + e2e: set every Lead field type on New Lead |
-| M5 | Engine core: executor, variables, expressions, waits, UI Connect/Navigate/On-Screen/Action | YAML test creates a Lead end-to-end |
-| M6 | **Builder v1**: recorder injection, right-click capture, interpreter, side panel 5 sections, Add / Add & Do | Record the Lead test by clicking, replay passes |
+| M5 | Engine core: executor, variables, expressions, waits, UI Connect/Navigate/Page Context/Action | YAML test creates a Lead end-to-end |
+| M6 | **Builder v1**: recorder injection, right-click capture, interpreter, side panel 5 sections, Add / Add & Run | Record the Lead test by clicking, replay passes |
 | M7 | Test tree editing (multi-select, drag, group, clone, disable, undo) + step palette | — |
-| M8 | Control-flow + SF API steps + callable tests + data-driven (xlsx/csv/json) | Data-driven Lead test with 5 rows |
+| M8 | Control-flow + SF API steps + reusable tests + data-driven (xlsx/csv/json) | Data-driven Lead test with 5 rows |
 | M9 | Runner UI, debugger (breakpoints, step), HTML/JUnit reports, screenshots/video | — |
-| M10 | Page objects for VF / external pages, list & related-list (With Row), console apps, modals, LWC | Layout-change robustness suite passes |
+| M10 | Page objects for VF / external pages, list & related-list (Row Scope), console apps, modals, LWC | Layout-change robustness suite passes |
 | M11 | Test plans, tags, parallel workers, CLI, Docker, CI templates | Runs in GitHub Actions |
 | M12 | Packaging: electron-builder installers, auto-update, code signing | Installable on Win/Mac |
 | M13+ | DB / email / PDF / REST steps, Jira/Slack, BDD, AI (self-heal, NL steps, data gen), MCP server | — |

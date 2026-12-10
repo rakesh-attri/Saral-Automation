@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { connect, redact, type MetadataService, type SecretStore } from '@saral/metadata';
 import { listCandidates, resolve, type LocatorCandidate, type StrategyName } from '@saral/locators';
-import type { Connection, PageContext, Step, Target, UiOnScreenStep } from '@saral/model';
+import type { Connection, PageContext, Step, Target, UiPageContextStep } from '@saral/model';
 import { activeScope } from '@saral/locators';
 import {
   attachRecorder,
@@ -28,14 +28,14 @@ export interface BuilderSessionOptions {
   registry: ExecutorRegistry;
   /** Persistent Chromium profile (keeps the session between launches). */
   userDataDir: string;
-  /** Open metadata cache for the connection (shared with Studio's Org Browser). */
+  /** Open metadata cache for the connection (shared with Studio's Metadata Explorer). */
   metadata: MetadataService;
   headless?: boolean;
   startPath?: string;
   outDir: string;
   functions?: Record<string, ExprFunction>;
   onDraft: (draft: DraftStep, capture: RawCapture) => void;
-  /** A page change the user may record as `ui.navigate` / `ui.onScreen` (accept / ignore). */
+  /** A page change the user may record as `ui.navigate` / `ui.pageContext` (accept / ignore). */
   onNavigation?: (proposal: NavProposal) => void;
   /**
    * A left-click on a button while "Record clicks" is on (never for clicks the engine makes). For a
@@ -52,7 +52,7 @@ export interface SavedRecord {
   recordId: string;
 }
 
-/** Page change within this time after a recorded click / Add & Do counts as caused by it. */
+/** Page change within this time after a recorded click / Add & Run counts as caused by it. */
 const ACTION_WINDOW_MS = 8000;
 const SAVE_BUTTON = /^save(edit)?$/i;
 const RECORD_VIEW = /\/lightning\/r\/(?:(\w+)\/)?([a-zA-Z0-9]{15,18})\/view/;
@@ -80,7 +80,7 @@ export interface LocatorTest {
 
 /**
  * One Builder session: a logged-in persistent Chromium with the recorder injected, plus a long-lived
- * run context so "Add & Do" executes steps through the engine in the same browser and variables
+ * run context so "Add & Run" executes steps through the engine in the same browser and variables
  * persist between steps.
  */
 export class BuilderSession {
@@ -88,7 +88,7 @@ export class BuilderSession {
   readonly ctx: RunContext;
   private readonly recorder: AttachedRecorder;
   private readonly opts: BuilderSessionOptions;
-  /** Engine is executing (Add & Do): its own clicks are not recorded. */
+  /** Engine is executing (Add & Run): its own clicks are not recorded. */
   private busyUntil = 0;
   private busy = false;
   private lastActionAt = 0;
@@ -226,7 +226,7 @@ export class BuilderSession {
 
   // ---- navigation recording -----------------------------------------------------------------
 
-  /** Proposes `ui.navigate` / `ui.onScreen` for main-frame URL changes in every tab. */
+  /** Proposes `ui.navigate` / `ui.pageContext` for main-frame URL changes in every tab. */
   private async watchNavigation(): Promise<void> {
     const ctx = this.browser.context;
     const watch = (p: Page) =>
@@ -311,11 +311,11 @@ export class BuilderSession {
   }
 
   /**
-   * Add & Do: runs `step` inside (a copy of) its On-Screen container, so the page check and page
+   * Add & Run: runs `step` inside (a copy of) its Page Context container, so the page check and page
    * context are the same as on replay.
    */
-  async doStep(onScreen: UiOnScreenStep, step: Step): Promise<DoResult> {
-    const wrapper: UiOnScreenStep = { ...onScreen, steps: [step] };
+  async doStep(pageStep: UiPageContextStep, step: Step): Promise<DoResult> {
+    const wrapper: UiPageContextStep = { ...pageStep, steps: [step] };
     this.busy = true;
     let outer: StepResult;
     try {

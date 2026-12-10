@@ -18,7 +18,7 @@ export interface FieldHandle {
   resolved: Resolved;
   adapter: FieldAdapter;
   set(value: string): Promise<void>;
-  setByIndex(index: number): Promise<string>;
+  selectByPosition(index: number): Promise<string>;
   clear(): Promise<void>;
   read(): Promise<string>;
 }
@@ -48,9 +48,10 @@ export async function fieldHandle(
     resolved,
     adapter,
     set: (v) => adapter.set(ctx, v),
-    setByIndex: (i) => {
-      if (!adapter.setByIndex) throw new Error(`${adapter.kind} fields have no index selection`);
-      return adapter.setByIndex(ctx, i);
+    selectByPosition: (i) => {
+      if (!adapter.selectByPosition)
+        throw new Error(`${adapter.kind} fields have no index selection`);
+      return adapter.selectByPosition(ctx, i);
     },
     clear: () => adapter.clear(ctx),
     read: () => adapter.read(ctx),

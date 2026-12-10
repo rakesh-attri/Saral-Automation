@@ -243,7 +243,7 @@ export function objectsUsedBy(tests: Iterable<TestCase>): string[] {
   const out = new Set<string>();
   const visit = (steps: Step[]) => {
     for (const s of steps) {
-      if (s.type === 'ui.onScreen' && s.page.object) out.add(s.page.object);
+      if (s.type === 'ui.pageContext' && s.page.object) out.add(s.page.object);
       if (s.type === 'ui.action' && 'object' in s.target && s.target.object)
         out.add(s.target.object);
       if (isContainer(s)) visit(s.steps);

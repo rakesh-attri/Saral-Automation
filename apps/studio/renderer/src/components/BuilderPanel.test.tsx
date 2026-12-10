@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 describe('BuilderPanel', () => {
-  it('shows the five sections for a draft and Add & Do on Enter', async () => {
+  it('shows the five sections for a draft and Add & Run on Enter', async () => {
     const onAdded = vi.fn();
     render(
       <BuilderPanel
@@ -76,14 +76,14 @@ describe('BuilderPanel', () => {
         onClose={() => undefined}
       />,
     );
-    for (const s of ['Page Structure', 'Field Details', 'Interaction Type', 'Waits', 'Options'])
+    for (const s of ['Element Tree', 'Element Info', 'Action', 'Waits', 'Options'])
       expect(screen.getByText(s)).toBeInTheDocument();
     expect(screen.getByText(/Lead · New/)).toBeInTheDocument();
     expect(screen.getByLabelText('Sub-context')).toHaveTextContent('Modal: New Lead');
     await screen.findByRole('option', { name: 'Company (Company)' });
     const interaction = screen.getByLabelText('Interaction');
     expect(interaction).toHaveDisplayValue('Set');
-    expect(screen.getByRole('option', { name: 'Set by index' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Select by position' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Click and confirm' })).toBeNull();
     expect(screen.getByLabelText('Field metadata')).toHaveTextContent('required');
 
@@ -128,7 +128,7 @@ describe('BuilderPanel', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveTextContent('Page object fields arrive in M10');
-    expect(screen.getByRole('button', { name: 'Add & Do' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add & Run' })).toBeDisabled();
     rerender(
       <BuilderPanel
         key="idle"
@@ -211,11 +211,11 @@ describe('BuilderRecording', () => {
     expect(dismiss).toHaveBeenCalledWith('p1');
     expect(onAdded).toHaveBeenCalledWith(expect.anything(), 's_n1');
 
-    // Flip to On screen: no navigate target is sent.
-    fireEvent.click(within(rec).getByLabelText('On screen'));
+    // Flip to Page context: no navigate target is sent.
+    fireEvent.click(within(rec).getByLabelText('Page context'));
     fireEvent.click(within(rec).getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(acceptNav).toHaveBeenCalledTimes(2));
-    expect(acceptNav.mock.calls[1]?.[0]).toEqual({ kind: 'onScreen', page: view });
+    expect(acceptNav.mock.calls[1]?.[0]).toEqual({ kind: 'pageContext', page: view });
 
     const offer = screen.getByRole('group', { name: 'Store record id' });
     expect(within(offer).getByLabelText('Variable name')).toHaveValue('LastRecordId');

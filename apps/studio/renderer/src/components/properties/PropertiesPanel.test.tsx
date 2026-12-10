@@ -13,7 +13,7 @@ const sample = (): TestCase =>
       { id: 's_c1', type: 'ui.connect', connection: 'A' },
       {
         id: 's_o1',
-        type: 'ui.onScreen',
+        type: 'ui.pageContext',
         connection: 'A',
         page: lead,
         steps: [
@@ -135,7 +135,7 @@ describe('properties panel', () => {
     await open();
     fireEvent.click(row('s_a2'));
     const form = props();
-    for (const s of ['Page Structure', 'Field Details', 'Interaction Type', 'Waits', 'Options'])
+    for (const s of ['Element Tree', 'Element Info', 'Action', 'Waits', 'Options'])
       expect(within(form).getByText(s)).toBeInTheDocument();
     expect(form).toHaveTextContent('Lead · New');
     expect(within(form).getByLabelText('Interaction')).toHaveDisplayValue('Set');
@@ -167,9 +167,9 @@ describe('properties panel', () => {
     );
     expect(locate(doc.test.steps, 's_a2')?.step).not.toHaveProperty('value');
 
-    // "Edit On-Screen step" selects the container, whose page is edited in its own form.
-    fireEvent.click(within(form).getByRole('button', { name: 'Edit On-Screen step' }));
-    expect(props()).toHaveTextContent('UI On Screen');
+    // "Edit Page Context step" selects the container, whose page is edited in its own form.
+    fireEvent.click(within(form).getByRole('button', { name: 'Edit Page Context step' }));
+    expect(props()).toHaveTextContent('UI Page Context');
     expect(within(props()).getByRole('textbox', { name: 'Object' })).toHaveValue('Lead');
   });
 

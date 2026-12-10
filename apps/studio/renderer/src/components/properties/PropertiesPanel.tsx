@@ -16,16 +16,16 @@ import {
   type TestCase,
   type TreeOp,
   type UiActionStep,
-  type UiOnScreenStep,
+  type UiPageContextStep,
 } from '@saral/model';
 import { actionValueType, interactionsFor, isEditable } from '@saral/steps/builder';
 import { omit, pathKey, setAt, stepForm, validateStep, type Path } from '@saral/steps/form';
 import { stepUis } from '@saral/steps/ui';
 import {
-  FieldDetailsSection,
+  ElementInfoSection,
   InteractionSection,
   OptionsSection,
-  PageStructureSection,
+  ElementTreeSection,
   WaitsSection,
 } from '../sections/ActionSections';
 import { Section } from '../sections/common';
@@ -170,8 +170,8 @@ export function PropertiesPanel({
       </aside>
     );
 
-  const onScreen = [...at.ancestors].reverse().find((a) => a.type === 'ui.onScreen') as
-    UiOnScreenStep | undefined;
+  const pageStep = [...at.ancestors].reverse().find((a) => a.type === 'ui.pageContext') as
+    UiPageContextStep | undefined;
   const title = TITLES.get(shown.type) ?? shown.type;
 
   return (
@@ -222,13 +222,13 @@ export function PropertiesPanel({
           </label>
           {shown.type === 'ui.action' ? (
             <ActionForm
-              key={`${onScreen?.connection ?? ''}:${shown.target.kind === 'sfField' ? shown.target.object : ''}`}
+              key={`${pageStep?.connection ?? ''}:${shown.target.kind === 'sfField' ? shown.target.object : ''}`}
               root={root}
               step={shown}
-              page={onScreen?.page ?? null}
-              connection={onScreen?.connection ?? null}
+              page={pageStep?.page ?? null}
+              connection={pageStep?.connection ?? null}
               errors={errors}
-              onSelectOnScreen={onScreen ? () => onSelect(onScreen.id) : undefined}
+              onSelectPageContext={pageStep ? () => onSelect(pageStep.id) : undefined}
               onChange={(s, path, field) => change(s, path, field)}
             />
           ) : (
@@ -291,7 +291,7 @@ function ActionForm({
   page,
   connection,
   errors,
-  onSelectOnScreen,
+  onSelectPageContext,
   onChange,
 }: {
   root: string;
@@ -299,7 +299,7 @@ function ActionForm({
   page: PageContext | null;
   connection: string | null;
   errors: Record<string, string>;
-  onSelectOnScreen?: (() => void) | undefined;
+  onSelectPageContext?: (() => void) | undefined;
   onChange: (s: UiActionStep, path: Path, field: string) => void;
 }) {
   const [fields, setFields] = useState<FieldMeta[]>([]);
@@ -339,8 +339,8 @@ function ActionForm({
 
   return (
     <>
-      <PageStructureSection page={page} onSelectOnScreen={onSelectOnScreen} />
-      <FieldDetailsSection
+      <ElementTreeSection page={page} onSelectPageContext={onSelectPageContext} />
+      <ElementInfoSection
         step={step}
         fields={fields}
         fieldMeta={fieldMeta}

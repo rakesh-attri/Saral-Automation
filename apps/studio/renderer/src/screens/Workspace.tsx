@@ -12,6 +12,8 @@ import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/B
 import type { NavProposal } from '@saral/recorder/navigation';
 import { NewTestDialog } from '../components/NewTestDialog';
 import { VariablesPanel } from '../components/VariablesPanel';
+import { ValidateProjectResults } from '../components/ValidateProject';
+import type { ProjectProblem } from '@saral/model';
 
 interface Props {
   project: ProjectSnapshot;
@@ -28,6 +30,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
   const [draft, setDraft] = useState<DraftStep | null>(null);
   const [draftSeq, setDraftSeq] = useState(0);
+  /** Validate Project: shown while `validating`; null problems = still checking. */
+  const [validating, setValidating] = useState(false);
+  const [problems, setProblems] = useState<ProjectProblem[] | null>(null);
   /** Bumped after each Add / Save so the Variables panel refreshes. */
   const [varsSeq, setVarsSeq] = useState(0);
   /** Re-run Step: an existing step loaded into the side panel (a new draft replaces it). */
@@ -185,6 +190,21 @@ export function Workspace({ project, onClose, onReload }: Props) {
         )}
         <button onClick={() => setSelected(CONNECTIONS)}>Connections</button>
         <button onClick={() => setSelected(METADATA_EXPLORER)}>Metadata Explorer</button>
+        <button
+          onClick={() => {
+            setProblems(null);
+            setValidating(true);
+            window.saral
+              .validateProject(project.root)
+              .then(setProblems)
+              .catch((e: unknown) => {
+                setValidating(false);
+                setMessage({ text: String(e), error: true });
+              });
+          }}
+        >
+          Validate Project
+        </button>
         <button onClick={() => void reload()}>Reload</button>
         <button onClick={() => void closeProject()}>Close project</button>
       </header>
@@ -276,6 +296,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
               </div>
             </div>
           </div>
+        )}
+        {validating && (
+          <ValidateProjectResults
+            problems={problems}
+            onOpen={openStep}
+            onClose={() => setValidating(false)}
+          />
         )}
         {project.errors.length > 0 && (
           <ErrorList title="Project problems" errors={project.errors} />

@@ -592,3 +592,35 @@ button.link {
 .metadata-explorer .node[draggable='true'] {
   cursor: grab;
 }
+
+/* M7.5 — expression content assist */
+.expression-input {
+  position: relative;
+  display: block;
+}
+.expression-input input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.expression-input .assist {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  max-height: 200px;
+  overflow: auto;
+  margin: 2px 0 0;
+  padding: 2px 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+}
+.expression-input .assist li {
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.expression-input .assist li[aria-selected='true'] {
+  background: #e6f2f1;
+}

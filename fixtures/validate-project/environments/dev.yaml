@@ -1,0 +1,6 @@
+name: dev
+description: Developer Edition org
+connections:
+  AdminDev: AdminDev
+variables:
+  leadCompany: Acme Corp

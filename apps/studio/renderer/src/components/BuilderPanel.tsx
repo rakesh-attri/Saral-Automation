@@ -16,6 +16,7 @@ import {
   stepFromEdits,
 } from '@saral/steps/builder';
 import type { BuilderStateDto } from '../../../shared/ipc';
+import { ExpressionContext } from './sections/expressions';
 import {
   ElementInfoSection,
   InteractionSection,
@@ -245,71 +246,73 @@ export function BuilderPanel({
         <button onClick={onClose}>Close Saral Recorder</button>
       </header>
       {recording}
-      <form onSubmit={onSubmit} aria-label={existing ? 'Re-run Step' : 'New step'}>
-        {existing ? (
-          <p className="muted" role="note">
-            Re-run Step <code>{existing.stepId}</code>: Save replaces it in place; Save &amp; Run
-            (Enter) also runs it in this browser.
-          </p>
-        ) : null}
-        {draft && !existing ? (
-          <ElementTreeSection
-            page={pageContext}
-            sub={draft.subContext}
-            wrap={wrap}
-            onPage={setPage}
-            onWrap={setWrap}
-          />
-        ) : null}
-        {step ? (
-          <>
-            <ElementInfoSection
-              step={step}
-              onChange={setStep}
-              fields={fields}
-              fieldMeta={fieldMeta}
-              valueType={valueType}
-              picklistValues={picklistValues}
-              locator={locator}
+      <ExpressionContext.Provider value={{ variables: [], fields: fields.map((f) => f.apiName) }}>
+        <form onSubmit={onSubmit} aria-label={existing ? 'Re-run Step' : 'New step'}>
+          {existing ? (
+            <p className="muted" role="note">
+              Re-run Step <code>{existing.stepId}</code>: Save replaces it in place; Save &amp; Run
+              (Enter) also runs it in this browser.
+            </p>
+          ) : null}
+          {draft && !existing ? (
+            <ElementTreeSection
+              page={pageContext}
+              sub={draft.subContext}
+              wrap={wrap}
+              onPage={setPage}
+              onWrap={setWrap}
             />
-            <InteractionSection
-              step={step}
-              onChange={setStep}
-              interactions={interactions}
-              valueType={valueType}
-              picklistValues={picklistValues}
-            />
-            <WaitsSection waits={step.waits} onChange={(waits) => setStep({ ...step, waits })} />
-            <OptionsSection
-              options={step.options}
-              onChange={(options) => setStep({ ...step, options })}
-            />
-          </>
-        ) : (
-          <p className="muted">Unknown element</p>
-        )}
+          ) : null}
+          {step ? (
+            <>
+              <ElementInfoSection
+                step={step}
+                onChange={setStep}
+                fields={fields}
+                fieldMeta={fieldMeta}
+                valueType={valueType}
+                picklistValues={picklistValues}
+                locator={locator}
+              />
+              <InteractionSection
+                step={step}
+                onChange={setStep}
+                interactions={interactions}
+                valueType={valueType}
+                picklistValues={picklistValues}
+              />
+              <WaitsSection waits={step.waits} onChange={(waits) => setStep({ ...step, waits })} />
+              <OptionsSection
+                options={step.options}
+                onChange={(options) => setStep({ ...step, options })}
+              />
+            </>
+          ) : (
+            <p className="muted">Unknown element</p>
+          )}
 
-        <footer className="builder-footer">
-          <button type="button" disabled={!step || busy} onClick={() => void submit(false)}>
-            {existing ? 'Save' : 'Add'}
-          </button>
-          <button type="submit" disabled={!step || busy}>
-            {existing ? 'Save & Run' : 'Add & Run'}
-          </button>
-          <button
-            type="button"
-            onClick={() => (existing && onCancelExisting ? onCancelExisting() : setStep(null))}
-            disabled={busy}
-          >
-            Cancel
-          </button>
-        </footer>
-        {status && (
-          <p role="status" className={status.error ? 'error' : 'muted'}>
-            {status.text}
-          </p>
-        )}
-      </form>
+          <footer className="builder-footer">
+            <button type="button" disabled={!step || busy} onClick={() => void submit(false)}>
+              {existing ? 'Save' : 'Add'}
+            </button>
+            <button type="submit" disabled={!step || busy}>
+              {existing ? 'Save & Run' : 'Add & Run'}
+            </button>
+            <button
+              type="button"
+              onClick={() => (existing && onCancelExisting ? onCancelExisting() : setStep(null))}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </footer>
+          {status && (
+            <p role="status" className={status.error ? 'error' : 'muted'}>
+              {status.text}
+            </p>
+          )}
+        </form>
+      </ExpressionContext.Provider>
     </aside>
   );
 }

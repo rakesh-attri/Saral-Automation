@@ -10,6 +10,7 @@ import { createBuilderHost, type BuilderDeps } from './builder';
 import { createTest, saveTest } from './tests';
 import { createDocumentStore, type DocumentStore } from './documents';
 import { findProjectUsages } from './usages';
+import { validateProjectFiles } from './validate';
 
 export interface RecentStore {
   list(): Promise<string[]>;
@@ -77,6 +78,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     },
     'project:readTest': (root, relPath) => readTest(root, relPath),
     'project:findUsages': (root, query) => findProjectUsages(root, docs, query),
+    'project:validate': (root) => validateProjectFiles(root, docs),
     'connection:list': (root) => conns.list(root),
     'connection:save': (root, input) => conns.save(root, input),
     'secret:setPassword': async (key, value) => {

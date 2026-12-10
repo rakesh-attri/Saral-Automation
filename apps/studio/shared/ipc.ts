@@ -17,6 +17,7 @@ import type {
   PicklistMeta,
   ReloadMode,
   Target,
+  ProjectProblem,
   TestCase,
   Usage,
   UsageQuery,
@@ -36,6 +37,8 @@ export interface IpcContract {
   'project:open': { args: [root: string]; result: ProjectSnapshot };
   'project:pickAndCreate': { args: [name: string]; result: ProjectSnapshot | null };
   /** Find Usages: steps (and connection / environment files) that reference a field or connection. */
+  /** Validate Project: schema and reference problems in every project file. */
+  'project:validate': { args: [root: string]; result: ProjectProblem[] };
   'project:findUsages': { args: [root: string, query: UsageQuery]; result: Usage[] };
   'project:readTest': { args: [root: string, relPath: string]; result: ReadTestResult };
   'connection:list': { args: [root: string]; result: ConnectionDto[] };
@@ -366,6 +369,7 @@ export const bridgeChannels = {
   pickAndCreateProject: 'project:pickAndCreate',
   readTest: 'project:readTest',
   findUsages: 'project:findUsages',
+  validateProject: 'project:validate',
   listConnections: 'connection:list',
   saveConnection: 'connection:save',
   deleteConnection: 'connection:delete',

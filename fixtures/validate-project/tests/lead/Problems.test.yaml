@@ -1,0 +1,23 @@
+# Validate Project fixture: one connection name that does not exist (s_0b02) and one field
+# the Metadata Cache does not know (s_0b04). Everything else is valid.
+id: t_valfix
+name: Problems
+steps:
+  - id: s_0b01
+    type: ui.connect
+    connection: AdminDev
+  - id: s_0b02
+    type: ui.pageContext
+    connection: AdminDve
+    page: { kind: sfRecord, object: Lead, mode: new }
+    steps:
+      - id: s_0b03
+        type: ui.action
+        target: { kind: sfField, object: Lead, field: Company }
+        interaction: set
+        value: { type: text, expr: Acme }
+      - id: s_0b04
+        type: ui.action
+        target: { kind: sfField, object: Lead, field: Compnay }
+        interaction: set
+        value: { type: text, expr: Acme }

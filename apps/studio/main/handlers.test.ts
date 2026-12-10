@@ -1,5 +1,5 @@
-import { MemorySecretStore } from '@saral/metadata';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { MemorySecretStore, MetadataCache } from '@saral/metadata';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -57,6 +57,54 @@ describe('IPC handlers', () => {
     expect(await secrets.get('variables', 'LeadPortal')).toBeNull();
     await expect(h['secret:setPassword']('bad key', 'x')).rejects.toThrow();
     await expect(h['secret:setPassword']('Ok', '')).rejects.toThrow(/value/);
+  });
+
+  it('Validate Project reports the fixture problems with file and step id; sample is clean', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'saral-validate-'));
+    await cp(resolve(import.meta.dirname, '../../../fixtures/validate-project'), root, {
+      recursive: true,
+    });
+    // A Metadata Cache that knows Lead (Company, LastName), as Sync Metadata would leave it.
+    const cache = new MetadataCache(join(root, '.saral', 'cache', '00D000000000001.db'));
+    cache.putObject({
+      apiName: 'Lead',
+      label: 'Lead',
+      labelPlural: 'Leads',
+      keyPrefix: '00Q',
+      custom: false,
+      createable: true,
+      updateable: true,
+      nameFields: [],
+      defaultRecordTypeId: null,
+      eTag: null,
+      recordTypes: [],
+      fields: ['Company', 'LastName'].map((apiName) => ({
+        apiName,
+        label: apiName,
+        dataType: 'String',
+        length: 80,
+        precision: null,
+        scale: null,
+        required: false,
+        createable: true,
+        updateable: true,
+        calculated: false,
+        custom: false,
+        nameField: false,
+        referenceTo: [],
+        relationshipName: null,
+        controllerName: null,
+        inlineHelpText: null,
+      })),
+    });
+    cache.close();
+    const h = createHandlers({ getAppInfo: () => info });
+    const problems = await h['project:validate'](root);
+    expect(problems.map((p) => [p.path, p.stepId, p.kind])).toEqual([
+      ['tests/lead/Problems.test.yaml', 's_0b02', 'connection'],
+      ['tests/lead/Problems.test.yaml', 's_0b04', 'field'],
+    ]);
+    expect(await h['project:validate'](SAMPLE)).toEqual([]);
   });
 
   it('Find Usages searches saved tests, and open tests as edited', async () => {

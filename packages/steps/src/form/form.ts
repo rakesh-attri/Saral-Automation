@@ -7,6 +7,7 @@ import {
   AssertStepSchema,
   GroupStepSchema,
   SetValuesStepSchema,
+  SleepStepSchema,
   SfCreateStepSchema,
   SfDeleteStepSchema,
   SfQueryStepSchema,
@@ -328,6 +329,7 @@ export const STEP_SCHEMAS: Record<StepType, z.ZodType> = {
   'sf.delete': SfDeleteStepSchema,
   setValues: SetValuesStepSchema,
   assert: AssertStepSchema,
+  sleep: SleepStepSchema,
 };
 
 /** The form for one step type, without `id`, `type` and `steps`. */

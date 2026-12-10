@@ -3,6 +3,10 @@ import { addToDate, formatDate, parseCanonical, parseDate, toCanonical } from '.
 /** What a function can see of the running test. */
 export interface FunctionEnv {
   testName: string;
+  /** Environment the run uses (`EnvironmentName()`); null when none. */
+  environment?: string | null | undefined;
+  /** Test file relative to the project root, with `/` (`TestPath()`); null when not from a file. */
+  testPath?: string | null | undefined;
   now(): Date;
   env: Record<string, string | undefined>;
 }
@@ -103,6 +107,25 @@ export const BUILTIN_FUNCTIONS: Record<string, ExprFunction> = {
   GetEnvironmentVariable: (e, name, fallback) =>
     e.env[toText(name)] ?? (fallback === undefined ? '' : fallback),
   TestCaseName: (e) => e.testName,
+  EnvironmentName: (e) => e.environment ?? '',
+  TestPath: (e) => e.testPath ?? '',
+  /** Whole match then each group; empty list when nothing matches. Optional flags, e.g. "i". */
+  RegexMatch: (_e, s, pattern, flags) => {
+    let re: RegExp;
+    try {
+      re = new RegExp(toText(pattern), flags === undefined ? '' : toText(flags).replace(/g/g, ''));
+    } catch (err) {
+      throw new Error(`RegexMatch: ${(err as Error).message}`, { cause: err });
+    }
+    const m = re.exec(toText(s));
+    return m ? m.map((g) => g ?? '') : [];
+  },
+  /** Parts of the text between separators (literal text, not a pattern). */
+  StringSplit: (_e, s, sep) => {
+    const text = toText(s);
+    if (text === '') return [];
+    return sep === undefined || toText(sep) === '' ? [...text] : text.split(toText(sep));
+  },
   Today: (e) => toCanonical(e.now(), false),
   Now: (e) => toCanonical(e.now(), true),
 };

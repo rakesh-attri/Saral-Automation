@@ -39,6 +39,8 @@ export interface RunSettings {
   outDir: string;
   /** Default action timeout inside steps. */
   actionTimeoutMs: number;
+  /** After a failed step, for tests whose `onError` is `inherit` (or unset). Default `skip`. */
+  onError?: 'skip' | 'continue';
 }
 
 export interface RunEvent {
@@ -50,6 +52,10 @@ export interface RunEvent {
 
 export interface ContextInit {
   test: TestCase;
+  /** Environment name (`EnvironmentName()`). */
+  environment?: string | null;
+  /** Test file relative to the project root, with `/` (`TestPath()`). */
+  testPath?: string | null;
   registry: ExecutorRegistry;
   secrets: SecretStore;
   projectRoot: string;
@@ -113,12 +119,20 @@ export class RunContext {
     }
   }
 
+  /** What to do after a failed step: the test's own setting, else the run's. */
+  get onError(): 'skip' | 'continue' {
+    const own = this.test.onError;
+    return own && own !== 'inherit' ? own : (this.settings.onError ?? 'skip');
+  }
+
   // ---- expressions -------------------------------------------------------------------------
 
   private scope() {
     return {
       lookup: (n: string) => this.vars.get(n),
       testName: this.test.name,
+      environment: this.init.environment ?? null,
+      testPath: this.init.testPath ?? null,
       now: () => new Date(),
       env: process.env,
       ...(this.init.functions ? { functions: this.init.functions } : {}),

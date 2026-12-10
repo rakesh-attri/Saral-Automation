@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { dirname, join, relative, resolve as resolvePath } from 'node:path';
 import { defaultSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
 import {
   applyOverride,
@@ -40,6 +40,8 @@ export interface RunOptions {
   outDir?: string;
   autoRetries?: number;
   retryDelayMs?: number;
+  /** After a failed step, for tests whose `onError` is `inherit`. Default `skip`. */
+  onError?: 'skip' | 'continue';
   actionTimeoutMs?: number;
   userDataDir?: string;
   /** Extra variables per scope (plan/reusable values from callers). */
@@ -80,6 +82,7 @@ export async function runTestCase(
     browser: opts.browserName ?? opts.projectBrowser ?? 'chromium',
     outDir,
     actionTimeoutMs: opts.actionTimeoutMs ?? 30_000,
+    ...(opts.onError ? { onError: opts.onError } : {}),
     ...(opts.userDataDir ? { userDataDir: opts.userDataDir } : {}),
   };
   const vars = new VariableStore(opts.variables ?? {});
@@ -87,6 +90,8 @@ export async function runTestCase(
     if (vars.get(k) === undefined) vars.set(k, v, 'test');
   const ctx = new RunContext({
     test,
+    environment: opts.environment ?? null,
+    testPath: opts.file ? relative(opts.projectRoot, opts.file).replace(/\\/g, '/') : null,
     registry: opts.registry,
     secrets: opts.secrets ?? defaultSecretStore(),
     projectRoot: opts.projectRoot,

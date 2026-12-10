@@ -12,6 +12,7 @@ import {
   assertValue,
   check,
   flattenResults,
+  parseLocaleNumber,
   runTestCase,
   withTimeout,
   type StepExecutor,
@@ -186,6 +187,140 @@ describe('variables', () => {
     expect(v.scopeOf('a')).toBe('test');
     expect(v.snapshot()).toEqual({ a: 'test', b: 'env' });
     expect(v.get('zzz')).toBeUndefined();
+  });
+});
+
+describe('compare operators and ignore case', () => {
+  it('compares numbers for each operator', () => {
+    expect(check('9', 'lessThan', '10')).toBe(true);
+    expect(check('10', 'lessThan', '10')).toBe(false);
+    expect(check('10', 'lessOrEqual', '10')).toBe(true);
+    expect(check('11', 'lessOrEqual', '10')).toBe(false);
+    expect(check('10.5', 'greaterThan', '10')).toBe(true);
+    expect(check('10', 'greaterThan', '10')).toBe(false);
+    expect(check('10', 'greaterOrEqual', '10')).toBe(true);
+    expect(check('9', 'greaterOrEqual', '10')).toBe(false);
+    expect(check(2, 'lessThan', 10)).toBe(true); // numbers, not text ("2" > "10" as text)
+  });
+  it('reads numbers in the given locale', () => {
+    expect(parseLocaleNumber('1.234,5', 'de-DE')).toBe(1234.5);
+    expect(parseLocaleNumber('1,234.5', 'en-US')).toBe(1234.5);
+    expect(parseLocaleNumber('1 234,5', 'fr-FR')).toBe(1234.5);
+    expect(parseLocaleNumber('EUR 1.234,50', 'de-DE')).toBe(1234.5);
+    expect(parseLocaleNumber('$1,200', 'en-US')).toBe(1200);
+    expect(parseLocaleNumber('-3,5 %', 'de-DE')).toBe(-3.5);
+    expect(parseLocaleNumber('(42)', 'en-US')).toBe(-42);
+    expect(parseLocaleNumber('abc', 'en-US')).toBeNaN();
+    expect(parseLocaleNumber('', 'en-US')).toBeNaN();
+    expect(check('1.234,5', 'greaterThan', '1.000', { locale: 'de-DE' })).toBe(true);
+    expect(check('1.234,5', 'equals', '1234.5', { locale: 'de-DE' })).toBe(false); // text op
+    expect(check('1.234,5', 'lessOrEqual', '1234,5', { locale: 'de-DE' })).toBe(true);
+  });
+  it('fails with both values and says which one is not a number', () => {
+    expect(() => assertValue('12', 'lessThan', '10', 'Amount')).toThrow(
+      'Amount: expected "12" to be less than "10"',
+    );
+    expect(() => assertValue('n/a', 'greaterThan', '1,5', undefined, { locale: 'de-DE' })).toThrow(
+      'expected "n/a" to be greater than "1,5" ("n/a" is not a number in de-DE)',
+    );
+  });
+  it('ignores case for the text operators', () => {
+    expect(check('Open', 'equals', 'OPEN')).toBe(false);
+    expect(check('Open', 'equals', 'OPEN', { ignoreCase: true })).toBe(true);
+    expect(check('Open', 'notEquals', 'open', { ignoreCase: true })).toBe(false);
+    expect(check('Hello World', 'contains', 'WORLD', { ignoreCase: true })).toBe(true);
+    expect(check('Hello', 'notContains', 'HELL', { ignoreCase: true })).toBe(false);
+    expect(check('Hello', 'matches', '^hel', { ignoreCase: true })).toBe(true);
+    expect(() => assertValue('a', 'equals', 'B', undefined, { ignoreCase: true })).toThrow(
+      'expected "a" to equal "B" (ignoring case)',
+    );
+  });
+  it('legacy test files still load and run the old operators', () => {
+    const t = TestCaseSchema.parse({
+      id: 't_old',
+      name: 'Old',
+      steps: [
+        { id: 's_1', type: 'assert', actual: 'x', op: 'equals', expected: 'x' },
+        { id: 's_2', type: 'assert', actual: '', op: 'empty' },
+      ],
+    });
+    expect(t.steps.map((s) => (s.type === 'assert' ? s.op : null))).toEqual(['equals', 'empty']);
+    expect(t.steps[0]).not.toHaveProperty('ignoreCase');
+  });
+});
+
+describe('test error mode', () => {
+  const failing = async (s: Step) => {
+    if (s.id === 's_b') throw new Error('boom');
+    return s.id;
+  };
+  const three = () => [sv('s_a'), sv('s_b'), sv('s_c')];
+
+  it('continue: runs every step after a failure and reports the test failed', async () => {
+    const test = TestCaseSchema.parse({
+      id: 't_c',
+      name: 'C',
+      onError: 'continue',
+      steps: three(),
+    });
+    const r = registry(failing);
+    const result = await runTestCase(test, {
+      registry: r.registry,
+      projectRoot: await mkdtemp(join(tmpdir(), 'saral-onerror-')),
+      secrets: new MemorySecretStore(),
+      retryDelayMs: 1,
+    });
+    expect(result.steps.map((s) => s.status)).toEqual(['passed', 'failed', 'passed']);
+    expect(result.status).toBe('failed');
+  });
+
+  it('continue also applies inside groups', async () => {
+    const test = TestCaseSchema.parse({
+      id: 't_g',
+      name: 'G',
+      onError: 'continue',
+      steps: [{ id: 's_g', type: 'group', name: 'G', steps: three() }, sv('s_d')],
+    });
+    const r = registry(failing);
+    const result = await runTestCase(test, {
+      registry: r.registry,
+      projectRoot: await mkdtemp(join(tmpdir(), 'saral-onerror-')),
+      secrets: new MemorySecretStore(),
+      retryDelayMs: 1,
+    });
+    expect(flattenResults(result.steps).map((s) => `${s.id}:${s.status}`)).toEqual([
+      's_g:failed',
+      's_a:passed',
+      's_b:failed',
+      's_c:passed',
+      's_d:passed',
+    ]);
+  });
+
+  it('skip stops at the failure; inherit takes the run setting (default skip)', async () => {
+    for (const [onError, runSetting, expected] of [
+      ['skip', 'continue', ['passed', 'failed']],
+      ['inherit', undefined, ['passed', 'failed']],
+      ['inherit', 'continue', ['passed', 'failed', 'passed']],
+      [undefined, 'continue', ['passed', 'failed', 'passed']],
+    ] as const) {
+      const test = TestCaseSchema.parse({
+        id: 't_s',
+        name: 'S',
+        ...(onError ? { onError } : {}),
+        steps: three(),
+      });
+      const r = registry(failing);
+      const result = await runTestCase(test, {
+        registry: r.registry,
+        projectRoot: await mkdtemp(join(tmpdir(), 'saral-onerror-')),
+        secrets: new MemorySecretStore(),
+        retryDelayMs: 1,
+        ...(runSetting ? { onError: runSetting } : {}),
+      });
+      expect(result.steps.map((s) => s.status)).toEqual(expected);
+      expect(result.status).toBe('failed');
+    }
   });
 });
 

@@ -10,6 +10,7 @@ import { sfCreate } from './sf-create/execute';
 import { sfDelete } from './sf-delete/execute';
 import { sfQuery } from './sf-query/execute';
 import { setValues } from './set-values/execute';
+import { sleep } from './sleep/execute';
 import { uiAction } from './ui-action/execute';
 import { uiConnect } from './ui-connect/execute';
 import { uiNavigate } from './ui-navigate/execute';
@@ -27,6 +28,7 @@ export {
   setValues,
   assert,
   group,
+  sleep,
 };
 export { navigatePath } from './ui-navigate/execute';
 export { urlMatches, RECORD_URL } from './ui-page-context/execute';
@@ -46,7 +48,8 @@ export function builtinRegistry(): ExecutorRegistry {
     .register(sfDelete)
     .register(setValues)
     .register(assert)
-    .register(group);
+    .register(group)
+    .register(sleep);
 }
 
 /** `runTest(path, env)` with the built-in steps. */

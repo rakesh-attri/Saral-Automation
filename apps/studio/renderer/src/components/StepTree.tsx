@@ -77,6 +77,8 @@ export function describeStep(s: Step): string {
       return `Set ${s.values.map((v) => `${v.name} = "${v.expr}"`).join(', ')}`;
     case 'assert':
       return `Assert ${s.actual} ${s.op}${s.expected !== undefined ? ` "${s.expected}"` : ''}`;
+    case 'sleep':
+      return `Sleep ${s.ms} ms`;
   }
 }
 

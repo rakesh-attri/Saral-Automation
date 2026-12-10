@@ -9,7 +9,10 @@ export const assert: StepExecutor<AssertStep> = {
   async execute(step, ctx) {
     const actual = ctx.value(step.actual);
     const expected = step.expected === undefined ? undefined : ctx.value(step.expected);
-    assertValue(actual, step.op, expected, step.message);
+    assertValue(actual, step.op, expected, step.message, {
+      ignoreCase: step.ignoreCase,
+      locale: step.locale,
+    });
     return Promise.resolve({ output: actual });
   },
 };

@@ -84,12 +84,13 @@ async function assertEventually(
   const expected = a.expected === undefined ? undefined : ctx.text(a.expected);
   const deadline = Date.now() + Math.min(budgetMs, 10_000);
   let actual = await read();
-  while (!check(actual, a.op, expected) && Date.now() < deadline) {
+  const opts = 'ignoreCase' in a ? { ignoreCase: a.ignoreCase, locale: a.locale } : {};
+  while (!check(actual, a.op, expected, opts) && Date.now() < deadline) {
     await sleep(250);
     actual = await read();
   }
   if (a.saveTo) ctx.setVar(a.saveTo, actual);
-  assertValue(actual, a.op, expected, describeTarget(step.target));
+  assertValue(actual, a.op, expected, describeTarget(step.target), opts);
   return actual;
 }
 

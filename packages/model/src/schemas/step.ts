@@ -97,13 +97,33 @@ export const AssertOpSchema = z.enum([
   'notContains',
   'empty',
   'notEmpty',
+  'lessThan',
+  'lessOrEqual',
+  'greaterThan',
+  'greaterOrEqual',
 ]);
 export type AssertOp = z.infer<typeof AssertOpSchema>;
+/** Compare operators: numbers read in the assertion's `locale`. */
+export const COMPARE_OPS: readonly AssertOp[] = [
+  'lessThan',
+  'lessOrEqual',
+  'greaterThan',
+  'greaterOrEqual',
+];
+
+/** Modifiers shared by Assert steps and `ui.action` asserts. */
+const assertModifiers = {
+  /** Text operators ignore upper/lower case. */
+  ignoreCase: z.boolean().optional(),
+  /** Locale numbers are read in for compare operators, e.g. `de-DE`. Default `en-US`. */
+  locale: z.string().min(2).meta({ placeholder: 'en-US' }).optional(),
+};
 
 export const AssertionSchema = z.strictObject({
   op: AssertOpSchema,
   expected: z.string().optional(),
   saveTo: z.string().optional(),
+  ...assertModifiers,
 });
 
 const WaitModeSchema = z.enum(['auto', 'none', 'custom', 'pageLoad', 'element', 'text', 'sleep']);
@@ -281,9 +301,27 @@ export const AssertStepSchema = z.strictObject({
   op: AssertOpSchema,
   expected: z.string().optional(),
   message: z.string().optional(),
+  ...assertModifiers,
   ...common,
 });
 export type AssertStep = z.infer<typeof AssertStepSchema>;
+
+/** Longest Sleep (1 hour); the step timeout default sits above it. */
+export const MAX_SLEEP_MS = 3_600_000;
+
+export const SleepStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sleep'),
+  ms: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(MAX_SLEEP_MS)
+    .meta({ title: 'Pause (ms)', placeholder: '1000' }),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: MAX_SLEEP_MS + 60_000 }),
+});
+export type SleepStep = z.infer<typeof SleepStepSchema>;
 
 export type LeafStep =
   | UiActionStep
@@ -293,7 +331,8 @@ export type LeafStep =
   | SfQueryStep
   | SfDeleteStep
   | SetValuesStep
-  | AssertStep;
+  | AssertStep
+  | SleepStep;
 
 export interface UiPageContextStep {
   id: string;
@@ -350,6 +389,7 @@ const StepUnion = z.discriminatedUnion('type', [
   SfDeleteStepSchema,
   SetValuesStepSchema,
   AssertStepSchema,
+  SleepStepSchema,
 ]);
 
 export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
@@ -375,6 +415,7 @@ export const STEP_TYPES = [
   'sf.delete',
   'setValues',
   'assert',
+  'sleep',
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 

@@ -411,6 +411,7 @@ const TYPE_TITLES: Record<StepType, string> = {
   'sf.delete': 'Salesforce Delete',
   setValues: 'Set Values',
   assert: 'Assert',
+  sleep: 'Sleep',
 };
 
 export function describeType(type: StepType): string {
@@ -471,6 +472,7 @@ export function defaultStep(
     'sf.delete': { connection, object: 'Account', ids: '{LastRecordId}' },
     setValues: { values: [{ name: 'myVariable', expr: '' }] },
     assert: { actual: '{myVariable}', op: 'equals', expected: '' },
+    sleep: { ms: 1000 },
   };
   return StepSchema.parse({ id, type, ...input[type] });
 }

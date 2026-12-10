@@ -39,6 +39,10 @@ export const ASSERT_OPS: AssertOp[] = [
   'notContains',
   'empty',
   'notEmpty',
+  'lessThan',
+  'lessOrEqual',
+  'greaterThan',
+  'greaterOrEqual',
 ];
 export const FUNCTIONS = ['{UniqueId()}', '{TODAY}', '{DateAdd(TODAY, 3)}', '{TestCaseName()}'];
 

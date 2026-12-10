@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { NameSchema, ScalarSchema } from './common';
 import { StepSchema } from './step';
 
+export const TestErrorModeSchema = z.enum(['inherit', 'skip', 'continue']);
+export type TestErrorMode = z.infer<typeof TestErrorModeSchema>;
+
 interface IdNode {
   id: string;
   steps?: IdNode[];
@@ -14,6 +17,8 @@ export const TestCaseSchema = z
     description: z.string().optional(),
     tags: z.array(z.string()).default([]),
     parameters: z.record(z.string(), ScalarSchema).optional(),
+    /** Test error mode: after a failed step, skip the rest, continue, or inherit the run's. */
+    onError: TestErrorModeSchema.optional(),
     steps: z.array(StepSchema).default([]),
   })
   .superRefine((test, ctx) => {

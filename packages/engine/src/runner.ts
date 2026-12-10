@@ -170,7 +170,10 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
   return finish();
 }
 
-/** Runs steps in order; stops at the first failure unless the step has `continueOnFail`. */
+/**
+ * Runs steps in order; stops at the first failure unless the step has `continueOnFail` or the
+ * test's error mode is `continue` (the test still fails).
+ */
 export async function runSteps(
   steps: Step[],
   ctx: RunContext,
@@ -182,7 +185,7 @@ export async function runSteps(
     results.push(r);
     if (r.status === 'failed') {
       failed = true;
-      if (!(step as Step & Common).options?.continueOnFail) break;
+      if (!(step as Step & Common).options?.continueOnFail && ctx.onError !== 'continue') break;
     }
   }
   return { results, failed };

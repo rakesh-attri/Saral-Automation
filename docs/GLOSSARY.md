@@ -73,7 +73,7 @@ Added in M7.5 (the earlier ones are listed in the spec, section 7):
 
 | Function | Meaning |
 |---|---|
-| `RegexMatch(text, pattern [, flags])` | List of the whole match and its groups; empty list when nothing matches. |
+| `RegexMatch(text, pattern [, flags])` | List of the whole match and its groups; empty list when nothing matches. Inside an expression string `\` escapes, so a digit class is written `"\\d"`. |
 | `StringSplit(text, separator)` | List of the parts; `Count` accepts it. |
 | `EnvironmentName()` | Name of the environment the run uses; empty when none. |
 | `TestPath()` | Path of the running test file, relative to the project root, with `/`. |

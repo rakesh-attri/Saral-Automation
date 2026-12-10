@@ -11,6 +11,7 @@ import { ui as sfDeleteUi } from './sf-delete/ui';
 import { ui as setValuesUi } from './set-values/ui';
 import { ui as assertUi } from './assert/ui';
 import { ui as groupUi } from './group/ui';
+import { ui as sleepUi } from './sleep/ui';
 
 export type { StepUi } from './types';
 export {
@@ -24,6 +25,7 @@ export {
   setValuesUi,
   assertUi,
   groupUi,
+  sleepUi,
 };
 
 /** Every step type the step palette offers, in palette order. */
@@ -38,5 +40,6 @@ export const stepUis: readonly StepUi<Step>[] = [
   setValuesUi,
   assertUi,
   groupUi,
+  sleepUi,
   // Cast: each descriptor is typed for its own step; the palette only reads type/title/category.
 ] as unknown as readonly StepUi<Step>[];

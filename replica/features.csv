@@ -103,15 +103,15 @@ F101,Switch / case / default,control flow,should,yes,no,,M8
 F102,Break,control flow,should,yes,no,,M8
 F103,Fail test with message,control flow,should,yes,no,,M8
 F104,Finally (always-run cleanup block),control flow,must,yes,no,,M8
-F105,Sleep step,control flow,should,yes,partial,sleep exists as a custom wait only,M8
+F105,Sleep step,control flow,should,yes,yes,M7.5 type: sleep (ms) step in the Step Library (Control flow),M7.5
 F106,Wait For condition (poll attempts + interval),control flow,should,yes,no,,M8
 F107,Assert step,control flow,must,yes,yes,M5 equals contains matches not empty,done
-F108,Assert numeric less-than / greater-than and regex/case modifiers,control flow,should,yes,no,,M8
+F108,Assert numeric less-than / greater-than and regex/case modifiers,control flow,should,yes,yes,"M7.5 lessThan/lessOrEqual/greaterThan/greaterOrEqual with locale numbers (locale, default en-US) and ignoreCase on Assert steps and ui.action asserts",M7.5
 F109,Set Values with scopes,control flow,must,yes,yes,M5 test/reusable/plan/env,done
 F110,Result scope per step (run / folder / test / group / step),control flow,should,yes,partial,four scopes today,M8
 F111,reusable tests with input / output parameters,control flow,must,yes,no,,M8
 F112,Call step created by dragging a reusable test,control flow,should,yes,no,,M8
-F113,Test-level error mode (skip test / continue / inherit),control flow,should,yes,partial,per-step continueOnFail only,M8
+F113,Test-level error mode (skip test / continue / inherit),control flow,should,yes,yes,M7.5 test onError: inherit | skip | continue (RunOptions.onError is the inherited value; default skip),M7.5
 F114,Setup and teardown tests per folder,control flow,should,yes,no,,M11
 F115,BDD Given / When / Then grouping steps,control flow,could,yes,no,spec M13+,M13
 F116,Disable a step,control flow,must,yes,yes,M7,done
@@ -122,10 +122,10 @@ F120,Run a whole test once per data row,data,must,yes,no,M8 done-when: 5-row Lea
 F121,Row filter on a data source,data,should,yes,no,,M8
 F122,Write results to Excel (replace / append / update by condition),data,should,yes,no,,M8
 F123,Read a text file or URL into a variable,data,could,yes,no,,M8
-F124,String steps: regex match / replace / split,data,should,yes,partial,StringReplace function only,M8
+F124,String steps: regex match / replace / split,data,should,yes,yes,M7.5 RegexMatch (match + groups) and StringSplit functions; StringReplace existed,M7.5
 F125,List Compare (match / compare / ignore columns),data,should,yes,no,,M8
 F126,Expression functions (Count DateAdd DateFormat DateParse NumberFormat Round String* UniqueId IsSorted Not GetEnvironmentVariable TestCaseName),data,must,yes,yes,M5 chevrotain parser,done
-F127,Run-introspection functions (selected env / test path / outcome / errors),data,should,yes,no,,M9
+F127,Run-introspection functions (selected env / test path / outcome / errors),data,should,yes,partial,M7.5 EnvironmentName() and TestPath(); outcome and errors functions wait for the runner,M9
 F128,Expression editor with content assist,data,should,yes,partial,value editor lists functions; no Monaco autocomplete yet,M9
 F129,API create record,sf api,must,yes,yes,M5 sf.create,done
 F130,API read record by id (+ assert fields),sf api,should,yes,no,,M8

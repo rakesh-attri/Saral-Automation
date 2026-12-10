@@ -142,6 +142,10 @@ describe('selection and drop position (pure)', () => {
     expect(filterPalette(PALETTE, 'group')[0]?.type).toBe('group');
     expect(filterPalette(PALETTE, 'zzz')).toEqual([]);
   });
+  it('finds Sleep in the Step Library', () => {
+    expect(filterPalette(PALETTE, 'sleep').map((e) => e.type)).toEqual(['sleep']);
+    expect(filterPalette(PALETTE, 'pause').map((e) => e.type)).toContain('sleep');
+  });
 });
 
 function single(id: string) {

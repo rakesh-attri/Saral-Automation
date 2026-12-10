@@ -13,6 +13,8 @@ export interface RunAsTarget {
   orgId: string;
   userId: string;
   username: string;
+  /** Experience Cloud site to open as the user (its Network id and URL path prefix). */
+  site?: { name: string; networkId: string; pathPrefix: string };
 }
 
 /** What `resolveRunAsUser` needs from the admin connection (jsforce `Connection`). */
@@ -39,7 +41,22 @@ export async function resolveRunAsUser(admin: QueryConnection, runAs: RunAs): Pr
   if (!orgId) throw new Error(`Run as user: cannot read the org id through "${runAs.via}"`);
   if (!u) throw new Error(`Run as user: no user "${user}" in the org of "${runAs.via}"`);
   if (!u.IsActive) throw new Error(`Run as user: ${u.Username} is not active`);
-  return { orgId, userId: u.Id, username: u.Username };
+  const target: RunAsTarget = { orgId, userId: u.Id, username: u.Username };
+  if (runAs.site) {
+    const nets = await admin
+      .query(`SELECT Id, UrlPathPrefix FROM Network WHERE Name = ${soqlString(runAs.site)} LIMIT 1`)
+      .then(
+        (r) => r,
+        () => ({ records: [] }),
+      );
+    const n = nets.records[0] as { Id: string; UrlPathPrefix: string | null } | undefined;
+    if (!n)
+      throw new Error(
+        `Run as user: no Experience Cloud site "${runAs.site}" (Digital Experiences must be enabled)`,
+      );
+    target.site = { name: runAs.site, networkId: n.Id, pathPrefix: n.UrlPathPrefix ?? '' };
+  }
+  return target;
 }
 
 /**
@@ -47,6 +64,14 @@ export async function resolveRunAsUser(admin: QueryConnection, runAs: RunAs): Pr
  * Login Access Policies → "Administrators Can Log in as Any User" (or the user granting access).
  */
 export function loginAsPath(t: RunAsTarget, startPath = LIGHTNING_HOME): string {
+  // Experience Cloud: "log in to the site as user" goes through the same servlet with the site.
+  if (t.site)
+    return `/servlet/servlet.su?${new URLSearchParams({
+      oid: t.orgId,
+      retURL: '/',
+      sunetworkid: t.site.networkId,
+      sunetworkuserid: t.userId,
+    }).toString()}`;
   const q = new URLSearchParams({
     oid: t.orgId,
     suorgadminid: t.userId,
@@ -104,6 +129,15 @@ export async function launchAsUser(
   });
   try {
     await b.page.waitForURL((u) => !/servlet\.su|frontdoor\.jsp/.test(u.pathname), { timeout });
+    if (target.site) {
+      // The site home page (…/<prefix>/s/), signed in as the member.
+      const home = new RegExp(`/${target.site.pathPrefix ? `${target.site.pathPrefix}/` : ''}s/`);
+      await b.page.waitForURL((u) => home.test(u.pathname), { timeout });
+      const now = await currentUserId(b.page, 15_000);
+      if (now && id15(now) !== id15(target.userId))
+        throw new Error(`the site page belongs to user ${now}, not ${target.userId}`);
+      return b;
+    }
     if (!/\/lightning\//.test(b.page.url())) {
       await b.page.goto(new URL(startPath, admin.session.instanceUrl).toString(), { timeout });
       await b.page.waitForURL(/\/lightning\//, { timeout });

@@ -21,11 +21,13 @@ interface Draft {
   /** Run as user: admin connection and user. */
   via: string;
   user: string;
+  /** Run as user into an Experience Cloud site (site name); empty = the Lightning app. */
+  site: string;
 }
 
 const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
   oauthWeb: [{ key: 'clientSecret', label: 'Consumer secret (only if the app requires it)' }],
-  oauthJwt: [{ key: 'privateKey', label: 'Private key (PEM, optional � else read from key file)' }],
+  oauthJwt: [{ key: 'privateKey', label: 'Private key (PEM, optional; else read from key file)' }],
   oauthClientCredentials: [{ key: 'clientSecret', label: 'Consumer secret' }],
   sfCli: [],
   runAs: [],
@@ -51,6 +53,7 @@ const empty: Draft = {
   alias: '',
   via: '',
   user: '',
+  site: '',
 };
 
 function toDraft(d: ConnectionDto): Draft {
@@ -68,6 +71,7 @@ function toDraft(d: ConnectionDto): Draft {
     alias: c.auth === 'sfCli' ? c.alias : '',
     via: c.auth === 'runAs' ? c.runAs.via : '',
     user: c.auth === 'runAs' ? c.runAs.user : '',
+    site: c.auth === 'runAs' ? (c.runAs.site ?? '') : '',
   };
 }
 
@@ -86,7 +90,11 @@ function toConnection(d: Draft): Record<string, unknown> {
         name: base.name,
         auth: d.auth,
         apiVersion: d.apiVersion,
-        runAs: { via: d.via, user: d.user.trim() },
+        runAs: {
+          via: d.via,
+          user: d.user.trim(),
+          ...(d.site.trim() ? { site: d.site.trim() } : {}),
+        },
       };
     case 'oauthClientCredentials':
       return { ...base, clientId: d.clientId };
@@ -361,6 +369,13 @@ export function ConnectionsPanel({ root, onFilesChanged, onOpenStep }: Props) {
                 <span className="muted">
                   Signs in as this user through the admin connection. The org must allow
                   administrators to log in as any user.
+                </span>
+              </label>
+              <label>
+                Experience Cloud site (optional) <input value={d.site} onChange={set('site')} />
+                <span className="muted">
+                  Site name: opens the site as this member (customer or partner user) instead of the
+                  Lightning app.
                 </span>
               </label>
             </>

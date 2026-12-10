@@ -52,6 +52,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Reusable test** | variable scope `reusable` | A test called from another test with input and output parameters (M8). |
 | **Row Scope** | table row target (M10) | Steps that act on one row of a list view or related list table. |
 | **Run as user** | connection `runAs: { via, user }` | A connection that signs in as another org user through an admin connection's session, instead of storing that user's credentials (M7.5). |
+| **Site user** | `runAs: { via, user, site }` | A Run as user connection that opens an Experience Cloud site (by site name) as a site member (customer or partner user) instead of the Lightning app (M7.5). |
 | **Password variable** | `{ type: password, key }` in test `parameters` or environment `variables` | A variable whose value comes from the OS keychain (ref `variables`, set under *Password variables* in the Connections panel) or `SARAL_SECRET_VARIABLES_<KEY>` in CI, and is masked as `***` in logs, step labels, step results and reports. The project files hold only the key (M7.5). |
 | **Page Context navigate** | `navigate: never \| always \| ifUrlDiffers` on `ui.pageContext` | Whether a UI Page Context opens its page before checking it: never, always, or only when the current URL is a different page (M7.5). |
 | **Sleep** | `type: sleep` | Step that pauses for a fixed time (`ms`). The same pause as the `sleep` custom wait, as its own step (M7.5). |

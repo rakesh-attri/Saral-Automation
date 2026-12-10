@@ -25,6 +25,11 @@ export const RunAsUserSchema = z.string().min(1);
 export const RunAsSchema = z.strictObject({
   via: NameSchema,
   user: RunAsUserSchema,
+  /**
+   * Experience Cloud site (its name): sign in to the site as the user, a site member such as a
+   * customer or partner user, instead of the Lightning app.
+   */
+  site: NameSchema.optional(),
 });
 export type RunAs = z.infer<typeof RunAsSchema>;
 

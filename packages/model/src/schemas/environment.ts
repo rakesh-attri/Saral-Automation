@@ -21,7 +21,11 @@ export const ConnectionOverrideSchema = z.strictObject({
   alias: CliAliasSchema.optional(),
   /** Run as user: another user and/or admin connection for this environment. */
   runAs: z
-    .strictObject({ via: NameSchema.optional(), user: RunAsUserSchema.optional() })
+    .strictObject({
+      via: NameSchema.optional(),
+      user: RunAsUserSchema.optional(),
+      site: NameSchema.optional(),
+    })
     .optional(),
 });
 export type ConnectionOverride = z.infer<typeof ConnectionOverrideSchema>;

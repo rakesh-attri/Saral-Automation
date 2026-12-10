@@ -85,4 +85,39 @@ describe('resolveRunAsUser', () => {
     });
     expect(id15(USER)).toBe('005000000000002');
   });
+
+  it('Experience Cloud site user: finds the site and builds the site log-in-as path', async () => {
+    const NET = '0DB000000000001AAA';
+    const admin = {
+      query: (q: string) =>
+        Promise.resolve({
+          records: q.includes('FROM Organization')
+            ? [{ Id: ORG }]
+            : q.includes('FROM Network')
+              ? q.includes("'Partners'")
+                ? [{ Id: NET, UrlPathPrefix: 'partners' }]
+                : []
+              : [{ Id: USER, Username: 'p@x', IsActive: true }],
+        }),
+    };
+    const t = await resolveRunAsUser(admin, { via: 'Admin', user: 'p@x', site: 'Partners' });
+    expect(t.site).toEqual({ name: 'Partners', networkId: NET, pathPrefix: 'partners' });
+    const u = new URL(loginAsPath(t), 'https://x');
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      oid: ORG,
+      retURL: '/',
+      sunetworkid: NET,
+      sunetworkuserid: USER,
+    });
+    await expect(
+      resolveRunAsUser(admin, { via: 'Admin', user: 'p@x', site: 'Nope' }),
+    ).rejects.toThrow(/no Experience Cloud site "Nope"/);
+    expect(
+      ConnectionSchema.parse({
+        name: 'Portal',
+        auth: 'runAs',
+        runAs: { via: 'Admin', user: 'p@x', site: 'Partners' },
+      }),
+    ).toMatchObject({ runAs: { site: 'Partners' } });
+  });
 });

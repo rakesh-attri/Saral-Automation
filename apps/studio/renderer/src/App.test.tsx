@@ -109,6 +109,8 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     testConnection: vi.fn(),
     authorizeConnection: vi.fn(),
     openMetadataExplorer: vi.fn(),
+    listEnvironments: vi.fn().mockResolvedValue([]),
+    saveEnvironmentOverride: vi.fn(),
     metadataStatus: vi.fn(),
     metadataObjects: vi.fn(),
     metadataObject: vi.fn(),

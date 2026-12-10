@@ -27,7 +27,7 @@ F025,Run as another user via an admin connection (log-on-as),connections,must,ye
 F026,Experience Cloud / community user connection,connections,should,yes,no,deferred from M2,M10
 F027,Legacy customer-portal user connection,connections,could,yes,no,,M10
 F028,Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13
-F029,Per-environment connection overrides,connections,must,yes,partial,environment maps aliases → connections; no per-env user override UI,M11
+F029,Per-environment connection overrides,connections,must,yes,yes,M7.5 environments/<env>.yaml overrides: { <connection>: {…} } applied when the engine resolves a connection; Studio Connections → Per environment editor; renames/deletes keep overrides in sync,M7.5
 F030,Classic UI vs Lightning UI mode per connection,connections,should,yes,no,locators are Lightning-only; classic *layout* in Lightning works,M10
 F031,Reuse one browser session across called tests,connections,should,yes,no,,M8
 F032,Generic non-Salesforce web UI connection,connections,should,yes,no,,M10

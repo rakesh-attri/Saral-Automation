@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionDto, SaralBridge } from '../../../shared/ipc';
 import { ConnectionsPanel } from './ConnectionsPanel';
@@ -85,5 +85,34 @@ describe('ConnectionsPanel', () => {
     render(<ConnectionsPanel root="/p" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/^No clientSecret$/);
+  });
+});
+
+describe('Environment overrides editor', () => {
+  it('saves a per-environment user for one connection', async () => {
+    const uat = {
+      path: 'environments/uat.yaml',
+      environment: { name: 'uat', connections: { AdminDev: 'AdminDev' }, variables: {} },
+    };
+    const saveEnvironmentOverride = vi.fn().mockResolvedValue({
+      ...uat,
+      environment: { ...uat.environment, overrides: { AdminDev: { username: 'qa@uat.dev' } } },
+    });
+    install({ listEnvironments: vi.fn().mockResolvedValue([uat]), saveEnvironmentOverride });
+    render(<ConnectionsPanel root="/p" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Per environment' }));
+    const group = await screen.findByRole('group', { name: 'Environment uat' });
+    const user = within(group).getByLabelText(/^Username/);
+    expect(user).toHaveAttribute('placeholder', 'admin@example.dev');
+    fireEvent.change(user, { target: { value: 'qa@uat.dev' } });
+    fireEvent.click(within(group).getByRole('button', { name: 'Save uat' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved the uat override.');
+    expect(saveEnvironmentOverride).toHaveBeenCalledWith(
+      '/p',
+      'environments/uat.yaml',
+      'AdminDev',
+      { username: 'qa@uat.dev' },
+    );
+    expect(within(group).getByRole('button', { name: 'Clear uat' })).toBeInTheDocument();
   });
 });

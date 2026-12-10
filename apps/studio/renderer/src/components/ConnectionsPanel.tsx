@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import type { Connection } from '@saral/model';
 import type { ConnectionDto, OrgInfoDto } from '../../../shared/ipc';
+import { EnvironmentOverrides } from './EnvironmentOverrides';
 
 type Auth = 'oauthWeb' | 'oauthJwt' | 'oauthClientCredentials' | 'sfCli';
 
@@ -100,6 +102,7 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<{ name: string; org: OrgInfoDto } | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
+  const [overridesFor, setOverridesFor] = useState<Connection | null>(null);
 
   const refresh = () =>
     window.saral.listConnections(root).then(setItems, (e) => setError(message(e)));
@@ -200,6 +203,9 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
               >
                 Edit
               </button>
+              <button disabled={!!busy} onClick={() => setOverridesFor(c)}>
+                Per environment
+              </button>
               <button
                 disabled={!!busy}
                 onClick={() =>
@@ -240,6 +246,13 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
         </dl>
       )}
       {opened && <p className="muted">{opened}</p>}
+      {overridesFor && (
+        <EnvironmentOverrides
+          root={root}
+          connection={overridesFor}
+          onClose={() => setOverridesFor(null)}
+        />
+      )}
 
       {editing && d && (
         <form className="conn-form" onSubmit={save} aria-label="Connection form">

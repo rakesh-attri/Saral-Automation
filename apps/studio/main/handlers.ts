@@ -86,6 +86,9 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       return null;
     },
     'connection:openBrowser': (root, name) => conns.openBrowser(root, name),
+    'environment:list': (root) => conns.listEnvironments(root),
+    'environment:saveOverride': (root, envPath, name, override) =>
+      conns.saveOverride(root, envPath, name, override),
     'metadata:status': (root, conn) => md.status(root, conn),
     'metadata:objects': async (root, conn) => (await svc(root, conn)).listObjects(),
     'metadata:object': async (root, conn, obj) => (await svc(root, conn)).getObject(obj),

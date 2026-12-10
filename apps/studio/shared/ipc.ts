@@ -3,6 +3,8 @@ import type {
   ComponentKind,
   ComponentMeta,
   Connection,
+  ConnectionOverride,
+  Environment,
   FileKind,
   LayoutMeta,
   LayoutMode,
@@ -37,6 +39,12 @@ export interface IpcContract {
   'connection:test': { args: [root: string, name: string]; result: OrgInfoDto };
   'connection:authorizeWeb': { args: [root: string, name: string]; result: null };
   'connection:openBrowser': { args: [root: string, name: string]; result: OpenBrowserResult };
+  'environment:list': { args: [root: string]; result: EnvironmentDto[] };
+  /** Sets (or clears, with `null`) one connection's override in one environment file. */
+  'environment:saveOverride': {
+    args: [root: string, envPath: string, connection: string, override: unknown];
+    result: EnvironmentDto;
+  };
   /** Metadata channels take (root, connection name, �); the metadata cache opens on first use. */
   'metadata:status': { args: [root: string, conn: string]; result: MetadataStatusDto };
   'metadata:objects': { args: [root: string, conn: string]; result: ObjectSummary[] };
@@ -110,6 +118,14 @@ export interface IpcContract {
   /** Where recorded clicks go: the step selected in the tree. */
   'builder:setCursor': { args: [stepId: string | null]; result: null };
 }
+
+export interface EnvironmentDto {
+  /** Project-relative path, e.g. `environments/uat.yaml`. */
+  path: string;
+  environment: Environment;
+}
+
+export type { ConnectionOverride };
 
 /** What the panel sends back for an accepted proposal (validated in main). */
 export interface AcceptNavInput {
@@ -326,6 +342,8 @@ export const bridgeChannels = {
   testConnection: 'connection:test',
   authorizeConnection: 'connection:authorizeWeb',
   openMetadataExplorer: 'connection:openBrowser',
+  listEnvironments: 'environment:list',
+  saveEnvironmentOverride: 'environment:saveOverride',
   metadataStatus: 'metadata:status',
   metadataObjects: 'metadata:objects',
   metadataObject: 'metadata:object',

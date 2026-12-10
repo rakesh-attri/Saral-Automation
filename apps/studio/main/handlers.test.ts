@@ -163,6 +163,49 @@ describe('connection handlers', () => {
   });
 });
 
+describe('environment override handlers', () => {
+  it('saves, validates, renames with the connection and clears overrides', async () => {
+    const { createProject, loadFile } = await import('@saral/model/node');
+    const root = await mkdtemp(join(tmpdir(), 'saral-envo-'));
+    temps.push(root);
+    await createProject(root, 'P');
+    const h = createHandlers({ getAppInfo: () => info });
+    await h['connection:save'](root, {
+      connection: { name: 'Cli', auth: 'sfCli', alias: 'saral-dev' },
+      secrets: {},
+    });
+    const [dev] = await h['environment:list'](root);
+    expect(dev?.path).toBe('environments/dev.yaml');
+
+    const saved = await h['environment:saveOverride'](root, 'environments/dev.yaml', 'Cli', {
+      alias: 'saral-uat',
+      loginUrl: '',
+    });
+    expect(saved.environment.overrides).toEqual({ Cli: { alias: 'saral-uat' } });
+    // A key that does not fit sfCli is refused before anything is written.
+    await expect(
+      h['environment:saveOverride'](root, 'environments/dev.yaml', 'Cli', { username: 'u@x' }),
+    ).rejects.toThrow(/sfCli/);
+
+    await h['connection:save'](root, {
+      connection: { name: 'Cli2', auth: 'sfCli', alias: 'saral-dev' },
+      secrets: {},
+      previousName: 'Cli',
+    });
+    expect((await loadFile(root, 'environments/dev.yaml', 'environment')).overrides).toEqual({
+      Cli2: { alias: 'saral-uat' },
+    });
+
+    const cleared = await h['environment:saveOverride'](
+      root,
+      'environments/dev.yaml',
+      'Cli2',
+      null,
+    );
+    expect(cleared.environment.overrides).toBeUndefined();
+  });
+});
+
 describe('metadata handlers', () => {
   it('opens one service per connection, warms up project objects and serves lookups', async () => {
     const { MetadataCache, MetadataService } = await import('@saral/metadata');

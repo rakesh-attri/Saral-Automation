@@ -1,7 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { defaultSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
-import type { Connection, TestCase, VariableScope } from '@saral/model';
+import {
+  applyOverride,
+  type Connection,
+  type ConnectionOverride,
+  type TestCase,
+  type VariableScope,
+} from '@saral/model';
 import type { LoggedInBrowser } from './browser';
 import { RunContext, type RunEvent, type RunSettings } from './context';
 import type { ExprFunction } from './expr';
@@ -55,6 +61,8 @@ export async function runTestCase(
     environment?: string | null;
     file?: string | null;
     connectionAliases?: Record<string, string>;
+    /** Environment overrides by connection name. */
+    connectionOverrides?: Record<string, ConnectionOverride>;
     browserHeadless?: boolean;
   },
 ): Promise<TestResult> {
@@ -80,7 +88,10 @@ export async function runTestCase(
     variables: vars,
     connectionAliases: opts.connectionAliases ?? {},
     resolveConnection: async (name) =>
-      opts.connections?.[name] ?? loadConnection(opts.projectRoot, name),
+      applyOverride(
+        opts.connections?.[name] ?? (await loadConnection(opts.projectRoot, name)),
+        opts.connectionOverrides?.[name],
+      ),
     runSteps,
     ...(opts.functions ? { functions: opts.functions } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
@@ -137,6 +148,7 @@ export async function runTest(
     environment: envName,
     file,
     connectionAliases: env?.connections ?? {},
+    connectionOverrides: env?.overrides ?? {},
     browserHeadless: project.browser.headless,
     variables,
   });

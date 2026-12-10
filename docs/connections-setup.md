@@ -67,6 +67,26 @@ in the keychain.
 `loginUrl` is `https://login.salesforce.com` for production/Developer Edition,
 `https://test.salesforce.com` for sandboxes, or the org's My Domain URL.
 
+## Environment overrides
+
+An environment can replace a connection's settings for runs in that environment, so one test runs as
+a different user in `dev` and `uat` with no change to the test or the connection file. Edit them in
+Studio (**Connections → Per environment**) or in `environments/<env>.yaml`:
+
+```yaml
+name: uat
+connections:
+  AdminDev: AdminDev
+overrides:
+  AdminDev: # connection name
+    username: qa.admin@uat.example # oauthJwt
+    loginUrl: https://test.salesforce.com
+```
+
+Allowed keys are the connection file's own (`username`, `alias`, `loginUrl`, `clientId`, `certPath`,
+`callbackPort`, `apiVersion`, `secretRef`). A key that does not fit the connection's auth type is
+rejected when saved in Studio and when a run resolves the connection. Secrets are never allowed.
+
 ## Secrets in CI (env vars)
 
 The keychain is the default store. Where there is no keychain (CI), set each secret as an env var

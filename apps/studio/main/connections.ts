@@ -1,6 +1,14 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ConnectionSchema, secretRefOf, type Connection } from '@saral/model';
+import {
+  ConnectionOverrideSchema,
+  ConnectionSchema,
+  applyOverride,
+  secretRefOf,
+  type Connection,
+  type ConnectionOverride,
+  type Environment,
+} from '@saral/model';
 import { loadFile, loadProject, saveFile } from '@saral/model/node';
 import {
   authorizeWeb,
@@ -15,6 +23,7 @@ import {
 } from '@saral/metadata';
 import type {
   ConnectionDto,
+  EnvironmentDto,
   OpenBrowserResult,
   OrgInfoDto,
   SaveConnectionInput,
@@ -47,6 +56,34 @@ export function createConnectionService(deps: ConnectionDeps) {
     return { path: entry[0], connection: entry[1] };
   };
 
+  /** Writes an environment with `name`'s override replaced (`null` = removed). */
+  const writeOverride = async (
+    root: string,
+    path: string,
+    env: Environment,
+    name: string,
+    override: ConnectionOverride | null,
+  ) => {
+    const { overrides: old = {}, ...rest } = env;
+    const overrides = Object.fromEntries(Object.entries(old).filter(([k]) => k !== name));
+    if (override) overrides[name] = override;
+    await saveFile(root, path, 'environment', {
+      ...rest,
+      ...(Object.keys(overrides).length ? { overrides } : {}),
+    });
+  };
+
+  /** Keeps environment overrides keyed on the connection name after a rename or delete. */
+  const moveOverrides = async (root: string, from: string, to: string | null) => {
+    const p = await loadProject(root);
+    for (const [path, env] of Object.entries(p.environments)) {
+      const o = env.overrides?.[from];
+      if (!o) continue;
+      await writeOverride(root, path, env, from, null);
+      if (to) await writeOverride(root, path, await loadFile(root, path, 'environment'), to, o);
+    }
+  };
+
   return {
     async list(root: string): Promise<ConnectionDto[]> {
       const p = await loadProject(root);
@@ -73,6 +110,7 @@ export function createConnectionService(deps: ConnectionDeps) {
           await deleteSecrets(prev.connection, deps.secrets);
         }
         if (prev.path !== path) await rm(join(root, prev.path), { force: true });
+        if (input.previousName !== c.name) await moveOverrides(root, input.previousName, c.name);
       }
       await saveFile(root, path, 'connection', c);
       await storeSecrets(c, deps.secrets, secrets);
@@ -83,6 +121,7 @@ export function createConnectionService(deps: ConnectionDeps) {
       const { path, connection } = await find(root, name);
       await rm(join(root, path), { force: true });
       await deleteSecrets(connection, deps.secrets);
+      await moveOverrides(root, name, null);
     },
 
     async test(root: string, name: string): Promise<OrgInfoDto> {
@@ -97,6 +136,38 @@ export function createConnectionService(deps: ConnectionDeps) {
         throw new Error('Only OAuth Web connections need authorizing');
       if (!deps.openExternal) throw new Error('No browser available to authorize');
       await authorizeWeb(connection, deps.secrets, { openExternal: deps.openExternal });
+    },
+
+    async listEnvironments(root: string): Promise<EnvironmentDto[]> {
+      const p = await loadProject(root);
+      return Object.entries(p.environments)
+        .map(([path, environment]) => ({ path, environment }))
+        .sort((a, b) => a.environment.name.localeCompare(b.environment.name));
+    },
+
+    /** Validates the override against the connection (keys must fit its auth) before writing. */
+    async saveOverride(
+      root: string,
+      envPath: string,
+      name: string,
+      input: unknown,
+    ): Promise<EnvironmentDto> {
+      const p = await loadProject(root);
+      const env = p.environments[envPath];
+      if (!env) throw new Error(`Environment file "${envPath}" not found`);
+      const { connection } = await find(root, name);
+      const raw = input && typeof input === 'object' ? input : {};
+      // Empty fields in the form mean "no override".
+      const cleaned = Object.fromEntries(
+        Object.entries(raw).filter(([, v]) => v !== '' && v !== null && v !== undefined),
+      );
+      let override: ConnectionOverride | null = null;
+      if (Object.keys(cleaned).length > 0) {
+        override = ConnectionOverrideSchema.parse(cleaned);
+        applyOverride(connection, override);
+      }
+      await writeOverride(root, envPath, env, name, override);
+      return { path: envPath, environment: await loadFile(root, envPath, 'environment') };
     },
 
     async openBrowser(root: string, name: string): Promise<OpenBrowserResult> {

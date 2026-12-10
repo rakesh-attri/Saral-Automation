@@ -14,7 +14,7 @@ const base = {
 };
 
 /** `sf` CLI alias or username; restricted so it is safe to pass as a CLI argument. */
-const CliAliasSchema = z
+export const CliAliasSchema = z
   .string()
   .regex(/^[\w.@+-]+$/, 'Alias may use letters, digits and . @ + - _');
 

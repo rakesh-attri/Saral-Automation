@@ -150,6 +150,11 @@ export class RunContext {
     return this.init.connectionAliases?.[alias] ?? alias;
   }
 
+  /** Connection definition for a test alias (environment mapping and override applied). */
+  connection(alias: string): Promise<Connection> {
+    return this.init.resolveConnection(this.connectionName(alias));
+  }
+
   private state(alias: string): ConnState {
     const name = this.connectionName(alias);
     let s = this.conns.get(name);

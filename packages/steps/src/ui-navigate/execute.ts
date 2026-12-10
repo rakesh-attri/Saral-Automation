@@ -119,7 +119,9 @@ export async function openTarget(
     page.url().startsWith('http') ? page.url() : undefined,
   );
   ctx.log(`goto ${target.pathname}${target.search}`);
-  await page.goto(target.toString(), { timeout: timeoutMs });
+  // Not the `load` event: Lightning (console apps especially) can hold it back with long-lived
+  // requests. The URL check and Lightning idle below are what mean "the page is there".
+  await page.goto(target.toString(), { timeout: timeoutMs, waitUntil: 'domcontentloaded' });
   if (target.pathname.startsWith('/lightning'))
     await page.waitForURL(/\/lightning\//, { timeout: timeoutMs });
   if (to.kind === 'new')

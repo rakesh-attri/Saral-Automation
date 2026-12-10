@@ -67,6 +67,9 @@ export function profileName(connection: string, browser: BrowserName = 'chromium
   return browser === 'chromium' ? connection : `${connection}.${browser}`;
 }
 
+/** Window size for headless runs, the same on every browser. */
+export const HEADLESS_VIEWPORT = { width: 1366, height: 900 } as const;
+
 /** Opens a persistent context in the chosen browser (no login). */
 export async function launchPersistent(opts: {
   userDataDir: string;
@@ -75,9 +78,13 @@ export async function launchPersistent(opts: {
 }): Promise<BrowserContext> {
   const { type, channel } = browserEngine(opts.browser);
   try {
+    const headless = opts.headless ?? false;
     return await type.launchPersistentContext(opts.userDataDir, {
-      headless: opts.headless ?? false,
-      viewport: null,
+      headless,
+      // Headed: the real window. Headless: one fixed size for every browser. Their own defaults
+      // differ (Chrome 758, Edge 750, Firefox 1366 wide) and narrow ones fall below Lightning's
+      // 768 px breakpoint, where pages render differently (lazy sections, folded tabs).
+      viewport: headless ? HEADLESS_VIEWPORT : null,
       ...(channel ? { channel } : {}),
     });
   } catch (e) {

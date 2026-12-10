@@ -121,6 +121,8 @@ export class BuilderSession {
   private busyUntil = 0;
   private busy = false;
   private lastActionAt = 0;
+  /** A recorded click whose interpretation has not finished yet. */
+  private clickInFlight: Promise<void> | null = null;
   private nav: NavState | null = null;
   private navTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
@@ -217,12 +219,25 @@ export class BuilderSession {
   /** Recorded left-click: only buttons, never the engine's own clicks. */
   private async onClick(capture: RawCapture, page: Page): Promise<void> {
     if (this.busy || Date.now() < this.busyUntil || !this.opts.onRecordedClick) return;
+    // The click happened now. Interpreting it reads metadata and can take longer than the
+    // navigation debounce, so a navigation proposal waits for it (see emitNav); otherwise the
+    // page change the click caused looks typed by the user (seen in Firefox).
+    const at = Date.now();
+    const done = this.interpretClick(capture, page, at);
+    this.clickInFlight = done;
+    await done.finally(() => {
+      if (this.clickInFlight === done) this.clickInFlight = null;
+    });
+  }
+
+  private async interpretClick(capture: RawCapture, page: Page, at: number): Promise<void> {
+    if (!this.opts.onRecordedClick) return;
     // No live locator candidates: the click has already changed the page.
     const draft = await interpret(await this.withObject(capture), {
       metadata: this.opts.metadata,
     });
     if (draft.target.kind !== 'sfButton' && draft.target.kind !== 'sfAction') return;
-    this.lastActionAt = Date.now();
+    this.lastActionAt = Math.max(this.lastActionAt, at);
     const saved = isSaveDraft(draft) ? this.waitForSavedRecord(page, draft) : null;
     this.opts.onRecordedClick(draft, saved);
   }
@@ -304,6 +319,8 @@ export class BuilderSession {
   private async emitNav(p: Page): Promise<void> {
     if (this.closed || p.isClosed() || !this.opts.onNavigation) return;
     try {
+      // A recorded click still being interpreted decides whether this page change is its result.
+      await this.clickInFlight?.catch(() => undefined);
       const causedByAction = this.busy || Date.now() - this.lastActionAt < ACTION_WINDOW_MS;
       const r = await this.readNav(p, causedByAction);
       this.nav = r.state;

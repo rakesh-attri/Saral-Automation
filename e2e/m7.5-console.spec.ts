@@ -70,8 +70,6 @@ test('Sales Console: primary tab and sub-tab, then close all tabs', async () => 
         type: 'ui.navigate',
         connection: 'AdminDev',
         to: { kind: 'app', app: 'standard__LightningSalesConsole' },
-        // A console app's first load is slow.
-        waits: { timeoutMs: 120000 },
       },
       { id: 's_c03', type: 'ui.closeTabs', connection: 'AdminDev' },
       {

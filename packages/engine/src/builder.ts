@@ -1,9 +1,17 @@
 import { mkdir } from 'node:fs/promises';
 import { connect, redact, type MetadataService, type SecretStore } from '@saral/metadata';
-import { listCandidates, resolve, type LocatorCandidate, type StrategyName } from '@saral/locators';
+import {
+  findFrame,
+  listCandidates,
+  resolve,
+  type LocatorCandidate,
+  type StrategyName,
+  type Surface,
+} from '@saral/locators';
 import type {
   BrowserName,
   Connection,
+  FrameScope,
   PageContext,
   Step,
   Target,
@@ -371,14 +379,28 @@ export class BuilderSession {
   }
 
   /** Re-evaluates the strategy chain for the target on the current page. */
-  async refreshLocators(target: Target, pageContext: PageContext): Promise<LocatorCandidate[]> {
-    return listCandidates(target, pageContext, this.page, { metadata: this.opts.metadata });
+  async refreshLocators(
+    target: Target,
+    pageContext: PageContext,
+    frame: FrameScope | null = null,
+  ): Promise<LocatorCandidate[]> {
+    const surface = await this.surface(frame);
+    return listCandidates(target, pageContext, surface, { metadata: this.opts.metadata });
+  }
+
+  /** The page, or the frame of a Frame scope. */
+  private async surface(frame: FrameScope | null, timeoutMs = 3000): Promise<Surface> {
+    return frame ? findFrame(this.page, frame, timeoutMs) : this.page;
   }
 
   /** Resolves the target, highlights the match and reports which strategy won. */
-  async testLocator(target: Target, pageContext: PageContext): Promise<LocatorTest> {
+  async testLocator(
+    target: Target,
+    pageContext: PageContext,
+    frame: FrameScope | null = null,
+  ): Promise<LocatorTest> {
     try {
-      const r = await resolve(target, pageContext, this.page, {
+      const r = await resolve(target, pageContext, await this.surface(frame), {
         metadata: this.opts.metadata,
         timeoutMs: 3000,
       });

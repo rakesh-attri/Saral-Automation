@@ -55,6 +55,18 @@ export const TargetSchema = z.discriminatedUnion('kind', [
 ]);
 export type Target = z.infer<typeof TargetSchema>;
 
+/**
+ * Frame scope: the frame a UI step acts in, by URL path (no origin, query or hash), as the Saral
+ * Recorder captured it. Locators resolve inside that frame instead of the top page.
+ */
+export const FrameScopeSchema = z.strictObject({
+  url: z
+    .string()
+    .regex(/^\//, 'A URL path starting with /')
+    .meta({ title: 'Frame URL path', placeholder: '/setup/...' }),
+});
+export type FrameScope = z.infer<typeof FrameScopeSchema>;
+
 export const InteractionSchema = z.enum([
   'set',
   'selectByPosition',
@@ -181,6 +193,8 @@ export const UiActionStepSchema = z.strictObject({
   ...stepBase,
   type: z.literal('ui.action'),
   target: TargetSchema,
+  /** Frame scope: act inside this frame (recorded steps only carry it when captured in one). */
+  frame: FrameScopeSchema.optional(),
   interaction: InteractionSchema,
   value: ValueSchema.optional(),
   assertion: AssertionSchema.optional(),

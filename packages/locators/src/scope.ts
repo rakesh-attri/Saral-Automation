@@ -1,4 +1,5 @@
-import type { Locator, Page } from 'playwright';
+import type { Locator } from 'playwright';
+import type { Surface } from './frame';
 import type { ScopeInfo } from './types';
 
 /** Open Lightning modals (record create/edit, quick actions). Topmost = last visible in DOM order. */
@@ -21,7 +22,7 @@ export const PAGE_SELECTOR = '.oneContent.active, .windowViewMode-normal.active'
  * Resolution scope: topmost open modal → active console sub-tab → active page → body.
  * Only visible containers count, so hidden cached tabs are ignored.
  */
-export async function activeScope(page: Page): Promise<ScopeInfo> {
+export async function activeScope(page: Surface): Promise<ScopeInfo> {
   const modal = page.locator(MODAL_SELECTOR).filter({ visible: true });
   if ((await modal.count()) > 0) return { kind: 'modal', locator: modal.last() };
   const sub = page.locator(CONSOLE_TAB_SELECTOR).filter({ visible: true });
@@ -32,6 +33,6 @@ export async function activeScope(page: Page): Promise<ScopeInfo> {
 }
 
 /** Convenience for callers that only need the locator. */
-export async function scopeLocator(page: Page): Promise<Locator> {
+export async function scopeLocator(page: Surface): Promise<Locator> {
   return (await activeScope(page)).locator;
 }

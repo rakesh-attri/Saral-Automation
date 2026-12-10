@@ -1,5 +1,6 @@
 import type { FieldMeta, LayoutMeta, LayoutMode, PicklistMeta } from '@saral/model';
-import type { Locator, Page } from 'playwright';
+import type { Locator } from 'playwright';
+import type { Surface } from './frame';
 
 /** The metadata the locator engine needs. `MetadataService` from @saral/metadata satisfies it. */
 export interface MetadataSource {
@@ -24,7 +25,7 @@ export const BUTTON_STRATEGIES = ['buttonName', 'accessibleName', 'pageObject'] 
 export type StrategyName = (typeof FIELD_STRATEGIES)[number] | (typeof BUTTON_STRATEGIES)[number];
 
 /** User-defined fallback (from a page object); gets the active scope and returns a locator. */
-export type PageObjectResolver = (scope: Locator, page: Page) => Locator | Promise<Locator>;
+export type PageObjectResolver = (scope: Locator, page: Surface) => Locator | Promise<Locator>;
 
 export interface ResolveOptions {
   metadata?: MetadataSource;

@@ -80,11 +80,14 @@ export async function recordViaMenu(
 ): Promise<void> {
   await target.scrollIntoViewIfNeeded();
   await target.click({ button: 'right' });
-  const frame = target.page();
+  // The recorder's menu opens in the frame that holds the element (Setup pages, Visualforce).
+  const handle = await target.elementHandle();
+  const frame = (await handle?.ownerFrame()) ?? target.page();
+  await handle?.dispose();
   await frame
     .locator('saral-recorder')
     .getByRole('menuitem', { name: MENU_LABEL[action], exact: true })
-    .click();
+    .click({ timeout: 15_000 });
 }
 
 /** A plain left-click, recorded as a button click when "Record clicks" is on. */

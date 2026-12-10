@@ -1,5 +1,6 @@
 import type { FieldMeta } from '@saral/model';
-import type { Locator, Page } from 'playwright';
+import type { Locator } from 'playwright';
+import { topPage, type Surface } from './frame';
 import {
   formatNumber,
   formatPattern,
@@ -24,7 +25,8 @@ export type AdapterKind =
   | 'richtext';
 
 export interface AdapterContext {
-  page: Page;
+  /** The page, or the step's frame (Frame scope). Keyboard: `topPage(c.page)`. */
+  page: Surface;
   resolved: Resolved;
   locale: LocaleInfo;
   timeoutMs: number;
@@ -173,12 +175,12 @@ const picklist: FieldAdapter = {
     const combo = await openCombo(c);
     if (await typeable(combo)) {
       await combo.fill('');
-      await c.page.keyboard.press('Escape');
+      await topPage(c.page).keyboard.press('Escape');
       return;
     }
     const none = options(c).filter({ hasText: NONE });
     if ((await none.count()) > 0) await none.first().click({ timeout: c.timeoutMs });
-    else await c.page.keyboard.press('Escape');
+    else await topPage(c.page).keyboard.press('Escape');
   },
   async read(c) {
     const combo = control(c, COMBO);

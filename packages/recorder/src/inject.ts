@@ -113,7 +113,11 @@ export function recorderMain(): void {
     if (!label) label = el.getAttribute('aria-label') || null;
 
     let button: unknown = null;
-    const btnEl = closest(el, 'button, a[role="button"], lightning-button, [role="menuitem"]');
+    // Classic pages (Setup, Visualforce) in frames use <input type="button|submit">.
+    const btnEl = closest(
+      el,
+      'button, a[role="button"], lightning-button, [role="menuitem"], input[type="button"], input[type="submit"]',
+    );
     if (btnEl && !item) {
       const b = btnEl.matches('lightning-button') ? deepFind(btnEl, 'button') || btnEl : btnEl;
       const inMenu =
@@ -128,9 +132,14 @@ export function recorderMain(): void {
               ? 'form'
               : 'other';
       button = {
-        name: b.getAttribute('name') || null,
+        // Visualforce generates names like `page:form:newBtn`: not an API name, use the label.
+        name: /^[A-Za-z]\w*$/.test(b.getAttribute('name') || '') ? b.getAttribute('name') : null,
         label:
-          clean(b.textContent) || b.getAttribute('title') || b.getAttribute('aria-label') || '',
+          clean(b.textContent) ||
+          (b.matches('input') ? clean(b.getAttribute('value')) : '') ||
+          b.getAttribute('title') ||
+          b.getAttribute('aria-label') ||
+          '',
         area,
       };
     }

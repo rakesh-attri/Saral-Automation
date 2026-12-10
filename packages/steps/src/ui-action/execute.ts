@@ -13,10 +13,13 @@ import {
 import {
   activeScope,
   fieldHandle,
+  findFrame,
   LocatorNotFoundError,
   resolve,
+  topPage,
   type FieldHandle,
   type MetadataSource,
+  type Surface,
 } from '@saral/locators';
 import type { PageContext, Target, UiActionStep } from '@saral/model';
 import { RECORD_URL } from '../ui-page-context/execute';
@@ -95,13 +98,13 @@ async function assertEventually(
 }
 
 /** Clicks an unselected, visible "Details" tab in the active scope. Returns whether it did. */
-export async function openDetailsTab(page: Page): Promise<boolean> {
+export async function openDetailsTab(page: Surface): Promise<boolean> {
   const scope = (await activeScope(page)).locator;
   const tab = scope.getByRole('tab', { name: 'Details', exact: true }).filter({ visible: true });
   if ((await tab.count()) !== 1 || (await tab.getAttribute('aria-selected')) === 'true')
     return false;
   await tab.click();
-  await lightningIdle(page, { timeoutMs: 10_000 });
+  await lightningIdle(topPage(page), { timeoutMs: 10_000 });
   return true;
 }
 
@@ -360,6 +363,9 @@ export const uiAction: StepExecutor<UiActionStep> = {
     // Leave headroom so our own errors (not found, assertion) beat the runner's step timeout.
     const deadline = Date.now() + t - 300;
     const left = () => Math.max(200, deadline - Date.now());
+    // Frame scope: resolve inside the frame the step was recorded in.
+    const surface: Surface = step.frame ? await findFrame(page, step.frame, left()) : page;
+    if (step.frame) ctx.log(`in frame ${step.frame.url}`);
     const target: Target = step.target;
     let loc: Locator;
     let handle: FieldHandle | null = null;
@@ -367,23 +373,27 @@ export const uiAction: StepExecutor<UiActionStep> = {
       const opts = { metadata: meta, actionTimeoutMs: Math.min(t, 15_000) };
       const onRecordPage = pc.kind === 'sfRecord' && (pc.mode === 'view' || pc.mode === 'edit');
       try {
-        handle = await fieldHandle(target, pc, page, {
+        handle = await fieldHandle(target, pc, surface, {
           ...opts,
           timeoutMs: onRecordPage ? Math.min(3000, left()) : left(),
         });
       } catch (e) {
         // Record pages often open on another tab (Activity, Related): fields live under Details.
-        if (!(e instanceof LocatorNotFoundError) || !onRecordPage || !(await openDetailsTab(page)))
+        if (
+          !(e instanceof LocatorNotFoundError) ||
+          !onRecordPage ||
+          !(await openDetailsTab(surface))
+        )
           throw e;
         ctx.log('opened the Details tab');
-        handle = await fieldHandle(target, pc, page, { ...opts, timeoutMs: left() });
+        handle = await fieldHandle(target, pc, surface, { ...opts, timeoutMs: left() });
       }
       loc = handle.resolved.locator;
       ctx.log(
         `${describeTarget(target)} → ${handle.resolved.strategy} in ${handle.resolved.scope} (${handle.adapter.kind})`,
       );
     } else {
-      const r = await resolve(target, pc, page, { metadata: meta, timeoutMs: left() });
+      const r = await resolve(target, pc, surface, { metadata: meta, timeoutMs: left() });
       loc = r.locator;
       ctx.log(`${describeTarget(target)} → ${r.strategy} in ${r.scope}`);
     }

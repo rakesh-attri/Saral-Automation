@@ -1,5 +1,6 @@
 import type { FieldMeta, LayoutMeta, LayoutMode, PageContext, Target } from '@saral/model';
-import type { Locator, Page } from 'playwright';
+import type { Locator } from 'playwright';
+import type { Surface } from './frame';
 import { activeScope } from './scope';
 import { BUTTON_CHAIN, FIELD_CHAIN, compoundKey } from './strategies';
 import type { MetadataSource, ResolveOptions, Resolved, StrategyName } from './types';
@@ -95,7 +96,7 @@ async function single(loc: Locator | null): Promise<Locator | null> {
 export async function resolve(
   target: Target,
   pageContext: PageContext,
-  page: Page,
+  page: Surface,
   opts: ResolveOptions = {},
 ): Promise<Resolved> {
   const timeout = opts.timeoutMs ?? 15_000;
@@ -209,7 +210,7 @@ export interface LocatorCandidate {
 export async function listCandidates(
   target: Target,
   pageContext: PageContext,
-  page: Page,
+  page: Surface,
   opts: ResolveOptions = {},
 ): Promise<LocatorCandidate[]> {
   const scope = await activeScope(page);

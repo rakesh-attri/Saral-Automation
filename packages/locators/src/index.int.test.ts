@@ -2,7 +2,15 @@ import type { FieldMeta, LayoutMeta, PageContext } from '@saral/model';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { page as fixturePage } from './fixture.html';
-import { DEFAULT_LOCALE, activeScope, fieldHandle, resolve, type MetadataSource } from './index';
+import {
+  DEFAULT_LOCALE,
+  activeScope,
+  fieldHandle,
+  findFrame,
+  framePath,
+  resolve,
+  type MetadataSource,
+} from './index';
 
 const f = (apiName: string, label: string, dataType: string): FieldMeta => ({
   apiName,
@@ -200,5 +208,38 @@ describe('type adapters (set, read, clear)', () => {
     expect(await h.selectByPosition(2)).toBe('Closed');
     expect(await h.read()).toBe('Closed');
     await expect(h.selectByPosition(9)).rejects.toThrow(/out of range/);
+  });
+});
+
+describe('Frame scope', () => {
+  it('resolves inside the recorded frame, not the top page with the same field', async () => {
+    const frameUrl = 'https://org.test/setup/Inner/home?isdtp=p1';
+    await page.route('https://org.test/**', (r) =>
+      r.fulfill({
+        contentType: 'text/html',
+        body: new URL(r.request().url()).pathname.startsWith('/setup/')
+          ? fixturePage(false)
+          : fixturePage(false).replace(
+              '<body>',
+              `<body><iframe src="${frameUrl}" style="width:900px;height:900px"></iframe>`,
+            ),
+      }),
+    );
+    await page.goto('https://org.test/lightning/setup/Inner/home');
+    const frame = await findFrame(page, { url: framePath(frameUrl) }, 5000);
+    expect(framePath(frame.url())).toBe('/setup/Inner/home');
+    const h = await fieldHandle(target('Phone'), ctx, frame, {
+      metadata: md,
+      timeoutMs: 1500,
+      locale: DEFAULT_LOCALE,
+    });
+    await h.set('555-0199');
+    expect(await frame.locator('.oneContent.active input[name=Phone]').inputValue()).toBe(
+      '555-0199',
+    );
+    expect(await page.locator('.oneContent.active input[name=Phone]').inputValue()).toBe('');
+    await expect(findFrame(page, { url: '/setup/Other/home' }, 300)).rejects.toThrow(
+      /Frame \/setup\/Other\/home is not on the page \(frames: \/setup\/Inner\/home\)/,
+    );
   });
 });

@@ -157,7 +157,7 @@ F155,Auto-retry with per-step override,running,must,yes,yes,M5 retries,done
 F156,Global auto-retry override (CLI / env / variable),running,should,yes,no,,M11
 F157,Screenshots (never / on failure / always / before & after),running,must,yes,yes,M5,done
 F158,Environment and browser selector in the IDE,running,must,yes,no,,M9
-F159,Chrome / Edge / Firefox / headless browsers,running,must,yes,partial,schema lists them; engine launches Chromium only,M11
+F159,Chrome / Edge / Firefox / headless browsers,running,must,yes,yes,"M7.5 launchPersistent: chromium / chrome / msedge channels and Firefox from project browser.name + headless; Engine, CLI runs and the Saral Recorder; one profile per browser; Lead e2e per browser",M7.5
 F160,Browser options (switches / prefs / window size),running,could,yes,no,,M11
 F161,Watchdog for frozen runs,running,should,yes,partial,step timeouts exist; no process watchdog,M11
 F162,HTML / PDF run report,reporting,must,yes,no,reporter package is a stub,M9

@@ -3,6 +3,7 @@ import { dirname, join, resolve as resolvePath } from 'node:path';
 import { defaultSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
 import {
   applyOverride,
+  type BrowserName,
   type Connection,
   type ConnectionOverride,
   type TestCase,
@@ -33,6 +34,8 @@ export interface RunOptions {
   connections?: Record<string, Connection>;
   /** Default: project browser setting. */
   headless?: boolean;
+  /** Browser to launch. Default: project browser setting (`chromium`). */
+  browserName?: BrowserName;
   /** Results folder. Default `<project>/results/<timestamp>-<testId>`. */
   outDir?: string;
   autoRetries?: number;
@@ -64,6 +67,8 @@ export async function runTestCase(
     /** Environment overrides by connection name. */
     connectionOverrides?: Record<string, ConnectionOverride>;
     browserHeadless?: boolean;
+    /** Project browser (used when `browserName` is not given). */
+    projectBrowser?: BrowserName;
   },
 ): Promise<TestResult> {
   const outDir = opts.outDir ?? join(opts.projectRoot, 'results', `${stamp()}-${test.id}`);
@@ -72,6 +77,7 @@ export async function runTestCase(
     autoRetries: opts.autoRetries ?? 0,
     retryDelayMs: opts.retryDelayMs ?? 1000,
     headless: opts.headless ?? opts.browserHeadless ?? false,
+    browser: opts.browserName ?? opts.projectBrowser ?? 'chromium',
     outDir,
     actionTimeoutMs: opts.actionTimeoutMs ?? 30_000,
     ...(opts.userDataDir ? { userDataDir: opts.userDataDir } : {}),
@@ -150,6 +156,7 @@ export async function runTest(
     connectionAliases: env?.connections ?? {},
     connectionOverrides: env?.overrides ?? {},
     browserHeadless: project.browser.headless,
+    projectBrowser: project.browser.name,
     variables,
   });
 }

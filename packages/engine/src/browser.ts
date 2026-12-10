@@ -1,9 +1,12 @@
-import { chromium, type BrowserContext, type Page } from 'playwright';
+import { chromium, firefox, type BrowserContext, type BrowserType, type Page } from 'playwright';
+import type { BrowserName } from '@saral/model';
 import { redact, type OrgSession } from '@saral/metadata';
 
 export interface LaunchOptions {
-  /** Persistent profile dir; keeps cookies between launches. */
+  /** Persistent profile dir; keeps cookies between launches. One dir per browser. */
   userDataDir: string;
+  /** Default `chromium` (Playwright's bundled build). */
+  browser?: BrowserName;
   headless?: boolean;
   /** Path opened after login. */
   startPath?: string;
@@ -25,17 +28,64 @@ export function frontdoorUrl(session: OrgSession, startPath = LIGHTNING_HOME): s
   return url.toString();
 }
 
-/** Launches Chromium with a persistent context and logs in through frontdoor.jsp. */
+/** Playwright browser type and channel for a browser name. */
+export function browserEngine(name: BrowserName = 'chromium'): {
+  type: BrowserType;
+  channel?: string;
+} {
+  switch (name) {
+    case 'chromium':
+      return { type: chromium };
+    case 'chrome':
+      return { type: chromium, channel: 'chrome' };
+    case 'edge':
+      return { type: chromium, channel: 'msedge' };
+    case 'firefox':
+      return { type: firefox };
+  }
+}
+
+/** Profile folder name for a connection: Chromium keeps the plain name; others add the browser. */
+export function profileName(connection: string, browser: BrowserName = 'chromium'): string {
+  return browser === 'chromium' ? connection : `${connection}.${browser}`;
+}
+
+/** Opens a persistent context in the chosen browser (no login). */
+export async function launchPersistent(opts: {
+  userDataDir: string;
+  browser?: BrowserName | undefined;
+  headless?: boolean | undefined;
+}): Promise<BrowserContext> {
+  const { type, channel } = browserEngine(opts.browser);
+  try {
+    return await type.launchPersistentContext(opts.userDataDir, {
+      headless: opts.headless ?? false,
+      viewport: null,
+      ...(channel ? { channel } : {}),
+    });
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (/Executable doesn't exist|is not found at|distribution .* is not found/i.test(msg))
+      throw new Error(
+        `${opts.browser ?? 'chromium'} is not installed: ${
+          channel
+            ? `install ${opts.browser === 'edge' ? 'Microsoft Edge' : 'Google Chrome'}`
+            : `run "npx playwright install ${opts.browser ?? 'chromium'}"`
+        }`,
+        { cause: e },
+      );
+    throw e;
+  }
+}
+
+/** Launches the chosen browser with a persistent context and logs in through frontdoor.jsp. */
 export async function launchLoggedIn(
   session: OrgSession,
   opts: LaunchOptions,
 ): Promise<LoggedInBrowser> {
   const timeout = opts.timeoutMs ?? 60_000;
   const startPath = opts.startPath ?? LIGHTNING_HOME;
-  const context = await chromium.launchPersistentContext(opts.userDataDir, {
-    headless: opts.headless ?? false,
-    viewport: null,
-  });
+  const context = await launchPersistent(opts);
   try {
     const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(frontdoorUrl(session, startPath), { timeout });

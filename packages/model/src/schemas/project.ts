@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { NameSchema } from './common';
 
+/** Browser the Engine and the Saral Recorder launch: Playwright Chromium, Chrome, Edge or Firefox. */
 export const BrowserNameSchema = z.enum(['chromium', 'chrome', 'edge', 'firefox']);
+export type BrowserName = z.infer<typeof BrowserNameSchema>;
 
 export const BrowserDefaultsSchema = z.strictObject({
   name: BrowserNameSchema.default('chromium'),

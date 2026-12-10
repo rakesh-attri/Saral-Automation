@@ -10,8 +10,15 @@ import {
   type MetadataService,
   type SecretStore,
 } from '@saral/metadata';
-import type { Connection, PageContext, Step, TestCase, VariableScope } from '@saral/model';
-import { launchLoggedIn, type LoggedInBrowser } from './browser';
+import type {
+  BrowserName,
+  Connection,
+  PageContext,
+  Step,
+  TestCase,
+  VariableScope,
+} from '@saral/model';
+import { launchLoggedIn, profileName, type LoggedInBrowser } from './browser';
 import { evaluate, evaluateText, type ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
@@ -23,7 +30,9 @@ export interface RunSettings {
   autoRetries: number;
   retryDelayMs: number;
   headless: boolean;
-  /** Persistent Chromium profile; default `<outDir>/profile`. */
+  /** Browser to launch; default `chromium`. */
+  browser?: BrowserName;
+  /** Persistent browser profile; default `<outDir>/profile/<connection>`. */
   userDataDir?: string;
   outDir: string;
   /** Default action timeout inside steps. */
@@ -194,11 +203,16 @@ export class RunContext {
       const { session } = await this.api(alias);
       const dir =
         this.settings.userDataDir ??
-        join(this.settings.outDir, 'profile', this.connectionName(alias));
+        join(
+          this.settings.outDir,
+          'profile',
+          profileName(this.connectionName(alias), this.settings.browser),
+        );
       await mkdir(dir, { recursive: true });
       const b = await launchLoggedIn(session, {
         userDataDir: dir,
         headless: this.settings.headless,
+        ...(this.settings.browser ? { browser: this.settings.browser } : {}),
       });
       b.page.setDefaultTimeout(this.settings.actionTimeoutMs);
       trackLightning(b.page);

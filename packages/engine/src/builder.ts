@@ -1,7 +1,14 @@
 import { mkdir } from 'node:fs/promises';
 import { connect, redact, type MetadataService, type SecretStore } from '@saral/metadata';
 import { listCandidates, resolve, type LocatorCandidate, type StrategyName } from '@saral/locators';
-import type { Connection, PageContext, Step, Target, UiPageContextStep } from '@saral/model';
+import type {
+  BrowserName,
+  Connection,
+  PageContext,
+  Step,
+  Target,
+  UiPageContextStep,
+} from '@saral/model';
 import { activeScope } from '@saral/locators';
 import {
   attachRecorder,
@@ -31,6 +38,8 @@ export interface BuilderSessionOptions {
   /** Open metadata cache for the connection (shared with Studio's Metadata Explorer). */
   metadata: MetadataService;
   headless?: boolean;
+  /** Browser to launch; default `chromium`. */
+  browser?: BrowserName;
   startPath?: string;
   outDir: string;
   functions?: Record<string, ExprFunction>;
@@ -117,6 +126,7 @@ export class BuilderSession {
     const browser = await launchLoggedIn(session, {
       userDataDir: opts.userDataDir,
       headless: opts.headless ?? false,
+      ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.startPath ? { startPath: opts.startPath } : {}),
     });
     const name = opts.connection.name;
@@ -129,6 +139,7 @@ export class BuilderSession {
         autoRetries: 0,
         retryDelayMs: 1000,
         headless: opts.headless ?? false,
+        ...(opts.browser ? { browser: opts.browser } : {}),
         outDir: opts.outDir,
         actionTimeoutMs: 30_000,
       },

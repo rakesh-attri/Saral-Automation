@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import { BuilderSession, isSaveDraft, type BuilderSessionOptions } from '@saral/engine';
+import {
+  BuilderSession,
+  isSaveDraft,
+  profileName,
+  type BuilderSessionOptions,
+} from '@saral/engine';
 import type { LocatorCandidate } from '@saral/locators';
 import type { Page } from 'playwright';
 import type { MetadataService, SecretStore } from '@saral/metadata';
@@ -171,7 +176,8 @@ export function createBuilderHost(deps: BuilderDeps) {
         secrets: deps.secrets,
         projectRoot: root,
         registry: builtinRegistry(),
-        userDataDir: join(deps.profileRoot, conn),
+        userDataDir: join(deps.profileRoot, profileName(conn, project.project?.browser.name)),
+        ...(project.project?.browser.name ? { browser: project.project.browser.name } : {}),
         metadata,
         outDir: join(root, 'results', 'builder'),
         ...(deps.headless ? { headless: true } : {}),

@@ -43,7 +43,14 @@ function listOf(step: UiActionStep, ctx: RunContext): string[] {
     .filter(Boolean);
 }
 
-/** Visible, enabled, required, readOnly — or any DOM attribute of the element / its control. */
+/** A field's inline error under the control (Lightning record forms and base components). */
+const VALIDATION_MESSAGE =
+  '.slds-form-element__help, [data-help-message], .slds-has-error .slds-form-element__help';
+
+/**
+ * Visible, enabled, required, readOnly, focused, inView, validationMessage — or any DOM
+ * attribute of the element / its control.
+ */
 export async function stateOf(loc: Locator, name: string): Promise<string> {
   const ctl = loc.locator(`${INPUT}, button, [role="combobox"]`).first();
   const hasCtl = (await ctl.count()) > 0;
@@ -66,6 +73,30 @@ export async function stateOf(loc: Locator, name: string): Promise<string> {
     }
     case 'text':
       return (await loc.innerText()).trim();
+    case 'focused':
+      // Through shadow roots: Lightning inputs sit inside their components' shadow trees.
+      return String(
+        await loc.evaluate((el) => {
+          let a: Element | null = document.activeElement;
+          while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+          for (let n: Node | null = a; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null)
+            if (n === el) return true;
+          return false;
+        }),
+      );
+    case 'inview':
+      return String(
+        await loc.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
+          );
+        }),
+      );
+    case 'validationmessage': {
+      const help = loc.locator(VALIDATION_MESSAGE).filter({ visible: true });
+      return (await help.count()) ? (await help.allInnerTexts()).join(' ').trim() : '';
+    }
     default:
       return (
         (await loc.getAttribute(name)) ?? (hasCtl ? ((await ctl.getAttribute(name)) ?? '') : '')
@@ -80,11 +111,10 @@ async function assertEventually(
   ctx: RunContext,
   budgetMs: number,
 ) {
-  const a = step.assertion ?? {
-    op: 'equals' as const,
-    expected: step.interaction === 'assertState' ? 'true' : undefined,
-  };
-  const expected = a.expected === undefined ? undefined : ctx.text(a.expected);
+  const a = step.assertion ?? { op: 'equals' as const };
+  // Assert state without an expected value checks that the state is true.
+  const raw = a.expected ?? (step.interaction === 'assertState' ? 'true' : undefined);
+  const expected = raw === undefined ? undefined : ctx.text(raw);
   const deadline = Date.now() + Math.min(budgetMs, 10_000);
   let actual = await read();
   const opts = 'ignoreCase' in a ? { ignoreCase: a.ignoreCase, locale: a.locale } : {};
@@ -121,7 +151,7 @@ async function keysAfter(page: Page, step: UiActionStep): Promise<void> {
   if (step.flags.pressEnter) await page.keyboard.press('Enter');
 }
 
-const SAVE_ERRORS =
+export const SAVE_ERRORS =
   'records-record-edit-error, .pageLevelErrors, .forceFormPageError, [role="dialog"] .slds-theme_error, lightning-input-field .slds-form-element__help, .slds-has-error .slds-form-element__help';
 
 /**
@@ -225,7 +255,11 @@ async function genericAction(
         /^save(edit)?$/i.test(step.target.name) &&
         ['new', 'clone', 'edit'].includes(pc.mode ?? '');
       const before = page.url();
-      await loc.click({ timeout: t });
+      // A field shown as a link (Website, a lookup): clicking the field follows the link.
+      const link =
+        step.target.kind === 'sfField' ? loc.locator('a[href]').filter({ visible: true }) : null;
+      if (link && (await link.count()) === 1) await link.click({ timeout: t });
+      else await loc.click({ timeout: t });
       if (!isSave) return {};
       const id = await waitForSave(page, pc, left(), before);
       if (id) {
@@ -327,6 +361,36 @@ async function fieldAction(
       return { output: await h.read() };
     case 'assert':
       return { output: await assertEventually(() => h.read(), step, ctx, left()) };
+    case 'readAttribute':
+      if (step.attribute?.toLowerCase() === 'picklistoptions')
+        return { output: (await h.options()).join(';') };
+      return genericAction(step, ctx, page, loc, meta, left);
+    case 'assertState': {
+      if (step.attribute?.toLowerCase() !== 'picklistoptions')
+        return genericAction(step, ctx, page, loc, meta, left);
+      // Picklist options: compared with the Metadata Cache unless an expected value is given.
+      let expected = step.assertion?.expected;
+      if (expected === undefined) {
+        const t = step.target as Extract<Target, { kind: 'sfField' }>;
+        const rt = ctx.pageContext?.recordType;
+        const cached = await meta.picklist?.(t.object, t.field, rt && /^012/.test(rt) ? rt : null);
+        if (!cached)
+          throw new Error(`No cached picklist for ${t.object}.${t.field}: Sync Metadata`);
+        expected = cached.values.map((v) => v.label.replace(/[{}]/g, '')).join(';');
+      }
+      const check: UiActionStep = {
+        ...step,
+        assertion: { ...step.assertion, op: step.assertion?.op ?? 'equals', expected },
+      };
+      return {
+        output: await assertEventually(
+          async () => (await h.options()).join(';'),
+          check,
+          ctx,
+          left(),
+        ),
+      };
+    }
     case 'select':
     case 'deselect': {
       const items = listOf(step, ctx);

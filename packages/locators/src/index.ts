@@ -22,6 +22,8 @@ export interface FieldHandle {
   selectByPosition(index: number): Promise<string>;
   clear(): Promise<void>;
   read(): Promise<string>;
+  /** Picklist option labels the field offers now; throws for other field types. */
+  options(): Promise<string[]>;
 }
 
 export interface FieldHandleOptions extends ResolveOptions {
@@ -57,5 +59,9 @@ export async function fieldHandle(
     },
     clear: () => adapter.clear(ctx),
     read: () => adapter.read(ctx),
+    options: async () => {
+      if (!adapter.options) throw new Error(`${adapter.kind} fields have no options to list`);
+      return adapter.options(ctx);
+    },
   };
 }

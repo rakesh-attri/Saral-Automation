@@ -4,6 +4,7 @@ export * from './expr';
 export * from './variables';
 export * from './assert';
 export * from './waits';
+export * from './toasts';
 export * from './registry';
 export * from './result';
 export * from './context';

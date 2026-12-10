@@ -43,6 +43,8 @@ export interface FieldAdapter {
   clear(c: AdapterContext): Promise<void>;
   read(c: AdapterContext): Promise<string>;
   selectByPosition?(c: AdapterContext, index: number): Promise<string>;
+  /** Picklists: the option labels the control offers now (`--None--` left out). */
+  options?(c: AdapterContext): Promise<string[]>;
 }
 
 /** Element inside the host matching `sel` — or the host itself when the strategy returned the control. */
@@ -152,6 +154,19 @@ const picklist: FieldAdapter = {
     const opt = options(c).filter({ hasText: label });
     const exact = opt.filter({ has: c.page.getByText(label, { exact: true }) });
     await ((await exact.count()) > 0 ? exact : opt).first().click({ timeout: c.timeoutMs });
+  },
+  async options(c) {
+    await openCombo(c);
+    const opts = options(c);
+    let labels: string[];
+    const until = Date.now() + c.timeoutMs;
+    do {
+      labels = await deepTexts(opts);
+      if (labels.some((t) => t && !NONE.test(t))) break;
+      await c.page.waitForTimeout(150);
+    } while (Date.now() < until);
+    await topPage(c.page).keyboard.press('Escape');
+    return labels.filter((t) => t && !NONE.test(t));
   },
   async selectByPosition(c, index) {
     await openCombo(c);

@@ -133,7 +133,12 @@ function needsPage(step: Step): boolean {
 
 /** Whether the subtree changes or declares the page (never allowed inside a Page Context). */
 function changesPage(step: Step): boolean {
-  if (step.type === 'ui.pageContext' || step.type === 'ui.navigate' || step.type === 'ui.connect')
+  if (
+    step.type === 'ui.pageContext' ||
+    step.type === 'ui.navigate' ||
+    step.type === 'ui.connect' ||
+    step.type === 'ui.window'
+  )
     return true;
   if (step.type === 'group') return step.steps.some(changesPage);
   return false;
@@ -144,7 +149,7 @@ function placementError(steps: Step[], ancestors: Step[]): string | null {
   const inPage = ancestors.some((a) => a.type === 'ui.pageContext');
   if (!inPage && steps.some(needsPage)) return 'UI actions must stay inside a Page Context step';
   if (inPage && steps.some(changesPage))
-    return 'Page Context, Navigate and Connect steps cannot go inside a Page Context step';
+    return 'Page Context, Navigate, Connect and Window steps cannot go inside a Page Context step';
   return null;
 }
 
@@ -414,6 +419,8 @@ const TYPE_TITLES: Record<StepType, string> = {
   sleep: 'Sleep',
   'ui.dialog': 'Handle Dialog',
   waitUntil: 'Wait until',
+  'ui.pageMessage': 'Page Message',
+  'ui.window': 'UI Window',
 };
 
 export function describeType(type: StepType): string {
@@ -501,6 +508,8 @@ export function defaultStep(
     sleep: { ms: 1000 },
     'ui.dialog': { response: 'accept' },
     waitUntil: { condition: '{myVariable}', attempts: 10, intervalMs: 1000 },
+    'ui.pageMessage': { source: 'toast', op: 'contains', expected: 'was created' },
+    'ui.window': { action: 'newest' },
   };
   return StepSchema.parse({ id, type, ...input[type] });
 }

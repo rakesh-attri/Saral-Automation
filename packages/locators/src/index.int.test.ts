@@ -208,6 +208,10 @@ describe('type adapters (set, read, clear)', () => {
     expect(await h.selectByPosition(2)).toBe('Closed');
     expect(await h.read()).toBe('Closed');
     await expect(h.selectByPosition(9)).rejects.toThrow(/out of range/);
+    // Picklist options (Assert state picklistOptions): labels without --None--.
+    expect(await h.options()).toEqual(expect.arrayContaining(['Closed']));
+    expect((await h.options()).some((o) => /None/.test(o))).toBe(false);
+    await expect((await handle('Phone')).options()).rejects.toThrow(/no options/);
   });
 });
 

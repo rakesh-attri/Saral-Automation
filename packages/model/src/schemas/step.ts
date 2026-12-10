@@ -126,7 +126,7 @@ export const COMPARE_OPS: readonly AssertOp[] = [
 ];
 
 /** Modifiers shared by Assert steps and `ui.action` asserts. */
-const assertModifiers = {
+export const assertModifiers = {
   /** Text operators ignore upper/lower case. */
   ignoreCase: z.boolean().optional(),
   /** Locale numbers are read in for compare operators, e.g. `de-DE`. Default `en-US`. */
@@ -382,6 +382,32 @@ export const WaitUntilStepSchema = z.strictObject({
 });
 export type WaitUntilStep = z.infer<typeof WaitUntilStepSchema>;
 
+export const UiPageMessageStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.pageMessage'),
+  /** `toast`: the notification after save and similar actions; `pageError`: the form's or page's error box. */
+  source: z.enum(['toast', 'pageError']).default('toast'),
+  op: AssertOpSchema.default('contains'),
+  /** Expression; not used by `empty` / `notEmpty`. */
+  expected: z.string().meta({ title: 'Expected' }).optional(),
+  ...assertModifiers,
+  /** Close the toast after the check passes, so it does not cover later steps. */
+  dismiss: z.boolean().default(false),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 15000 }),
+});
+export type UiPageMessageStep = z.infer<typeof UiPageMessageStepSchema>;
+
+export const UiWindowStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.window'),
+  /** `main`: the first window; `newest`: the last opened (waits for it); `close`: closes the current one and returns to main; `maximize`: viewport to the screen size. */
+  action: z.enum(['main', 'newest', 'close', 'maximize']),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 15000 }),
+});
+export type UiWindowStep = z.infer<typeof UiWindowStepSchema>;
+
 export type LeafStep =
   | UiActionStep
   | UiConnectStep
@@ -393,7 +419,9 @@ export type LeafStep =
   | AssertStep
   | SleepStep
   | UiDialogStep
-  | WaitUntilStep;
+  | WaitUntilStep
+  | UiPageMessageStep
+  | UiWindowStep;
 
 /** Page Context navigate: open the page first never, always, or only when the URL differs. */
 export const PageNavigateSchema = z.enum(['never', 'always', 'ifUrlDiffers']);
@@ -460,6 +488,8 @@ const StepUnion = z.discriminatedUnion('type', [
   SleepStepSchema,
   UiDialogStepSchema,
   WaitUntilStepSchema,
+  UiPageMessageStepSchema,
+  UiWindowStepSchema,
 ]);
 
 export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
@@ -488,6 +518,8 @@ export const STEP_TYPES = [
   'sleep',
   'ui.dialog',
   'waitUntil',
+  'ui.pageMessage',
+  'ui.window',
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 

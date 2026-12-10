@@ -310,6 +310,23 @@ export class RunContext {
     return b?.page;
   }
 
+  /**
+   * UI Window: makes `page` (a window of the active connection's browser) the page UI steps act
+   * on. Returns the page that was active.
+   */
+  async switchPage(page: Page): Promise<Page> {
+    if (!this.activeConnection) throw new Error('No active UI connection');
+    const b = await this.conns.get(this.activeConnection)?.browser;
+    if (!b) throw new Error('No browser is open');
+    const before = b.page;
+    if (page !== before) {
+      page.setDefaultTimeout(this.settings.actionTimeoutMs);
+      trackLightning(page);
+      b.page = page;
+    }
+    return before;
+  }
+
   async requirePage(): Promise<Page> {
     const p = await this.currentPage();
     if (!p) throw new Error('No browser is open: add a UI Connect or UI Page Context step first');

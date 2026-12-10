@@ -441,7 +441,7 @@ export function TestViewer({
         </p>
       )}
       {test.steps.length === 0 && (
-        <p className="muted">No steps yet — Add step or record with the Builder.</p>
+        <p className="muted">No steps yet — Add step or record with the Saral Recorder.</p>
       )}
       <div className="editor-split">
         <StepTree

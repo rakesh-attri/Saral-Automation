@@ -286,7 +286,7 @@ export function MetadataExplorer({ root }: Props) {
               <option key={n}>{n}</option>
             ))}
           </select>
-          <button onClick={() => setReloadOpen(true)}>Reload Cache…</button>
+          <button onClick={() => setReloadOpen(true)}>Sync Metadata…</button>
         </div>
         {status && (
           <p className="muted small">

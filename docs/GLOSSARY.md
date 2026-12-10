@@ -13,8 +13,9 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 |---|---|
 | **SaralAutomation** | The product. |
 | **Studio** | The desktop IDE: project explorer, test editor, Metadata Explorer, runner, reports. |
-| **Builder** | Live browser session plus side panel that turns right-clicks on Salesforce into steps. |
-| **Engine** | Headless runtime shared by Studio, the Builder and the CLI (`saral run`). |
+| **Saral Recorder** | Live browser session plus side panel that turns right-clicks on Salesforce into steps. The name used in all UI text and user docs. |
+| **Builder** | Internal name of the Saral Recorder in code and developer docs (`BuilderPanel`, `builder:*` IPC, `packages/engine/src/builder.ts`). Not used in UI text. |
+| **Engine** | Headless runtime shared by Studio, the Saral Recorder and the CLI (`saral run`). |
 | **Step Library** | The searchable list of step types to insert into a test. |
 
 ## Studio panels
@@ -23,8 +24,10 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 |---|---|---|
 | **Metadata Explorer** | `MetadataExplorer`, `openMetadataExplorer`, `.metadata-explorer` | Browse a connection's objects, fields, record types, layouts, apps and components. |
 | **Metadata Cache** | `packages/metadata` SQLite store | Local copy of org metadata that the Metadata Explorer and the locators read. |
+| **Sync Metadata** | `reloadMetadata` IPC, `ReloadCacheDialog`, modes `reconnect` / `changed` / `all` | Update the Metadata Cache from the org: *Reconnect only*, *Sync changed* (compare `LastModifiedDate`) or *Sync all*. Used in UI text instead of "reload" or "refresh cache". |
+| **Validate Project** | `validateProject` (Studio), `saral lint` (CLI, M11) | Check every project file against its schema and its references (connection names, cached fields, legacy ids) and list the problems (M7.5). |
 
-## Builder side panel
+## Saral Recorder side panel
 
 | Term | Code / ids | Meaning |
 |---|---|---|
@@ -33,6 +36,8 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Action** | `InteractionSchema` values | What to do with the element; the list is filtered by target type. |
 | **Add** | | Save the drafted step without running it. |
 | **Add & Run** | `run: true` on `builder:add` | Save the drafted step, then execute it through the Engine in the same browser. Enter key. |
+| **Re-run Step** | `builder:rerun` | Load an existing step into the side panel, edit it, then replace it in place and execute it again in the same browser (M7.5). |
+| **Variables panel** | `VariablesPanel` | Lists the session's variables (name, scope, value) and the last step's output; password variables show masked (M7.5). |
 
 ## Steps and YAML
 
@@ -43,6 +48,11 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Leave field** | `flags.leaveField` | Press Tab after setting a value, so the field loses focus and dependent logic runs. |
 | **Reusable test** | variable scope `reusable` | A test called from another test with input and output parameters (M8). |
 | **Row Scope** | table row target (M10) | Steps that act on one row of a list view or related list table. |
+| **Run as user** | connection `runAs: { via, user }` | A connection that signs in as another org user through an admin connection's session, instead of storing that user's credentials (M7.5). |
+| **Password variable** | variable `type: password` | A variable whose value comes from the OS keychain (or a `SARAL_SECRET_*` env var in CI) and is masked as `***` in expressions, logs, step results and reports (M7.5). |
+| **Page Context navigate** | `navigate: never \| always \| ifUrlDiffers` on `ui.pageContext` | Whether a UI Page Context opens its page before checking it: never, always, or only when the current URL is a different page (M7.5). |
+| **Sleep** | `type: sleep` | Step that pauses for a fixed time (`ms`). The same pause as the `sleep` custom wait, as its own step (M7.5). |
+| **Wait until** | `type: waitUntil` | Step that polls an expression until it is true, with `attempts` and `intervalMs`, then fails with the condition in the message (M7.5). |
 
 ## Legacy ids
 

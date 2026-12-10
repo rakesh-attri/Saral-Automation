@@ -12,10 +12,10 @@ const OPTIONS: { mode: ReloadMode; label: string; hint: string }[] = [
   { mode: 'reconnect', label: 'Reconnect only', hint: 'New session; keep all cached metadata.' },
   {
     mode: 'changed',
-    label: 'Refresh changed',
+    label: 'Sync changed',
     hint: 'Drop objects, layouts and components modified since the last sync (LastModifiedDate).',
   },
-  { mode: 'all', label: 'Refresh all', hint: 'Clear the cache for this org and fetch again.' },
+  { mode: 'all', label: 'Sync all', hint: 'Clear the cache for this org and fetch again.' },
 ];
 
 export function ReloadCacheDialog({ root, conn, onClose }: Props) {
@@ -38,8 +38,8 @@ export function ReloadCacheDialog({ root, conn, onClose }: Props) {
 
   return (
     <div className="dialog-backdrop">
-      <div role="dialog" aria-label="Reload Cache" className="dialog">
-        <h3>Reload Cache — {conn}</h3>
+      <div role="dialog" aria-label="Sync Metadata" className="dialog">
+        <h3>Sync Metadata — {conn}</h3>
         {OPTIONS.map((o) => (
           <label key={o.mode} className="radio">
             <input
@@ -61,7 +61,7 @@ export function ReloadCacheDialog({ root, conn, onClose }: Props) {
           <p role="status">
             Done.{' '}
             {result.invalidated.length
-              ? `Refreshed: ${result.invalidated.join(', ')}.`
+              ? `Synced: ${result.invalidated.join(', ')}.`
               : 'No cached objects changed.'}
           </p>
         )}
@@ -70,7 +70,7 @@ export function ReloadCacheDialog({ root, conn, onClose }: Props) {
             {result ? 'Close' : 'Cancel'}
           </button>
           <button onClick={() => void run()} disabled={busy}>
-            {busy ? 'Reloading…' : 'Reload'}
+            {busy ? 'Syncing…' : 'Sync'}
           </button>
         </div>
       </div>

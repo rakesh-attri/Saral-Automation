@@ -170,10 +170,10 @@ describe('ReloadCacheDialog', () => {
     const onClose = vi.fn();
     render(<ReloadCacheDialog root="/p" conn="Dev" onClose={onClose} />);
     expect(screen.getByLabelText(/Reconnect only/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Refresh changed/)).toBeChecked();
-    fireEvent.click(screen.getByLabelText(/Refresh all/));
-    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Refreshed: Lead.');
+    expect(screen.getByLabelText(/Sync changed/)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/Sync all/));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Synced: Lead.');
     expect(window.saral.reloadMetadata).toHaveBeenCalledWith('/p', 'Dev', 'all');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledWith({ mode: 'all', invalidated: ['Lead'], components: [] });

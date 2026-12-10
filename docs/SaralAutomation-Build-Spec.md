@@ -110,7 +110,7 @@ OAuth Web Server flow (PKCE, local loopback redirect `http://localhost:<port>/ca
 ### Cache
 SQLite per org: `objects`, `fields`, `picklists`, `layouts`, `flexipages`, `actions`, plus `etag/lastModified`. Load lazily (object on first use) with a background warm-up of the objects the project references.
 
-**Reload Cache** dialog: *Reconnect only* · *Refresh changed* (compare `LastModifiedDate` via Tooling) · *Refresh all*.
+**Sync Metadata** dialog: *Reconnect only* · *Sync changed* (compare `LastModifiedDate` via Tooling) · *Sync all*.
 
 ### Metadata Explorer (Studio panel)
 Tree: Objects → Fields / Record Types / Layouts / Actions; Apps; LWC; VF. Drag a field into a test to create a step; "Find usages" shows tests referencing it.

@@ -6,7 +6,7 @@ interface Props {
   onCancel: () => void;
 }
 
-/** New Test: name, folder, connection, and "Launch Builder" (spec §6.1 step 1). */
+/** New Test: name, folder, connection, and "Launch Saral Recorder" (spec §6.1 step 1). */
 export function NewTestDialog({ root, onCreated, onCancel }: Props) {
   const [name, setName] = useState('');
   const [folder, setFolder] = useState('');
@@ -72,7 +72,7 @@ export function NewTestDialog({ root, onCreated, onCancel }: Props) {
           disabled={!connection}
           onChange={(e) => setLaunch(e.target.checked)}
         />{' '}
-        Launch Builder
+        Launch Saral Recorder
       </label>
       {error && (
         <p role="alert" className="error">

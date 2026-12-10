@@ -94,11 +94,11 @@ export function BuilderPanel({
 
   if (!draft)
     return (
-      <aside className="builder-panel" aria-label="Builder">
+      <aside className="builder-panel" aria-label="Saral Recorder">
         <header>
-          <strong>Builder</strong>
+          <strong>Saral Recorder</strong>
           <span className="spacer" />
-          <button onClick={onClose}>Close Builder</button>
+          <button onClick={onClose}>Close Saral Recorder</button>
         </header>
         {recording}
         <p className="muted">
@@ -185,12 +185,12 @@ export function BuilderPanel({
     ) : null;
 
   return (
-    <aside className="builder-panel" aria-label="Builder">
+    <aside className="builder-panel" aria-label="Saral Recorder">
       <header>
-        <strong>Builder</strong>
+        <strong>Saral Recorder</strong>
         <span className="muted">{builder.relPath}</span>
         <span className="spacer" />
-        <button onClick={onClose}>Close Builder</button>
+        <button onClick={onClose}>Close Saral Recorder</button>
       </header>
       {recording}
       <form onSubmit={onSubmit}>

@@ -121,7 +121,7 @@ export class BuilderSession {
     });
     const name = opts.connection.name;
     const ctx = new RunContext({
-      test: { id: 't_builder', name: 'Builder', tags: [], steps: [] },
+      test: { id: 't_builder', name: 'Saral Recorder', tags: [], steps: [] },
       registry: opts.registry,
       secrets: opts.secrets,
       projectRoot: opts.projectRoot,

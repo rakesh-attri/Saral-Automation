@@ -108,7 +108,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const reload = () => window.saral.openProject(project.root).then(onReload);
 
   const launch = async (conn: string, relPath: string) => {
-    setMessage({ text: `Launching Builder on ${conn}…` });
+    setMessage({ text: `Launching Saral Recorder on ${conn}…` });
     try {
       setBuilder(await window.saral.launchBuilder(project.root, conn, relPath));
       setMessage(null);
@@ -158,7 +158,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
         {kind === 'test' && selected && !builder && (
           <>
             <select
-              aria-label="Builder connection"
+              aria-label="Saral Recorder connection"
               value={launchConn}
               onChange={(e) => setLaunchConn(e.target.value)}
             >
@@ -167,7 +167,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
               ))}
             </select>
             <button disabled={!launchConn} onClick={() => void launch(launchConn, selected)}>
-              Launch Builder
+              Launch Saral Recorder
             </button>
           </>
         )}

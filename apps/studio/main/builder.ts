@@ -92,7 +92,7 @@ export function createBuilderHost(deps: BuilderDeps) {
     recordClicks: a.recordClicks,
   });
   const need = (): Active => {
-    if (!active) throw new Error('The Builder is not running');
+    if (!active) throw new Error('The Saral Recorder is not running');
     return active;
   };
 

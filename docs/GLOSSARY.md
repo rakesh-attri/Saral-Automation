@@ -53,6 +53,30 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Page Context navigate** | `navigate: never \| always \| ifUrlDiffers` on `ui.pageContext` | Whether a UI Page Context opens its page before checking it: never, always, or only when the current URL is a different page (M7.5). |
 | **Sleep** | `type: sleep` | Step that pauses for a fixed time (`ms`). The same pause as the `sleep` custom wait, as its own step (M7.5). |
 | **Wait until** | `type: waitUntil` | Step that polls an expression until it is true, with `attempts` and `intervalMs`, then fails with the condition in the message (M7.5). |
+| **Handle Dialog** | `type: ui.dialog` (`response: accept \| dismiss`, `expectedMessage`, `promptText`) | Step that answers the next native browser dialog (alert, confirm, prompt) raised by a later step. A message that does not match fails the step that raised the dialog (M7.5). |
+| **Navigate history** | `ui.navigate` `to.kind: refresh \| back \| forward` | Reload the current page, or go back / forward in the browser history (M7.5). |
+| **Page record** | `page.recordId` on `ui.pageContext` | Expression for the record a record-page UI Page Context opens when it navigates; default `{RecordId}` (M7.5). |
+| **Compare operators** | assert `op: lessThan \| lessOrEqual \| greaterThan \| greaterOrEqual`, `ignoreCase`, `locale` | Numeric comparisons in Assert steps and `ui.action` asserts. Numbers are read in `locale` (default `en-US`), so `1.234,5` is 1234.5 under `de-DE`. `ignoreCase` applies to the text operators (M7.5). |
+| **Test error mode** | test `onError: inherit \| skip \| continue` | What a test does after a failed step: `skip` the remaining steps, `continue` with them (the test still fails), or `inherit` the run's setting (default `skip`) (M7.5). |
+
+## Connections, environments and browsers
+
+| Term | Id / key | Meaning |
+|---|---|---|
+| **Environment override** | `overrides: { <connection>: { … } }` in `environments/<env>.yaml` | Per-environment values that replace a connection's settings (user name, CLI alias, Run as user, login URL, client id…) for runs in that environment, without editing the test or the connection file (M7.5). |
+| **Secret env var** | `SARAL_SECRET_<REF>_<KEY>` | Environment variable read in place of the keychain (CI). `<REF>` is the connection's secret ref, `<KEY>` the secret key in `UPPER_SNAKE` (`SARAL_SECRET_ADMINDEV_CLIENT_SECRET`). When set it wins over the keychain; the keychain stays the default store (M7.5). |
+| **Browser** | `browser.name: chromium \| chrome \| edge \| firefox`, `browser.headless` in `saral.project.yaml` | Which browser the Engine and the Saral Recorder launch, and whether it shows a window (M7.5). |
+
+## Expression functions
+
+Added in M7.5 (the earlier ones are listed in the spec, section 7):
+
+| Function | Meaning |
+|---|---|
+| `RegexMatch(text, pattern [, flags])` | List of the whole match and its groups; empty list when nothing matches. |
+| `StringSplit(text, separator)` | List of the parts; `Count` accepts it. |
+| `EnvironmentName()` | Name of the environment the run uses; empty when none. |
+| `TestPath()` | Path of the running test file, relative to the project root, with `/`. |
 
 ## Legacy ids
 

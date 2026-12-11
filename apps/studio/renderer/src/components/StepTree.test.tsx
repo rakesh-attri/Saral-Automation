@@ -122,8 +122,12 @@ describe('selection and drop position (pure)', () => {
     expect(s).toMatchObject({ ids: ['s_a3'], focus: 's_a3' });
     s = clickSelection(t, single('s_c1'), 's_a2', { toggle: false, range: true });
     expect(s.ids).toEqual(['s_c1', 's_o1', 's_a1', 's_a2']);
+    // B04: a plain click on the selected step keeps it selected (Ctrl+click or Escape clears).
     expect(clickSelection(t, single('s_v1'), 's_v1', { toggle: false, range: false })).toEqual(
-      EMPTY_SELECTION,
+      single('s_v1'),
+    );
+    expect(clickSelection(t, single('s_v1'), 's_v1', { toggle: true, range: false })).toMatchObject(
+      { ids: [], focus: null },
     );
   });
   it('splits rows into before / inside / after', () => {

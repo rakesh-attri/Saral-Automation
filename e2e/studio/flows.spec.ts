@@ -39,20 +39,11 @@ const steps = () => w.getByRole('tree', { name: 'Steps' });
 /** Clicks a step row by its text and waits until it is the selection. */
 async function row(text: RegExp): Promise<void> {
   const selected = steps().locator('[aria-selected=true]').getByText(text).first();
-  // B04: clicking the only selected step deselects it, so click only when it isn't selected.
-  if (!(await selected.isVisible())) await steps().getByText(text).first().click();
-  await expect(selected)
-    .toBeVisible()
-    .catch(async (e: unknown) => {
-      console.log(
-        'ROW FAIL',
-        text,
-        await steps().ariaSnapshot(),
-        await w.evaluate(() => document.activeElement?.outerHTML.slice(0, 200)),
-      );
-      await w.screenshot({ path: 'test-results/row-fail.png' });
-      throw e;
-    });
+  await steps().getByText(text).first().click();
+  await expect(selected).toBeVisible();
+  // B04: clicking the selected step again keeps it selected.
+  await steps().getByText(text).first().click();
+  await expect(selected).toBeVisible();
 }
 const scope = async () => (await activeScope(p)).locator;
 
@@ -126,18 +117,18 @@ test('M3 Metadata Explorer: Sync Metadata, then Lead fields and picklist values'
   await dlg.getByRole('button', { name: 'Sync' }).click();
   await expect(dlg.getByRole('status')).toContainText('Done', { timeout: 120_000 });
   await dlg.getByRole('button', { name: 'Close' }).click();
-  // B03: field search only covers objects opened before; open Lead from the object list.
+  // B03: searching "Lead Status" loads Lead and finds the field without opening Lead first.
   const search = w.getByRole('searchbox', { name: 'Search metadata' });
-  await search.fill('Lead');
-  const tree = w.getByRole('list', { name: 'Org metadata' });
-  await tree.getByRole('button', { name: '▸ Lead (Lead)' }).click();
-  await tree
-    .getByRole('button', { name: /Fields/ })
-    .first()
-    .click()
-    .catch(() => undefined);
-  const hit = tree.getByRole('button', { name: /^Status Status · Picklist/ });
+  await search.fill('Lead Status');
+  const hit = w
+    .getByRole('list', { name: 'Field matches' })
+    .getByRole('button', { name: /^Lead\.Status/ });
   await expect(hit).toBeVisible({ timeout: 120_000 });
+  // A field of an object not opened yet: the hint says how to find it.
+  await search.fill('Probability');
+  await expect(w.getByRole('note', { name: 'Search hint' })).toBeVisible({ timeout: 30_000 });
+  await search.fill('Lead Status');
+  await expect(hit).toBeVisible({ timeout: 30_000 });
   await hit.click();
   await expect(w.getByText('Open - Not Contacted').first()).toBeVisible({ timeout: 30_000 });
   // B02: labels come out plain, not HTML-escaped.
@@ -220,6 +211,7 @@ test('F02-H1 record the New Lead form: accept the navigation, set fields, save',
     .getByRole('toolbar', { name: 'Step actions' })
     .getByRole('button', { name: 'Save' })
     .click();
+  await expect.poll(() => readFile(testFile(), 'utf8')).toContain('SaveEdit');
   const yaml = await readFile(testFile(), 'utf8');
   expect(yaml).toContain('ui.navigate');
   expect(yaml).toContain('field: LastName');
@@ -277,13 +269,13 @@ test('M7 tree editing: clone, disable, group, undo, redo, save', async () => {
     .getByRole('toolbar', { name: 'Step actions' })
     .getByRole('button', { name: 'Save' })
     .click();
-  expect(await readFile(testFile(), 'utf8')).toMatch(/disabled: true/);
+  await expect.poll(() => readFile(testFile(), 'utf8')).toMatch(/disabled: true/);
   await w.getByRole('button', { name: 'Undo' }).click();
   await w
     .getByRole('toolbar', { name: 'Step actions' })
     .getByRole('button', { name: 'Save' })
     .click();
-  expect(await readFile(testFile(), 'utf8')).not.toMatch(/disabled: true/);
+  await expect.poll(() => readFile(testFile(), 'utf8')).not.toMatch(/disabled: true/);
 });
 
 test('F16 Find Usages for a field and a connection', async () => {

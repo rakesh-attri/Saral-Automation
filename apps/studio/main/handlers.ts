@@ -117,7 +117,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       (await svc(root, conn)).layout(obj, mode, rt),
     'metadata:actions': async (root, conn, obj) => (await svc(root, conn)).actions(obj),
     'metadata:components': async (root, conn, kind) => (await svc(root, conn)).components(kind),
-    'metadata:search': async (root, conn, q) => (await svc(root, conn)).search(q),
+    'metadata:search': async (root, conn, q) => (await svc(root, conn)).searchFields(q),
     'metadata:reload': async (root, conn, mode) => {
       const r = await (await svc(root, conn)).reload(ReloadModeSchema.parse(mode));
       if (mode !== 'reconnect') await md.rewarm(root, conn);

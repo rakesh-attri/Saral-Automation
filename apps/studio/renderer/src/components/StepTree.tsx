@@ -113,8 +113,8 @@ export function clickSelection(
     const ids = has ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
     return { ids, anchor: id, focus: has ? (ids[ids.length - 1] ?? null) : id };
   }
-  // Clicking the only selected step clears the selection (Builder: insert at the end).
-  if (sel.ids.length === 1 && sel.ids[0] === id) return EMPTY_SELECTION;
+  // A plain click always selects. To clear (Saral Recorder: insert at the end), use Ctrl+click,
+  // Escape, or a click on empty tree space.
   return single(id);
 }
 

@@ -164,3 +164,6 @@
 - Fixed B02: the UI API sends labels HTML-escaped (`D&amp;B Company ID`). The Metadata Cache now stores them decoded, and the cache schema version is 2, so old caches refetch.
 - Fixed B01: the Saral Recorder panel's help text no longer shows the internal name "Builder".
 - Open, both S3: B03, field search needs the object opened once; B04, clicking the selected step deselects it. Two Edge flakes are on watch. Details are in `replica/bugs.md`.
+- Fixed B03: in the Metadata Explorer, a search that starts with an object name ("Lead Status", "Lead.Status") loads that object and finds its fields. When nothing matches, a hint explains how to search another object.
+- Fixed B04: clicking the selected step keeps it selected. Use Ctrl+click, Escape or a click on empty tree space to clear the selection.
+- Studio flows: 11 of 11 pass on chromium after these fixes. The saved-file checks now wait for Save to finish writing.

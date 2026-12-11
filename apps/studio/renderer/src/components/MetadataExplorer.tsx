@@ -171,13 +171,17 @@ export function MetadataExplorer({ root, docked = false, onOpenStep }: Props) {
     [root, conn],
   );
 
+  /** The query the current `hits` answer (the hint waits for the answer). */
+  const [searched, setSearched] = useState('');
   useEffect(() => {
     if (!conn || !query.trim()) return;
     let live = true;
     const t = setTimeout(() => {
-      void window.saral
-        .metadataSearch(root, conn, query)
-        .then((h) => live && setHits(h.filter((x) => x.kind === 'field')));
+      void window.saral.metadataSearch(root, conn, query).then((h) => {
+        if (!live) return;
+        setHits(h.filter((x) => x.kind === 'field'));
+        setSearched(query);
+      });
     }, 150);
     return () => {
       live = false;
@@ -376,6 +380,12 @@ export function MetadataExplorer({ root, docked = false, onOpenStep }: Props) {
               ) : null,
             )}
           </ul>
+        )}
+        {query.trim() && searched === query && hits.length === 0 && (
+          <p className="muted" role="note" aria-label="Search hint">
+            No field matches. Fields are searched in the objects opened so far; to search another
+            object, start with the object name, e.g. &quot;Lead Status&quot;.
+          </p>
         )}
         <ul className="tree" aria-label="Org metadata">
           {objects === null && !error ? (

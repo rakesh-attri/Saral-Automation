@@ -164,6 +164,42 @@ export class MetadataService {
     return q.trim() ? this.cache.search(q.trim()) : [];
   }
 
+  /**
+   * Field search for the Metadata Explorer. The cache only knows fields of objects opened before, so
+   * a query that starts with an object's label or API name ("Lead Status", "Lead.Status") loads
+   * that object first and searches its fields for the rest. Otherwise: the cached field matches.
+   */
+  async searchFields(q: string): Promise<SearchHit[]> {
+    const words = q
+      .trim()
+      .split(/[\s.]+/)
+      .filter(Boolean);
+    if (words.length === 0) return [];
+    const objects = await this.listObjects().catch(() => [] as ObjectSummary[]);
+    for (let k = words.length; k >= 1; k--) {
+      const head = words.slice(0, k).join(' ').toLowerCase();
+      const o = objects.find(
+        (x) => x.apiName.toLowerCase() === head || x.label.toLowerCase() === head,
+      );
+      if (!o) continue;
+      const rest = words.slice(k).join(' ').toLowerCase();
+      const meta = await this.getObject(o.apiName);
+      return meta.fields
+        .filter(
+          (f) =>
+            !rest || f.label.toLowerCase().includes(rest) || f.apiName.toLowerCase().includes(rest),
+        )
+        .map((f): SearchHit => ({
+          kind: 'field',
+          object: meta.apiName,
+          field: f.apiName,
+          label: f.label,
+          dataType: f.dataType,
+        }));
+    }
+    return this.search(q).filter((h) => h.kind === 'field');
+  }
+
   /** Loads object info + default-record-type picklists for each object, a few at a time. */
   async warmUp(objects: string[], opts: WarmUpOptions = {}): Promise<WarmUpProgress> {
     const queue = [...new Set(objects)];

@@ -149,6 +149,17 @@ describe('MetadataExplorer', () => {
     expect(await screen.findByLabelText('Element info')).toBeInTheDocument();
   });
 
+  it('B03: no field matches shows how to search fields of objects not opened yet', async () => {
+    install();
+    render(<MetadataExplorer root="/p" />);
+    expect(await screen.findByRole('button', { name: /Objects \(2\)/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search metadata'), { target: { value: 'Status' } });
+    expect(await screen.findByRole('note', { name: 'Search hint' })).toHaveTextContent(
+      /start with the object name/,
+    );
+    expect(window.saral.metadataSearch).toHaveBeenCalledWith('/p', 'Dev', 'Status');
+  });
+
   it('drags a field (Field drop) and finds its usages from the right-click menu', async () => {
     const findUsages = vi.fn().mockResolvedValue([
       {

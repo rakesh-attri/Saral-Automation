@@ -10,17 +10,17 @@ workaround, or visibly wrong · S4 cosmetic.
 
 | ID  | Sev | Title                                                             | Status              |
 | --- | --- | ----------------------------------------------------------------- | ------------------- |
-| B03 | S3  | Field search finds nothing until the object was opened once       | open                |
-| B04 | S3  | Clicking the only selected step deselects it                      | open (design)       |
 | K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
 | K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
 
 ## Fixed
 
-| ID  | Sev | Title                                                    | Fixed in                    |
-| --- | --- | -------------------------------------------------------- | --------------------------- |
-| B01 | S4  | Saral Recorder panel says "Builder is running on…"       | this branch (see CHANGELOG) |
-| B02 | S3  | Labels with `&` show HTML-escaped (`D&amp;B Company ID`) | this branch (see CHANGELOG) |
+| ID  | Sev | Title                                                       | Fixed in                    |
+| --- | --- | ----------------------------------------------------------- | --------------------------- |
+| B01 | S4  | Saral Recorder panel says "Builder is running on…"          | this branch (see CHANGELOG) |
+| B02 | S3  | Labels with `&` show HTML-escaped (`D&amp;B Company ID`)    | this branch (see CHANGELOG) |
+| B03 | S3  | Field search finds nothing until the object was opened once | this branch (see CHANGELOG) |
+| B04 | S3  | Clicking the only selected step deselects it                | this branch (see CHANGELOG) |
 
 No S1 or S2 bugs were found.
 
@@ -53,7 +53,8 @@ No S1 or S2 bugs were found.
 - **Expected**: Lead Status (and other objects' Status fields) listed, or a hint to open an object.
 - **Actual**: "Objects (0)", no field matches, no hint. Field search only covers objects whose describe is
   already in the Metadata Cache.
-- **Workaround**: search the object ("Lead"), expand it, then its fields are searchable.
+- **Workaround** (before the fix): search the object ("Lead"), expand it, then its fields are searchable.
+- **Fix**: `MetadataService.searchFields`: a query starting with an object's label or API name ("Lead Status", "Lead.Status") loads that object and searches its fields. Otherwise, when no field matches, a hint explains how to search another object. Tests first: `service.test.ts`, `MetadataExplorer.test.tsx`; M3-H1 now searches "Lead Status" directly.
 - **Evidence**: M3-H1 snapshot before the test was moved onto the workaround.
 
 ### B04 · S3 · Clicking the only selected step deselects it
@@ -62,7 +63,7 @@ No S1 or S2 bugs were found.
 - **Expected**: it stays selected (Escape or a click on empty tree space clears the selection).
 - **Actual**: the selection clears; the Properties panel and Re-run Step lose the step. Deliberate in
   `clickSelection` ("Builder: insert at the end"), but users click a step to work on it.
-- **Workaround**: click it again.
+- **Fix**: a plain click always selects. Ctrl+click, Escape or a click on empty tree space still clears the selection (Saral Recorder: insert at the end). Test first: `StepTree.test.tsx`; the Studio flow clicks a selected step twice and checks it stays selected.
 - **Evidence**: event trace in F07-H1: the row already selected → click → selection empty after 55 ms.
 
 ### K01 · known flaky — watch · Edge `m3-metadata` network timeout

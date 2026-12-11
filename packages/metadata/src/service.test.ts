@@ -206,6 +206,20 @@ describe('MetadataService + cache', () => {
     expect(svc.search('lea').some((h) => h.kind === 'object')).toBe(true);
   });
 
+  it('B03: a search that starts with an object name loads that object first', async () => {
+    const api = fakeApi(routes);
+    const svc = new MetadataService(new MetadataCache(':memory:'), async () => api);
+    expect(svc.search('status')).toEqual([]); // nothing opened yet
+    const byLabel = await svc.searchFields('Lead Status');
+    expect(byLabel).toContainEqual(expect.objectContaining({ object: 'Lead', field: 'Status' }));
+    expect(byLabel.every((h) => h.kind === 'field')).toBe(true);
+    const byDot = await svc.searchFields('lead.status');
+    expect(byDot.map((h) => h.kind === 'field' && h.field)).toEqual(['Status']);
+    // The object alone lists all its fields; an unknown prefix falls back to the cache search.
+    expect((await svc.searchFields('Lead')).length).toBeGreaterThan(1);
+    expect(await svc.searchFields('Nope Status')).toEqual(svc.search('Nope Status'));
+  });
+
   it('warm-up reports progress and collects per-object errors', async () => {
     const svc = new MetadataService(new MetadataCache(':memory:'), async () => fakeApi(routes));
     const seen: number[] = [];

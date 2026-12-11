@@ -1,0 +1,316 @@
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { activeScope } from '@saral/locators';
+import { MemorySecretStore, connect } from '@saral/metadata';
+import { recordViaMenu } from '@saral/recorder';
+import { connectionFromEnv } from '../env';
+import { launchStudio, type Studio } from './studio';
+
+/**
+ * Recon flows covered by M0–M7.5, driven through the real Studio window (Electron) against the
+ * Dev org. The Saral Recorder's browser is reached over the Debug port and used like a user:
+ * right-click a field, choose Add to test, then type in the Studio side panel.
+ *
+ * F01 first test from scratch · F02 record steps · F07 Re-run Step · test tree editing ·
+ * Metadata Explorer, Find Usages, Validate Project.
+ */
+const conn = connectionFromEnv();
+const alias = process.env['SARAL_SF_CLI_ALIAS'];
+const tag = Date.now().toString(36);
+const lastName = `Studio ${tag}`;
+
+test.describe.configure({ mode: 'serial' });
+test.skip(typeof conn === 'string' || !alias, 'Studio flows need SARAL_SF_CLI_ALIAS');
+test.skip(
+  process.env['SARAL_BROWSER'] === 'firefox',
+  'The Debug port is Chromium-only; Studio flows run on chromium',
+);
+
+let s: Studio;
+let w: Page;
+let sf: Browser;
+let p: Page;
+let projectDir = '';
+const testFile = () => join(projectDir, 'Studio Flows', 'tests', 'lead', 'CreateLead.test.yaml');
+const recorder = () => w.getByRole('complementary', { name: 'Saral Recorder' });
+const steps = () => w.getByRole('tree', { name: 'Steps' });
+/** Clicks a step row by its text and waits until it is the selection. */
+async function row(text: RegExp): Promise<void> {
+  const selected = steps().locator('[aria-selected=true]').getByText(text).first();
+  // B04: clicking the only selected step deselects it, so click only when it isn't selected.
+  if (!(await selected.isVisible())) await steps().getByText(text).first().click();
+  await expect(selected)
+    .toBeVisible()
+    .catch(async (e: unknown) => {
+      console.log(
+        'ROW FAIL',
+        text,
+        await steps().ariaSnapshot(),
+        await w.evaluate(() => document.activeElement?.outerHTML.slice(0, 200)),
+      );
+      await w.screenshot({ path: 'test-results/row-fail.png' });
+      throw e;
+    });
+}
+const scope = async () => (await activeScope(p)).locator;
+
+test.beforeAll(async () => {
+  s = await launchStudio();
+  w = s.win;
+  projectDir = await mkdtemp(join(tmpdir(), 'saral-studio-proj-'));
+});
+
+test.afterAll(async () => {
+  // No console errors in the Studio window over the whole session.
+  const errs = s?.errors ?? [];
+  await sf?.close().catch(() => undefined);
+  await s?.close();
+  if (typeof conn !== 'string') {
+    const { conn: api } = await connect({ ...conn, name: 'Cleanup' }, new MemorySecretStore());
+    const r = await api.query<{ Id: string }>(`SELECT Id FROM Lead WHERE LastName = '${lastName}'`);
+    for (const l of r.records)
+      await api
+        .sobject('Lead')
+        .destroy(l.Id)
+        .catch(() => undefined);
+  }
+  expect(errs, 'Studio console errors').toEqual([]);
+});
+
+test('F01-H1 create a project from the Welcome screen', async () => {
+  await w.getByRole('textbox', { name: 'Project name' }).fill('Studio Flows');
+  await s.pickNext(projectDir);
+  await w.getByRole('button', { name: 'Create…' }).click();
+  await expect(w.getByRole('tree', { name: 'Project explorer' })).toBeVisible();
+  await expect(w.getByRole('button', { name: 'saral.project.yaml' })).toBeVisible();
+});
+
+test('F01-H2 add a connection and test it', async () => {
+  await w.getByRole('banner').getByRole('button', { name: 'Connections' }).click();
+  const region = w.getByRole('region', { name: 'Connections' });
+  await region.getByRole('button', { name: 'Add connection' }).click();
+  await region.getByRole('textbox', { name: 'Name', exact: true }).fill('AdminDev');
+  await region
+    .getByRole('combobox', { name: 'Type' })
+    .selectOption({ label: 'Salesforce CLI alias' });
+  await region.getByRole('textbox', { name: /CLI alias/ }).fill(alias ?? '');
+  await region.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(w.getByRole('button', { name: 'AdminDev.yaml' })).toBeVisible();
+  await region.getByRole('button', { name: 'Test connection' }).click();
+  await expect(region.getByText('Org ID')).toBeVisible({ timeout: 60_000 });
+});
+
+test('F01-E1 a bad CLI alias fails with a message, not a crash', async () => {
+  const region = w.getByRole('region', { name: 'Connections' });
+  await region.getByRole('button', { name: 'Add connection' }).click();
+  await region.getByRole('textbox', { name: 'Name', exact: true }).fill('BadAlias');
+  await region.getByRole('textbox', { name: /CLI alias/ }).fill('no-such-alias-xyz');
+  await region.getByRole('button', { name: 'Save', exact: true }).click();
+  const row = region.getByRole('listitem').filter({ hasText: 'BadAlias' });
+  await row.getByRole('button', { name: 'Test connection' }).click();
+  await expect(region.getByRole('alert').or(region.locator('.error')).first()).toBeVisible({
+    timeout: 60_000,
+  });
+  w.once('dialog', (d) => void d.accept());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(row).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('M3 Metadata Explorer: Sync Metadata, then Lead fields and picklist values', async () => {
+  test.setTimeout(300_000);
+  await w.getByRole('banner').getByRole('button', { name: 'Metadata Explorer' }).click();
+  await w.getByRole('button', { name: 'Sync Metadata…' }).click();
+  const dlg = w.getByRole('dialog', { name: 'Sync Metadata' });
+  await dlg.getByRole('button', { name: 'Sync' }).click();
+  await expect(dlg.getByRole('status')).toContainText('Done', { timeout: 120_000 });
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  // B03: field search only covers objects opened before; open Lead from the object list.
+  const search = w.getByRole('searchbox', { name: 'Search metadata' });
+  await search.fill('Lead');
+  const tree = w.getByRole('list', { name: 'Org metadata' });
+  await tree.getByRole('button', { name: '▸ Lead (Lead)' }).click();
+  await tree
+    .getByRole('button', { name: /Fields/ })
+    .first()
+    .click()
+    .catch(() => undefined);
+  const hit = tree.getByRole('button', { name: /^Status Status · Picklist/ });
+  await expect(hit).toBeVisible({ timeout: 120_000 });
+  await hit.click();
+  await expect(w.getByText('Open - Not Contacted').first()).toBeVisible({ timeout: 30_000 });
+  // B02: labels come out plain, not HTML-escaped.
+  await search.fill('Company ID');
+  await expect(w.getByText('D&B Company ID').first()).toBeVisible({ timeout: 30_000 });
+  await expect(w.getByText('D&amp;B Company ID')).toHaveCount(0);
+});
+
+test('F01-H3 New Test with Launch Saral Recorder opens the recorder on the org', async () => {
+  test.setTimeout(180_000);
+  await w.getByRole('banner').getByRole('button', { name: 'New Test' }).click();
+  const f = w.getByRole('form', { name: 'New test' });
+  await f.getByRole('textbox', { name: 'Name' }).fill('Create Lead');
+  await f.getByRole('textbox', { name: 'Folder under tests/' }).fill('lead');
+  await expect(f.getByRole('checkbox', { name: 'Launch Saral Recorder' })).toBeChecked();
+  await f.getByRole('button', { name: 'Create' }).click();
+  await expect(w.getByRole('heading', { name: 'Create Lead' })).toBeVisible();
+  await expect(recorder()).toBeVisible({ timeout: 120_000 });
+  // B01: the panel says Saral Recorder, never the internal code name.
+  await expect(recorder().getByText(/Saral Recorder is running on/)).toBeVisible({
+    timeout: 120_000,
+  });
+  await expect(recorder()).not.toContainText('Builder');
+  sf = await chromium.connectOverCDP(`http://127.0.0.1:${s.debugPort}`);
+  await expect
+    .poll(() => sf.contexts()[0]?.pages().length ?? 0, { timeout: 60_000 })
+    .toBeGreaterThan(0);
+  const first = sf.contexts()[0]?.pages()[0];
+  if (!first) throw new Error('no Saral Recorder page');
+  p = first;
+});
+
+/** Right-click → Add to test, wait for the draft in the side panel. */
+async function capture(target: Locator): Promise<Locator> {
+  await target.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(500); // let the modal stop scrolling before aiming
+  await recordViaMenu(target);
+  const form = recorder().getByRole('form', { name: 'New step' });
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  return form;
+}
+
+test('F02-H1 record the New Lead form: accept the navigation, set fields, save', async () => {
+  test.setTimeout(300_000);
+  await p.goto(new URL('/lightning/o/Lead/new', p.url()).toString(), {
+    waitUntil: 'domcontentloaded',
+  });
+  await (await scope()).getByLabel('Last Name').waitFor({ timeout: 60_000 });
+  const proposal = recorder().getByRole('group', { name: /^Proposal Navigate/ });
+  await expect(proposal).toBeVisible({ timeout: 30_000 });
+  await proposal.getByRole('button', { name: 'Accept' }).click();
+  await expect(steps().getByRole('treeitem', { name: /Navigate/ })).toHaveCount(1, {
+    timeout: 30_000,
+  });
+
+  let form = await capture((await scope()).getByLabel('Last Name'));
+  await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('LastName');
+  await form.getByRole('checkbox', { name: 'Wrap in new Page Context step' }).check();
+  await form.getByLabel('Value', { exact: true }).fill(lastName);
+  await form.getByLabel('Value', { exact: true }).press('Enter'); // Enter = Add & Run
+  await expect(recorder().getByRole('status')).toContainText(/^Done/, {
+    timeout: 60_000,
+  });
+  await expect((await scope()).getByLabel('Last Name')).toHaveValue(lastName);
+
+  form = await capture((await scope()).getByLabel('Company'));
+  await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('Company');
+  await form.getByLabel('Value', { exact: true }).fill('Studio Co');
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect((await scope()).getByLabel('Company')).toHaveValue('Studio Co', { timeout: 60_000 });
+
+  form = await capture((await scope()).getByRole('button', { name: 'Save', exact: true }));
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  // Over CDP the page's cached URL can miss Lightning's history updates: ask the page.
+  await expect
+    .poll(() => p.evaluate(() => location.href), { timeout: 60_000 })
+    .toMatch(/\/(Lead\/)?00Q\w+\/view/);
+
+  await w
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  const yaml = await readFile(testFile(), 'utf8');
+  expect(yaml).toContain('ui.navigate');
+  expect(yaml).toContain('field: LastName');
+  expect(yaml).toContain('field: Company');
+  expect(yaml).toContain('SaveEdit');
+  expect(yaml).not.toMatch(/xpath|css=|\/\/div/i);
+});
+
+test('F07-H1 Re-run Step: edit a recorded step and Save & Run it', async () => {
+  test.setTimeout(240_000);
+  await p.goto(new URL('/lightning/o/Lead/new', p.url()).toString(), {
+    waitUntil: 'domcontentloaded',
+  });
+  await (await scope()).getByLabel('Company').waitFor({ timeout: 60_000 });
+  const ignore = recorder()
+    .getByRole('group', { name: /^Proposal/ })
+    .getByRole('button', { name: 'Ignore' });
+  if (
+    await ignore
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+    await ignore.first().click();
+  const expand = w.getByRole('button', { name: 'Expand all' });
+  if (await expand.isEnabled()) await expand.click();
+  await row(/^Set Company/);
+  await w.getByRole('button', { name: 'Re-run Step' }).click();
+  const form = recorder().getByRole('form', { name: 'Re-run Step' });
+  await expect(form).toBeVisible();
+  await form.getByLabel('Value', { exact: true }).fill('Studio Co Edited');
+  await form.getByRole('button', { name: 'Save & Run' }).click();
+  await expect((await scope()).getByLabel('Company')).toHaveValue('Studio Co Edited', {
+    timeout: 60_000,
+  });
+  await expect(steps().getByRole('treeitem', { name: /Company/ })).toHaveCount(1);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
+});
+
+test('M7 tree editing: clone, disable, group, undo, redo, save', async () => {
+  const items = steps().getByRole('treeitem');
+  const before = await items.count();
+  await row(/^Set Company/);
+  await w.getByRole('button', { name: 'Clone' }).click();
+  await expect(items).toHaveCount(before + 1);
+  await w.getByRole('button', { name: 'Undo' }).click();
+  await expect(items).toHaveCount(before);
+  await w.getByRole('button', { name: 'Redo' }).click();
+  await expect(items).toHaveCount(before + 1);
+  await w.getByRole('button', { name: 'Undo' }).click();
+  await row(/^Set Company/);
+  await w.getByRole('button', { name: 'Disable' }).click();
+  await w
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  expect(await readFile(testFile(), 'utf8')).toMatch(/disabled: true/);
+  await w.getByRole('button', { name: 'Undo' }).click();
+  await w
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  expect(await readFile(testFile(), 'utf8')).not.toMatch(/disabled: true/);
+});
+
+test('F16 Find Usages for a field and a connection', async () => {
+  await w.getByRole('banner').getByRole('button', { name: 'Connections' }).click();
+  const region = w.getByRole('region', { name: 'Connections' });
+  await region.getByRole('button', { name: 'Find Usages' }).first().click();
+  await expect(w.getByText('CreateLead.test.yaml').last()).toBeVisible({ timeout: 30_000 });
+});
+
+test('F15 Validate Project finds no problems in the recorded project', async () => {
+  await w.getByRole('banner').getByRole('button', { name: 'Validate Project' }).click();
+  const v = w.getByRole('region', { name: 'Validate Project' }).or(w.getByRole('dialog'));
+  await expect(v.first()).toBeVisible();
+  await expect(v.first()).toContainText(/no problems|0 problems|valid/i, { timeout: 60_000 });
+});
+
+test('F01-H4 close and reopen the project from Recent projects', async () => {
+  await w
+    .getByRole('button', { name: 'Close Saral Recorder' })
+    .click()
+    .catch(() => undefined);
+  await w.getByRole('banner').getByRole('button', { name: 'Close project' }).click();
+  const recent = w.getByRole('list', { name: 'Recent projects' });
+  await expect(recent).toBeVisible();
+  await recent
+    .getByRole('button', { name: /Studio Flows/ })
+    .first()
+    .click();
+  await expect(w.getByRole('button', { name: 'CreateLead.test.yaml' })).toBeVisible();
+});

@@ -19,7 +19,8 @@ import {
 } from '@saral/model';
 import type { z } from 'zod';
 
-const SCHEMA_VERSION = '1';
+// 2: labels are stored decoded (the UI API sends them HTML-escaped).
+const SCHEMA_VERSION = '2';
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

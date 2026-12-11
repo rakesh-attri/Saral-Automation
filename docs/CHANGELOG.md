@@ -153,3 +153,14 @@
   - **chrome** and **edge**: 15 passed, 2 skipped. 4 specs failed on Chrome and 2 on Edge, through the login-wait cause and an Edge network timeout. After the login fix, all 5 specs that failed passed on both browsers.
   - Robustness: all PASS on all three.
   - chromium was not rerun after these fixes.
+
+### M7.5 Studio flow tests
+
+- Chromium full e2e after the login and navigation fixes: 17 passed, 2 skipped; robustness all PASS.
+- **Studio flows** (`e2e/studio/flows.spec.ts`): the real Studio window (Playwright `_electron`) against the Dev org.
+  - Covers F01 (project, connection, bad alias, New Test with the Saral Recorder), F02 (record the New Lead form by right-click, Enter = Add & Run), F07 Re-run Step, tree editing, Metadata Explorer, Find Usages, Validate Project, and close/reopen.
+  - 11 cases, all pass on chromium. It needs `pnpm -C apps/studio build` first and is skipped on Firefox.
+- **Debug port** (`SARAL_DEBUG_PORT`): a test hook that lets the Studio flows drive the Saral Recorder's browser.
+- Fixed B02: the UI API sends labels HTML-escaped (`D&amp;B Company ID`). The Metadata Cache now stores them decoded, and the cache schema version is 2, so old caches refetch.
+- Fixed B01: the Saral Recorder panel's help text no longer shows the internal name "Builder".
+- Open, both S3: B03, field search needs the object opened once; B04, clicking the selected step deselects it. Two Edge flakes are on watch. Details are in `replica/bugs.md`.

@@ -143,7 +143,7 @@ export function BuilderPanel({
         </header>
         {recording}
         <p className="muted">
-          Builder is running on <code>{builder.connection}</code>, recording into{' '}
+          Saral Recorder is running on <code>{builder.connection}</code>, recording into{' '}
           <code>{builder.relPath}</code>. Right-click an element in the browser and choose{' '}
           <em>Add to test</em>. Page changes show up above as proposals; turn on{' '}
           <em>Record clicks</em> to record button clicks.

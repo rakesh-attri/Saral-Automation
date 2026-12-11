@@ -77,6 +77,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Environment override** | `overrides: { <connection>: { … } }` in `environments/<env>.yaml` | Per-environment values that replace a connection's settings (user name, CLI alias, Run as user, login URL, client id…) for runs in that environment, without editing the test or the connection file (M7.5). |
 | **Secret env var** | `SARAL_SECRET_<REF>_<KEY>` | Environment variable read in place of the keychain (CI). `<REF>` is the connection's secret ref, `<KEY>` the secret key in `UPPER_SNAKE` (`SARAL_SECRET_ADMINDEV_CLIENT_SECRET`). When set it wins over the keychain; the keychain stays the default store (M7.5). |
 | **Browser** | `browser.name: chromium \| chrome \| edge \| firefox`, `browser.headless` in `saral.project.yaml` | Which browser the Engine and the Saral Recorder launch, and whether it shows a window (M7.5). The `SARAL_BROWSER` env var overrides it for a whole run (CI, cross-browser e2e). |
+| **Debug port** | `SARAL_DEBUG_PORT` env var | Test hook: opens a remote-debugging port on Chromium-family browsers so the Studio end-to-end tests can drive the Saral Recorder's browser like a user. Not for normal use. |
 
 ## Expression functions
 

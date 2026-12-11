@@ -70,6 +70,16 @@ export function profileName(connection: string, browser: BrowserName = 'chromium
 /** Window size for headless runs, the same on every browser. */
 export const HEADLESS_VIEWPORT = { width: 1366, height: 900 } as const;
 
+/**
+ * Test hook: `SARAL_DEBUG_PORT` opens a remote-debugging port on Chromium-family browsers, so a
+ * Studio end-to-end test can attach to the Saral Recorder's browser and act like a user.
+ */
+function debugPortArgs(browser: BrowserName | undefined): { args?: string[] } {
+  const port = process.env['SARAL_DEBUG_PORT']?.trim();
+  if (!port || (browser ?? browserFromEnv() ?? 'chromium') === 'firefox') return {};
+  return { args: [`--remote-debugging-port=${port}`] };
+}
+
 /** Opens a persistent context in the chosen browser (no login). */
 export async function launchPersistent(opts: {
   userDataDir: string;
@@ -86,6 +96,7 @@ export async function launchPersistent(opts: {
       // 768 px breakpoint, where pages render differently (lazy sections, folded tabs).
       viewport: headless ? HEADLESS_VIEWPORT : null,
       ...(channel ? { channel } : {}),
+      ...debugPortArgs(opts.browser),
     });
   } catch (e) {
     const msg = (e as Error).message;

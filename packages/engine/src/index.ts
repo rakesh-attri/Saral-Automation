@@ -13,3 +13,5 @@ export * from './project';
 export * from './run';
 export * from './builder';
 export * from './runAs';
+export * from './call';
+export * from './data';

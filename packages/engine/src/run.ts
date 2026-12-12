@@ -1,6 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve as resolvePath } from 'node:path';
-import { defaultSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
+import {
+  defaultSecretStore,
+  type Connected,
+  type MetadataService,
+  type SecretStore,
+} from '@saral/metadata';
 import {
   applyOverride,
   type BrowserName,
@@ -10,8 +15,10 @@ import {
   type VariableScope,
 } from '@saral/model';
 import { browserFromEnv, type LoggedInBrowser } from './browser';
-import { RunContext, type RunEvent, type RunSettings } from './context';
-import type { ExprFunction } from './expr';
+import { runCall } from './call';
+import { RunContext, SessionPool, type RunEvent, type RunSettings } from './context';
+import { loadRows, type DataRow } from './data';
+import { evaluate, truthy, type ExprFunction } from './expr';
 import {
   findProjectRoot,
   loadConnection,
@@ -20,8 +27,8 @@ import {
   loadTestCase,
 } from './project';
 import type { ExecutorRegistry } from './registry';
-import type { TestResult } from './result';
-import { runSteps } from './runner';
+import type { RowResult, StepResult, TestResult } from './result';
+import { groupResult, runSteps, skippedResult, toError, type StepsOutcome } from './runner';
 import { VariableStore } from './variables';
 
 export interface RunOptions {
@@ -52,8 +59,12 @@ export interface RunOptions {
   browser?: { connection: string; browser: LoggedInBrowser };
   /** Override metadata loading (Builder shares its open cache; tests use fakes). */
   openMetadata?: (connection: string) => Promise<MetadataService>;
+  /** Override API sessions (unit tests with a fake connection). */
+  openApi?: (connection: string) => Promise<Connected>;
   /** Leave launched browsers open (debugging). */
   keepBrowserOpen?: boolean;
+  /** Browsers and API sessions to use (and leave open): data rows, embedding callers. */
+  pool?: SessionPool;
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
@@ -108,17 +119,23 @@ export async function runTestCase(
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.browser ? { browser: opts.browser } : {}),
     ...(opts.openMetadata ? { openMetadata: opts.openMetadata } : {}),
+    ...(opts.openApi ? { openApi: opts.openApi } : {}),
+    ...(opts.pool ? { pool: opts.pool } : {}),
   });
   const started = new Date();
-  let out: Awaited<ReturnType<typeof runSteps>> = { results: [], failed: false };
+  const steps: StepResult[] = [];
+  let failed = false;
   let error: TestResult['error'];
   try {
     await ctx.resolvePasswords();
-    out = await runSteps(test.steps, ctx);
+    const out = await runWithSetup(test, ctx);
+    steps.push(...out.results);
+    failed = out.failed;
   } catch (e) {
-    const err = e as Error;
-    error = { name: err.name, message: ctx.redact(err.message) };
+    error = toError(e, ctx);
+    delete error.stack;
   } finally {
+    if ((test.cleanup ?? 'auto') === 'auto') await ctx.cleanup.run(ctx);
     if (!opts.keepBrowserOpen) await ctx.close();
   }
   const result: TestResult = {
@@ -126,14 +143,170 @@ export async function runTestCase(
     name: test.name,
     file: opts.file ?? null,
     environment: opts.environment ?? null,
-    status: out.failed || error ? 'failed' : 'passed',
+    status: failed || error ? 'failed' : 'passed',
     startedAt: started.toISOString(),
     durationMs: Date.now() - started.getTime(),
-    steps: out.results,
+    steps,
     variables: ctx.redactValue(ctx.vars.scope('test')),
     ...(error ? { error } : {}),
     outDir,
   };
+  await writeFile(join(outDir, 'result.json'), JSON.stringify(result, null, 2));
+  return result;
+}
+
+/**
+ * Setup tests, the test's steps, then teardown tests (always). A failed setup skips the steps.
+ * Setup and teardown run as Call Tests sharing the session; each shows as one result.
+ */
+async function runWithSetup(test: TestCase, ctx: RunContext): Promise<StepsOutcome> {
+  const results: StepResult[] = [];
+  let failed = false;
+  const call = async (path: string, kind: 'setup' | 'teardown') => {
+    const startedAt = new Date();
+    try {
+      const out = await runCall(ctx, { test: path, inputs: {}, session: 'shared' });
+      results.push(
+        groupResult(
+          `${kind}:${path}`,
+          kind,
+          `${kind === 'setup' ? 'Setup' : 'Teardown'} · ${path}`,
+          startedAt,
+          out,
+        ),
+      );
+      if (out.failed) failed = true;
+    } catch (e) {
+      results.push(
+        groupResult(
+          `${kind}:${path}`,
+          kind,
+          `${kind === 'setup' ? 'Setup' : 'Teardown'} · ${path}`,
+          startedAt,
+          { results: [], failed: true },
+          toError(e, ctx),
+        ),
+      );
+      failed = true;
+    }
+  };
+  for (const p of test.setup ?? []) {
+    if (failed) break;
+    await call(p, 'setup');
+  }
+  if (failed) {
+    for (const step of test.steps)
+      results.push(skippedResult(step, 'Not run: a setup test failed', ctx));
+  } else {
+    const out = await runSteps(test.steps, ctx);
+    results.push(...out.results);
+    failed = out.failed;
+  }
+  for (const p of test.teardown ?? []) await call(p, 'teardown');
+  return { results, failed };
+}
+
+/**
+ * Data-driven run: loads the Data source rows (after the row filter) and runs the test once per
+ * row, with the row's columns as test variables plus `DataRow` / `DataRowNumber`. With
+ * `session: shared` all rows use one pool of browsers. One result: a step result per row, plus
+ * `rows`.
+ */
+export async function runDataDriven(
+  test: TestCase,
+  opts: Parameters<typeof runTestCase>[1],
+): Promise<TestResult> {
+  const data = test.data;
+  if (!data) return runTestCase(test, opts);
+  const outDir = opts.outDir ?? join(opts.projectRoot, 'results', `${stamp()}-${test.id}`);
+  await mkdir(outDir, { recursive: true });
+  const started = new Date();
+  const envVars = { ...opts.variables?.env, ...opts.variables?.plan };
+  const rows = await loadRows(
+    opts.projectRoot,
+    data,
+    data.filter
+      ? (row: DataRow) =>
+          truthy(
+            evaluate(data.filter ?? '', {
+              lookup: (n) => {
+                const key = Object.keys(row).find((k) => k.toLowerCase() === n.toLowerCase());
+                return key !== undefined ? row[key] : envVars[n];
+              },
+              testName: test.name,
+              environment: opts.environment ?? null,
+              testPath: null,
+              now: () => new Date(),
+              env: process.env,
+              ...(opts.functions ? { functions: opts.functions } : {}),
+            }),
+          )
+      : undefined,
+  );
+  const shared = data.session === 'shared' ? (opts.pool ?? new SessionPool()) : null;
+  const rowResults: RowResult[] = [];
+  const steps: StepResult[] = [];
+  try {
+    for (const [i, row] of rows.entries()) {
+      const n = i + 1;
+      opts.onEvent?.({ kind: 'log', message: `data row ${n} of ${rows.length}` });
+      const r = await runTestCase(test, {
+        ...opts,
+        outDir: join(outDir, `row-${n}`),
+        variables: {
+          ...opts.variables,
+          test: { ...opts.variables?.test, ...row, DataRow: row, DataRowNumber: n },
+        },
+        ...(shared ? { pool: shared } : {}),
+      });
+      const rowStart = new Date(r.startedAt);
+      const label = `Row ${n} · ${Object.entries(row)
+        .slice(0, 3)
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join(', ')}`;
+      steps.push(
+        groupResult(
+          `row:${n}`,
+          'dataRow',
+          label,
+          rowStart,
+          {
+            results: r.steps,
+            failed: r.status === 'failed',
+          },
+          r.error,
+        ),
+      );
+      const masked = r.variables['DataRow'];
+      rowResults.push({
+        index: n,
+        values: (masked && typeof masked === 'object' ? masked : row) as Record<string, unknown>,
+        status: r.status,
+        durationMs: r.durationMs,
+        ...(r.error ? { error: r.error } : {}),
+        variables: r.variables,
+      });
+    }
+  } finally {
+    if (shared && !opts.pool && !opts.keepBrowserOpen) await shared.close(!opts.openMetadata);
+  }
+  const result: TestResult = {
+    testId: test.id,
+    name: test.name,
+    file: opts.file ?? null,
+    environment: opts.environment ?? null,
+    status: rowResults.some((r) => r.status === 'failed') ? 'failed' : 'passed',
+    startedAt: started.toISOString(),
+    durationMs: Date.now() - started.getTime(),
+    steps,
+    variables: {},
+    outDir,
+    rows: rowResults,
+    ...(rows.length === 0
+      ? { error: { name: 'NoDataRows', message: `${data.file}: no rows to run` } }
+      : {}),
+  };
+  if (rows.length === 0) result.status = 'failed';
   await writeFile(join(outDir, 'result.json'), JSON.stringify(result, null, 2));
   return result;
 }
@@ -154,7 +327,7 @@ export async function runTest(
   const env = envName ? await loadEnvironment(root, envName) : null;
   const test = await loadTestCase(file, root);
   const variables = { ...opts.variables, env: { ...env?.variables, ...opts.variables?.env } };
-  return runTestCase(test, {
+  return runDataDriven(test, {
     ...opts,
     projectRoot: root,
     environment: envName,

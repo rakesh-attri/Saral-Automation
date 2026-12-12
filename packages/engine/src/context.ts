@@ -384,6 +384,7 @@ export class RunContext {
       };
       let b: LoggedInBrowser;
       this.pool.launches++;
+      this.log(`open browser for ${this.connectionName(alias)}`);
       if (c.auth === 'runAs') {
         const admin = await this.api(c.runAs.via);
         const target = await resolveRunAsUser(admin.conn, c.runAs);

@@ -19,8 +19,15 @@ const QUERIES = [
     'Lead',
     "SELECT Id FROM Lead WHERE Company LIKE 'M4%' OR Company LIKE 'Robust%' OR LastName LIKE 'M4 %' OR LastName LIKE 'Probe%'",
   ],
+  // M8: data-driven Leads, API step records, Studio flow records (children before parents).
+  ['Opportunity', "SELECT Id FROM Opportunity WHERE Account.Name LIKE 'M8 %'"],
+  ['Contact', "SELECT Id FROM Contact WHERE Account.Name LIKE 'M8 %'"],
+  [
+    'Lead',
+    "SELECT Id FROM Lead WHERE (LastName LIKE 'M8 %' OR Company LIKE 'M8 %') AND IsConverted = false",
+  ],
   ['Project__c', "SELECT Id FROM Project__c WHERE Name LIKE 'M4%'"],
-  ['Account', "SELECT Id FROM Account WHERE Name LIKE 'M4 Lookup Target%'"],
+  ['Account', "SELECT Id FROM Account WHERE Name LIKE 'M4 Lookup Target%' OR Name LIKE 'M8 %'"],
 ];
 
 /** Session from the CLI alias (`sf org display`; args have no spaces, so the shell is safe). */

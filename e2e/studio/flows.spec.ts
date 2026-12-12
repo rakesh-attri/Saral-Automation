@@ -1,10 +1,11 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { activeScope } from '@saral/locators';
 import { MemorySecretStore, connect } from '@saral/metadata';
 import { recordViaMenu } from '@saral/recorder';
+import { saveFile } from '@saral/model/node';
 import { connectionFromEnv } from '../env';
 import { launchStudio, type Studio } from './studio';
 
@@ -290,6 +291,78 @@ test('F15 Validate Project finds no problems in the recorded project', async () 
   const v = w.getByRole('region', { name: 'Validate Project' }).or(w.getByRole('dialog'));
   await expect(v.first()).toBeVisible();
   await expect(v.first()).toContainText(/no problems|0 problems|valid/i, { timeout: 60_000 });
+});
+
+test('F-data build a data-driven test: data file, Test settings, Call Test by drag, If', async () => {
+  test.setTimeout(180_000);
+  await w
+    .getByRole('button', { name: 'Close Saral Recorder' })
+    .click({ timeout: 5_000 })
+    .catch(() => undefined);
+  await expect(recorder()).toHaveCount(0);
+  const proj = join(projectDir, 'Studio Flows');
+  await mkdir(join(proj, 'data'), { recursive: true });
+  await cp('fixtures/data/leads.xlsx', join(proj, 'data', 'leads.xlsx'));
+  await saveFile(proj, 'tests/reusable/MakeLead.test.yaml', 'test', {
+    id: 't_mklead',
+    name: 'Make Lead',
+    reusable: true,
+    inputs: { Lead: { required: true } },
+    outputs: ['LeadId'],
+    steps: [],
+  });
+  await w.getByRole('banner').getByRole('button', { name: 'Reload' }).click();
+
+  // The data file opens as a table.
+  await w.getByRole('button', { name: 'leads.xlsx' }).click();
+  const table = w.getByRole('table', { name: 'Data preview' });
+  await expect(table.locator('tbody tr')).toHaveCount(5);
+  await expect(table.getByRole('columnheader', { name: 'Company' })).toBeVisible();
+
+  // New test, bound to the data file in Test settings.
+  await w.getByRole('banner').getByRole('button', { name: 'New Test' }).click();
+  const dialog = w.getByRole('form', { name: 'New test' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Leads From Data');
+  await dialog.getByRole('textbox', { name: 'Folder under tests/' }).fill('m8');
+  await dialog.getByRole('combobox', { name: 'Connection' }).selectOption('');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(w.getByRole('heading', { name: 'Leads From Data' })).toBeVisible();
+  await w.getByRole('button', { name: 'Test settings' }).click();
+  const settings = w.getByRole('region', { name: 'Test settings' });
+  // The include switch turns into the Data source fields.
+  await settings.getByRole('checkbox', { name: 'Data source (optional)' }).click();
+  await settings.getByRole('textbox', { name: 'Data file' }).fill('data/leads.xlsx');
+  await settings.getByRole('textbox', { name: 'Sheet' }).fill('Leads');
+  await settings.getByRole('textbox', { name: 'Range' }).fill('A1:C6');
+  await settings.getByRole('button', { name: 'Close' }).click();
+
+  // Call by drag: the Reusable test from the explorer onto the (empty) step tree.
+  await w.getByRole('button', { name: 'MakeLead.test.yaml' }).dragTo(steps());
+  await expect(steps().getByText('Call tests/reusable/MakeLead.test.yaml')).toBeVisible();
+  // If from the Step Library, after the call.
+  await row(/^Call tests/);
+  await w.getByRole('button', { name: 'Add step after' }).click();
+  const palette = w.getByRole('dialog', { name: 'Step palette' });
+  await palette.getByRole('searchbox', { name: 'Search steps' }).fill('If');
+  await palette.getByRole('option', { name: /^If if$/ }).click();
+  await expect(steps().getByText(/^If \{myVariable\}/)).toBeVisible();
+  await w
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  const file = join(proj, 'tests', 'm8', 'LeadsFromData.test.yaml');
+  await expect.poll(() => readFile(file, 'utf8').catch(() => '')).toMatch(/type: if/);
+  const yaml = await readFile(file, 'utf8');
+  expect(yaml).toMatch(/data:\s+file: data\/leads\.xlsx\s+sheet: Leads\s+range: A1:C6/);
+  expect(yaml).toMatch(/type: callTest\s+test: tests\/reusable\/MakeLead\.test\.yaml/);
+  expect(yaml).toMatch(/inputs:\s+Lead: ""/);
+
+  // Find Usages of the data file lists the new test.
+  await w.getByRole('button', { name: 'leads.xlsx' }).click({ button: 'right' });
+  await w.getByRole('menuitem', { name: 'Find Usages' }).click();
+  await expect(
+    w.getByRole('region', { name: 'Usages of data/leads.xlsx' }).getByText(/LeadsFromData/),
+  ).toBeVisible();
 });
 
 test('F01-H4 close and reopen the project from Recent projects', async () => {

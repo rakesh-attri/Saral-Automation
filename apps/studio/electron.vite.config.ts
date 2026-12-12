@@ -15,6 +15,7 @@ export default defineConfig({
           '@saral/locators',
           '@saral/recorder',
           '@saral/steps',
+          '@saral/reporter',
           'zod',
           'yaml',
         ],

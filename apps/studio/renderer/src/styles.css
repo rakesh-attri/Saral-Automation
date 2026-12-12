@@ -62,10 +62,188 @@ button {
   border-right: 1px solid #e5e7eb;
   padding: 8px;
 }
-.workspace .editor {
+.workspace .main-col {
   grid-area: e;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.workspace .editor-row {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.workspace .editor {
+  flex: 1;
+  min-width: 0;
   overflow: auto;
   padding: 16px 24px;
+}
+.workspace .split-pane {
+  border-left: 1px solid #e5e7eb;
+}
+.editor-tabs {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  border-bottom: 1px solid #e5e7eb;
+  margin: -8px -12px 8px;
+  padding: 0 4px;
+}
+.editor-tab button[role='tab'][aria-selected='true'] {
+  font-weight: 600;
+  border-bottom: 2px solid #2563eb;
+}
+.run-target {
+  display: inline-flex;
+  gap: 4px;
+}
+.explorer-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.explorer-filter [role='radiogroup'] button.on {
+  font-weight: 600;
+  background: #e0e7ff;
+}
+.node.file.picked {
+  background: #e0e7ff;
+}
+.star {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: #9ca3af;
+}
+.star.on {
+  color: #d97706;
+}
+.breakpoint {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: transparent;
+  width: 14px;
+  padding: 0;
+  font-size: 11px;
+}
+.row:hover .breakpoint {
+  color: #fca5a5;
+}
+.breakpoint.on,
+.row:hover .breakpoint.on {
+  color: #dc2626;
+}
+.row.paused {
+  background: #fef9c3;
+  outline: 1px solid #eab308;
+}
+.run-panel {
+  height: 42%;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid #d1d5db;
+  background: #fafafa;
+}
+.run-tabs {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.run-tabs [role='tab'][aria-selected='true'] {
+  font-weight: 600;
+}
+.run-tab,
+.reports {
+  flex: 1;
+  overflow: auto;
+  padding: 6px 12px;
+}
+.run-toolbar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.run-body {
+  display: flex;
+  gap: 12px;
+}
+.run-tests {
+  flex: 1;
+  min-width: 0;
+}
+.run-vars {
+  width: 320px;
+  font-size: 12px;
+}
+.run-tree,
+.run-tree ul {
+  list-style: none;
+  padding-left: 14px;
+  margin: 2px 0;
+}
+.run-step.passed {
+  color: #15803d;
+}
+.run-step.failed,
+.run-step.stopped,
+.run-step.error {
+  color: #b91c1c;
+}
+.run-step.running,
+.run-step.paused {
+  color: #a16207;
+}
+.run-step.skipped,
+.run-step.pending,
+.run-step.notrun {
+  color: #6b7280;
+}
+.run-error {
+  background: #fdecea;
+  border-left: 3px solid #b91c1c;
+  padding: 2px 6px;
+  white-space: pre-wrap;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.run-paused {
+  background: #fef9c3;
+  padding: 4px 8px;
+}
+.run-shot {
+  max-width: 360px;
+  border: 1px solid #ccc;
+  display: block;
+}
+.run-rows,
+.reports table,
+.run-vars table {
+  border-collapse: collapse;
+}
+.run-rows td,
+.run-rows th,
+.reports td,
+.reports th,
+.run-vars td,
+.run-vars th {
+  border: 1px solid #e5e7eb;
+  padding: 2px 6px;
+  text-align: left;
+}
+button.link {
+  border: none;
+  background: none;
+  color: #2563eb;
+  cursor: pointer;
+  padding: 0 4px;
 }
 .tree,
 .tree ul {

@@ -205,6 +205,11 @@ export interface StepTreeProps {
   onObjectDrop?: ((object: string, to: DropTarget) => void) | undefined;
   /** Call by drag: a test dragged from the project explorer, as a Call Test at `to`. */
   onTestDrop?: ((path: string, to: DropTarget) => void) | undefined;
+  /** Debugger: steps with a breakpoint (a dot before the step). */
+  breakpoints?: ReadonlySet<string> | undefined;
+  onToggleBreakpoint?: ((id: string) => void) | undefined;
+  /** The step a debug run is paused at. */
+  pausedStepId?: string | null | undefined;
 }
 
 /** Where an outside drag dropped at `to` goes (or why it cannot). */
@@ -348,6 +353,7 @@ export function StepTree(p: StepTreeProps) {
       g && `drop-${g.position}`,
       g?.problem && 'drop-bad',
       p.selection.focus === step.id && 'focus',
+      p.pausedStepId === step.id && 'paused',
     ]
       .filter(Boolean)
       .join(' ');
@@ -392,6 +398,23 @@ export function StepTree(p: StepTreeProps) {
           onDrop={(e) => drop(e, step)}
           onDragEnd={end}
         >
+          {p.onToggleBreakpoint && (
+            <button
+              type="button"
+              className={`breakpoint${p.breakpoints?.has(step.id) ? ' on' : ''}`}
+              tabIndex={-1}
+              aria-label={`Breakpoint on ${text}`}
+              aria-pressed={p.breakpoints?.has(step.id) ?? false}
+              title="Breakpoint: a debug run pauses before this step"
+              onClick={(e) => {
+                e.stopPropagation();
+                p.onToggleBreakpoint?.(step.id);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              ●
+            </button>
+          )}
           {hasKids ? (
             <button
               type="button"

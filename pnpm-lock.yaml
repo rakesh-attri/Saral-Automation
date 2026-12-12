@@ -247,6 +247,9 @@ importers:
       '@saral/recorder':
         specifier: workspace:*
         version: link:../../packages/recorder
+      '@saral/reporter':
+        specifier: workspace:*
+        version: link:../../packages/reporter
       '@saral/steps':
         specifier: workspace:*
         version: link:../../packages/steps

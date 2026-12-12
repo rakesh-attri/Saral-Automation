@@ -12,6 +12,8 @@ import { createDocumentStore, type DocumentStore } from './documents';
 import { findProjectUsages } from './usages';
 import { validateProjectFiles } from './validate';
 import { previewData } from '@saral/engine';
+import { createRunHost, type RunHostDeps } from './runs';
+import type { RunDebugCommand, RunStartInput } from '../shared/ipc';
 
 export interface RecentStore {
   list(): Promise<string[]>;
@@ -29,6 +31,8 @@ export interface HandlerDeps {
   builder?: Omit<BuilderDeps, 'metadata' | 'secrets' | 'docs'>;
   /** Open test documents, shared by tree edits and the Builder. */
   docs?: DocumentStore;
+  /** Run view host; `secrets` and `docs` are wired from the handlers' own services. */
+  runs?: Omit<RunHostDeps, 'secrets' | 'docs'>;
 }
 
 const noRecent: RecentStore = { list: async () => [], add: async () => undefined };
@@ -49,6 +53,13 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     ...deps.builder,
     secrets: deps.connections?.secrets ?? deps.metadata?.secrets ?? new MemorySecretStore(),
     metadata: svc,
+    docs,
+  });
+
+  const runs = createRunHost({
+    emit: () => undefined,
+    ...deps.runs,
+    secrets,
     docs,
   });
 
@@ -158,5 +169,18 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       builder.setCursor(stepId);
       return null;
     },
+    'run:start': (root, input) => runs.start(root, input as RunStartInput),
+    'run:stop': (id) => runs.stop(id),
+    'run:debug': (id, cmd) => runs.debug(id, cmd as RunDebugCommand),
+    'run:variables': (id) => runs.variables(id),
+    'run:setVariable': (id, name, value) => runs.setVariable(id, name, String(value)),
+    'run:applyEdits': (id) => runs.applyEdits(id),
+    'run:rerunFailed': (id) => runs.rerunFailed(id),
+    'run:testsIn': (root, folder) => runs.testsIn(root, folder),
+    'run:screenshot': (root, path) => runs.screenshot(root, path),
+    'reports:list': (root) => runs.history(root),
+    'reports:compare': (root, a, b) => runs.compare(root, a, b),
+    'reports:consolidate': (root, dirs) => runs.consolidate(root, dirs),
+    'reports:open': (root, dir, format) => runs.openReport(root, dir, format),
   };
 }

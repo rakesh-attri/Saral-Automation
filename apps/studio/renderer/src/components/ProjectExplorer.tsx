@@ -46,76 +46,113 @@ interface Props {
   onFindUsages?: ((path: string, kind: FileKind) => void) | undefined;
   /** Shows the context menu for a file (set by the explorer itself). */
   onMenu?: ((f: ProjectFileDto, x: number, y: number) => void) | undefined;
+  /** Run view: run tests (a test, the selected tests) or a folder of tests. */
+  onRun?: ((tests: string[], title: string) => void) | undefined;
+  onRunFolder?: ((folder: string) => void) | undefined;
+  /** Explorer filter: recently opened files (newest first) and favourites. */
+  recent?: readonly string[] | undefined;
+  favourites?: ReadonlySet<string> | undefined;
+  onToggleFavourite?: ((path: string) => void) | undefined;
+  /** Test files picked with Ctrl+click (Run selected); set by the explorer itself. */
+  picked?: ReadonlySet<string> | undefined;
+  onPick?: ((path: string) => void) | undefined;
+  onFolderMenu?: ((path: string, x: number, y: number) => void) | undefined;
 }
 
-function Folder({
-  label,
-  dir,
+function FileRow({
+  f,
   selected,
   onSelect,
   dirty,
   recovered,
   onMenu,
-}: { label: string; dir: Dir } & Omit<Props, 'files'>) {
+  favourites,
+  onToggleFavourite,
+  picked,
+  onPick,
+  showPath = false,
+}: { f: ProjectFileDto; showPath?: boolean } & Omit<Props, 'files'>) {
+  const name = f.path.split('/').pop() ?? f.path;
+  return (
+    <li role="treeitem" aria-selected={selected === f.path || (picked?.has(f.path) ?? false)}>
+      <button
+        className={`node file${selected === f.path ? ' selected' : ''}${picked?.has(f.path) ? ' picked' : ''}`}
+        onClick={(e) => {
+          if ((e.ctrlKey || e.metaKey) && f.kind === 'test' && onPick) onPick(f.path);
+          else onSelect(f.path);
+        }}
+        title={f.kind === 'test' ? `${f.path} (drag onto a test to call it)` : f.path}
+        draggable={f.kind === 'test'}
+        onDragStart={f.kind === 'test' ? (e) => startTestDrag(e.dataTransfer, f.path) : undefined}
+        onDragEnd={f.kind === 'test' ? () => endExternalDrag() : undefined}
+        onContextMenu={
+          onMenu
+            ? (e) => {
+                e.preventDefault();
+                onMenu(f, e.clientX, e.clientY);
+              }
+            : undefined
+        }
+      >
+        {showPath ? f.path : name}
+        {dirty?.has(f.path) && (
+          <span className="dirty" aria-label="unsaved changes">
+            {' '}
+            ●
+          </span>
+        )}
+        {recovered?.has(f.path) && (
+          <span className="badge" aria-label="recovered changes" title="Recovered changes">
+            ↺
+          </span>
+        )}
+        {f.hasError && (
+          <span className="badge" aria-label="has errors">
+            !
+          </span>
+        )}
+      </button>
+      {onToggleFavourite && (
+        <button
+          className={`star${favourites?.has(f.path) ? ' on' : ''}`}
+          aria-label="Favourite"
+          title={`Favourite: ${name}`}
+          aria-pressed={favourites?.has(f.path) ?? false}
+          onClick={() => onToggleFavourite(f.path)}
+        >
+          {favourites?.has(f.path) ? '★' : '☆'}
+        </button>
+      )}
+    </li>
+  );
+}
+
+function Folder(props: { label: string; dir: Dir; path: string } & Omit<Props, 'files'>) {
+  const { label, dir, path, onFolderMenu } = props;
   const [open, setOpen] = useState(true);
   return (
     <li role="treeitem" aria-expanded={open} aria-selected={false}>
-      <button className="node folder" onClick={() => setOpen(!open)}>
+      <button
+        className="node folder"
+        onClick={() => setOpen(!open)}
+        onContextMenu={
+          onFolderMenu && path.startsWith('tests')
+            ? (e) => {
+                e.preventDefault();
+                onFolderMenu(path, e.clientX, e.clientY);
+              }
+            : undefined
+        }
+      >
         {open ? '▾' : '▸'} {label}
       </button>
       {open && (
         <ul role="group">
           {[...dir.dirs].map(([name, d]) => (
-            <Folder
-              key={name}
-              label={name}
-              dir={d}
-              selected={selected}
-              onSelect={onSelect}
-              dirty={dirty}
-              recovered={recovered}
-              onMenu={onMenu}
-            />
+            <Folder key={name} {...props} label={name} dir={d} path={`${path}/${name}`} />
           ))}
           {dir.files.map((f) => (
-            <li key={f.path} role="treeitem" aria-selected={selected === f.path}>
-              <button
-                className={`node file${selected === f.path ? ' selected' : ''}`}
-                onClick={() => onSelect(f.path)}
-                title={f.kind === 'test' ? `${f.path} (drag onto a test to call it)` : f.path}
-                draggable={f.kind === 'test'}
-                onDragStart={
-                  f.kind === 'test' ? (e) => startTestDrag(e.dataTransfer, f.path) : undefined
-                }
-                onDragEnd={f.kind === 'test' ? () => endExternalDrag() : undefined}
-                onContextMenu={
-                  onMenu && (f.kind === 'test' || f.kind === 'data')
-                    ? (e) => {
-                        e.preventDefault();
-                        onMenu(f, e.clientX, e.clientY);
-                      }
-                    : undefined
-                }
-              >
-                {f.path.split('/').pop()}
-                {dirty?.has(f.path) && (
-                  <span className="dirty" aria-label="unsaved changes">
-                    {' '}
-                    ●
-                  </span>
-                )}
-                {recovered?.has(f.path) && (
-                  <span className="badge" aria-label="recovered changes" title="Recovered changes">
-                    ↺
-                  </span>
-                )}
-                {f.hasError && (
-                  <span className="badge" aria-label="has errors">
-                    !
-                  </span>
-                )}
-              </button>
-            </li>
+            <FileRow key={f.path} {...props} f={f} />
           ))}
         </ul>
       )}
@@ -123,15 +160,46 @@ function Folder({
   );
 }
 
-export function ProjectExplorer({
-  files,
-  selected,
-  onSelect,
-  dirty,
-  recovered,
-  onFindUsages,
-}: Props) {
+type FilterMode = 'all' | 'recent' | 'favourites';
+
+export function ProjectExplorer(props: Props) {
+  const { files, onFindUsages, onRun, onRunFolder, recent = [], favourites } = props;
   const [menu, setMenu] = useState<{ f: ProjectFileDto; x: number; y: number } | null>(null);
+  const [folderMenu, setFolderMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState<FilterMode>('all');
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const pick = (path: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  const q = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!q && mode === 'all') return null;
+    const byPath = new Map(files.map((f) => [f.path, f]));
+    const base =
+      mode === 'recent'
+        ? recent.flatMap((p) => byPath.get(p) ?? [])
+        : mode === 'favourites'
+          ? files.filter((f) => favourites?.has(f.path))
+          : files;
+    return base.filter((f) => !q || f.path.toLowerCase().includes(q));
+  }, [files, q, mode, recent, favourites]);
+  const shared = {
+    ...props,
+    picked,
+    onPick: onRun ? pick : undefined,
+    onMenu:
+      onFindUsages || onRun
+        ? (f: ProjectFileDto, x: number, y: number) => setMenu({ f, x, y })
+        : undefined,
+    onFolderMenu: onRunFolder
+      ? (path: string, x: number, y: number) => setFolderMenu({ path, x, y })
+      : undefined,
+  };
   const groups = useMemo(
     () =>
       GROUPS.map((g) => ({
@@ -145,20 +213,75 @@ export function ProjectExplorer({
   );
   return (
     <>
-      <ul role="tree" aria-label="Project explorer" className="tree">
-        {groups.map((g) => (
-          <Folder
-            key={g.label}
-            label={g.label}
-            dir={g.dir}
-            selected={selected}
-            onSelect={onSelect}
-            dirty={dirty}
-            recovered={recovered}
-            onMenu={onFindUsages ? (f, x, y) => setMenu({ f, x, y }) : undefined}
-          />
-        ))}
-      </ul>
+      <div className="explorer-filter" role="search" aria-label="Explorer filter">
+        <input
+          type="search"
+          aria-label="Filter files"
+          placeholder="Filter files"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div role="radiogroup" aria-label="Show">
+          {(
+            [
+              ['all', 'All'],
+              ['recent', 'Recent'],
+              ['favourites', 'Favourites'],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              role="radio"
+              aria-checked={mode === m}
+              className={mode === m ? 'on' : undefined}
+              onClick={() => setMode(m)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {onRun && picked.size > 0 && (
+          <div className="picked-bar">
+            <button
+              onClick={() => {
+                onRun([...picked].sort(), `${picked.size} selected tests`);
+                setPicked(new Set());
+              }}
+            >
+              Run selected ({picked.size})
+            </button>
+            <button onClick={() => setPicked(new Set())}>Clear</button>
+          </div>
+        )}
+      </div>
+      {filtered ? (
+        <ul role="tree" aria-label="Project explorer" className="tree">
+          {filtered.length === 0 && (
+            <li className="muted" role="none">
+              {mode === 'favourites' && !q
+                ? 'No favourites yet: star a file.'
+                : mode === 'recent' && !q
+                  ? 'No recently opened files.'
+                  : 'No files match.'}
+            </li>
+          )}
+          {filtered.map((f) => (
+            <FileRow key={f.path} {...shared} f={f} showPath />
+          ))}
+        </ul>
+      ) : (
+        <ul role="tree" aria-label="Project explorer" className="tree">
+          {groups.map((g) => (
+            <Folder
+              key={g.label}
+              {...shared}
+              label={g.label}
+              dir={g.dir}
+              path={g.prefix.replace(/\/$/, '')}
+            />
+          ))}
+        </ul>
+      )}
       {menu && (
         <div
           className="menu-backdrop"
@@ -174,14 +297,65 @@ export function ProjectExplorer({
             className="context-menu"
             style={{ left: menu.x, top: menu.y }}
           >
+            {onRun && menu.f.kind === 'test' && (
+              <li
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  onRun([menu.f.path], menu.f.path);
+                }}
+              >
+                Run
+              </li>
+            )}
+            {(menu.f.kind === 'test' || menu.f.kind === 'data') && onFindUsages && (
+              <li
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  onFindUsages(menu.f.path, menu.f.kind);
+                }}
+              >
+                Find Usages
+              </li>
+            )}
+            {props.onToggleFavourite && (
+              <li
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  props.onToggleFavourite?.(menu.f.path);
+                }}
+              >
+                {favourites?.has(menu.f.path) ? 'Remove from favourites' : 'Add to favourites'}
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+      {folderMenu && (
+        <div
+          className="menu-backdrop"
+          onClick={() => setFolderMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setFolderMenu(null);
+          }}
+        >
+          <ul
+            role="menu"
+            aria-label="Folder menu"
+            className="context-menu"
+            style={{ left: folderMenu.x, top: folderMenu.y }}
+          >
             <li
               role="menuitem"
               onClick={() => {
-                setMenu(null);
-                onFindUsages?.(menu.f.path, menu.f.kind);
+                setFolderMenu(null);
+                onRunFolder?.(folderMenu.path);
               }}
             >
-              Find Usages
+              Run folder
             </li>
           </ul>
         </div>

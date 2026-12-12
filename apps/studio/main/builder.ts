@@ -3,6 +3,7 @@ import {
   BuilderSession,
   browserFromEnv,
   isSaveDraft,
+  logRecorderRefusal,
   profileName,
   type BuilderSessionOptions,
 } from '@saral/engine';
@@ -220,6 +221,20 @@ export function createBuilderHost(deps: BuilderDeps) {
         onNavigation: (proposal) => deps.emit({ kind: 'navigation', proposal }),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
         onError: (message) => deps.emit({ kind: 'status', message, error: true }),
+        // Recorder refusal: logged per test (Run report count) and shown in the status history.
+        onRefusal: (message) => {
+          const test = active?.relPath ?? rel;
+          void logRecorderRefusal(root, test, message)
+            .then((r) =>
+              deps.emit({
+                kind: 'status',
+                message,
+                error: true,
+                refusal: { test, ...(r.field ? { field: r.field } : {}) },
+              }),
+            )
+            .catch(() => deps.emit({ kind: 'status', message, error: true }));
+        },
       });
       const a: Active = {
         session,

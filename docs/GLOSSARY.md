@@ -88,7 +88,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Write Excel** | `type: writeExcel`, `file`, `sheet`, `rows`, `mode: replace \| append \| update`, `where` | Writes a list of records to a sheet: replaces it, appends rows, or updates the rows where `where` (an expression on the row's columns) is true (M8). |
 | **Read File** | `type: readFile`, `source` | Reads a text file (project path) or an http(s) URL into the step output (M8). |
 | **List Compare** | `type: listCompare`, `expected`, `actual`, `mode: match \| compare`, `keyColumns`, `ignoreColumns` | Compares two lists of records: `match` needs the same rows in any order, `compare` the same rows in order; differences fail the step and are its output (M8). |
-| **Salesforce Read** | `type: sf.read`, `id`, `fields`, `expect` | Reads one record by id through the API; `expect` (field → expression) asserts field values (M8). |
+| **Salesforce Read** | `type: sf.read`, `recordId`, `fields`, `expect` | Reads one record by id through the API; `expect` (field → expression) asserts field values (M8). |
 | **Salesforce Update** | `type: sf.update` | Updates one record's fields through the API (M8). |
 | **Apex Execute** | `type: sf.apexExecute`, `code`, `captureLog`, `logFilter: userDebug \| all \| <regex>` | Runs anonymous Apex; a compile or run error fails the step. With `captureLog` the debug log is read back and filtered (default: `USER_DEBUG` lines) into the output (M8). |
 | **Bulk Load** | `type: sf.bulk`, `operation: insert \| update \| upsert \| delete`, `records` | Loads a list of records with the Bulk API 2.0; any failed record fails the step unless `allowPartial` (M8). |

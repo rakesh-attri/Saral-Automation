@@ -3,7 +3,10 @@ import type { SfCreateStep } from '@saral/model';
 import { errorText, type SaveResult } from '../sf-api';
 import { describe, schema } from './schema';
 
-/** Creates a record through the REST API; the new id is the step output (`options.saveTo`). */
+/**
+ * Creates a record through the REST API and registers it for cleanup; the new id is the step
+ * output (`options.saveTo`).
+ */
 export const sfCreate: StepExecutor<SfCreateStep> = {
   type: 'sf.create',
   schema,
@@ -16,6 +19,7 @@ export const sfCreate: StepExecutor<SfCreateStep> = {
     const r = (await conn.sobject(step.object).create(record)) as unknown as SaveResult;
     if (!r.success || !r.id) throw new Error(`Create ${step.object} failed: ${errorText(r)}`);
     ctx.setVar('LastRecordId', r.id);
+    ctx.cleanup.register(step.connection, [r.id]);
     ctx.log(`created ${step.object} ${r.id}`);
     return { output: r.id };
   },

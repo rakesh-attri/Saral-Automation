@@ -493,7 +493,7 @@ export const SfReadStepSchema = z.strictObject({
   type: z.literal('sf.read'),
   connection: NameSchema,
   object: ApiNameSchema,
-  id: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
+  recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
   /** Fields to read (default: all). */
   fields: z.array(ApiNameSchema).default([]),
   /** Field API name → expected value expression (equals). */
@@ -507,7 +507,7 @@ export const SfUpdateStepSchema = z.strictObject({
   type: z.literal('sf.update'),
   connection: NameSchema,
   object: ApiNameSchema,
-  id: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
+  recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
   /** Field API name → expression. */
   fields: z.record(z.string(), z.string()),
   ...common,

@@ -177,6 +177,11 @@ export const WaitsSchema = z.strictObject({
 export type Waits = z.infer<typeof WaitsSchema>;
 export const StepOptionsSchema = z.strictObject({
   screenshot: z.enum(['never', 'onFailure', 'always', 'beforeAfter']).default('onFailure'),
+  /** Screenshot area: the visible window (default), the whole page, or the step's element. */
+  screenshotArea: z
+    .enum(['viewport', 'fullPage', 'element'])
+    .meta({ title: 'Screenshot area' })
+    .optional(),
   continueOnFail: z.boolean().default(false),
   retries: z
     .union([z.literal('inherit'), z.number().int().nonnegative()])
@@ -304,9 +309,19 @@ export type SfDeleteStep = z.infer<typeof SfDeleteStepSchema>;
 
 /**
  * Where a variable lives. `step` and `group` last while that step or group runs (outside any
- * group, `group` is the test scope); `test` for the test run; `reusable`, `plan`, `env` outside it.
+ * group, `group` is the test scope); `test` for the test run; `folder` for the tests of one
+ * folder in a run, `run` for every test of the run; `reusable`, `plan`, `env` outside it.
  */
-export const VariableScopeSchema = z.enum(['test', 'reusable', 'plan', 'env', 'group', 'step']);
+export const VariableScopeSchema = z.enum([
+  'test',
+  'reusable',
+  'plan',
+  'env',
+  'group',
+  'step',
+  'folder',
+  'run',
+]);
 export type VariableScope = z.infer<typeof VariableScopeSchema>;
 
 export const SetValuesStepSchema = z.strictObject({

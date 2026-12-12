@@ -35,6 +35,9 @@ export interface RowResult {
   durationMs: number;
   error?: StepError;
   variables: Record<string, unknown>;
+  /** Salesforce record ids this row created or stored. */
+  recordIds?: string[];
+  traces?: string[];
 }
 
 export interface TestResult {
@@ -52,6 +55,48 @@ export interface TestResult {
   outDir: string;
   /** Data-driven runs: one entry per row (`steps` then holds one result per row). */
   rows?: RowResult[];
+  /** Browser the test ran in. */
+  browser?: string;
+  /** Salesforce record ids the test created or stored in `…Id` variables. */
+  recordIds?: string[];
+  /** Playwright traces kept for this test (`npx playwright show-trace <file>`). */
+  traces?: string[];
+  videos?: string[];
+  /** The run was stopped before the test finished. */
+  stopped?: boolean;
+}
+
+/** Recorder refusals logged while a test was recorded (Saral Recorder status history). */
+export interface RecorderRefusal {
+  at: string;
+  /** Test file the Saral Recorder was recording into, project-relative. */
+  test: string;
+  reason: string;
+  /** Field the user aimed at, when known (`Lead.LastName`). */
+  field?: string;
+}
+
+/** One run of one or more tests (Run view, `saral run`): what the reports render. */
+export interface RunReport {
+  runId: string;
+  /** What was run: a test, a folder, a selection. */
+  title: string;
+  projectRoot: string;
+  startedAt: string;
+  durationMs: number;
+  environment: string | null;
+  browser: string;
+  headless: boolean;
+  status: 'passed' | 'failed' | 'stopped';
+  totals: { tests: number; passed: number; failed: number; notRun: number };
+  tests: TestResult[];
+  host: { os: string; node: string; saral: string };
+  /** Recorder refusals per test file (count), from the Saral Recorder status history. */
+  recorderRefusals?: Record<string, number>;
+  /** Reports merged into this one (Consolidate reports). */
+  mergedFrom?: string[];
+  /** Folder holding run.json and the reports. */
+  outDir: string;
 }
 
 /** Depth-first list of all step results. */

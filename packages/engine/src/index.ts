@@ -15,3 +15,6 @@ export * from './builder';
 export * from './runAs';
 export * from './call';
 export * from './data';
+export * from './debug';
+export * from './sessions';
+export * from './runset';

@@ -590,6 +590,8 @@ export const RESULT_SCOPES: readonly VariableScope[] = [
   'group',
   'reusable',
   'test',
+  'folder',
+  'run',
   'plan',
   'env',
 ];
@@ -598,6 +600,8 @@ export const SCOPE_LABELS: Record<VariableScope, string> = {
   group: 'Group',
   reusable: 'Reusable test (this call)',
   test: 'Test',
+  folder: 'Folder (tests of this folder in the run)',
+  run: 'Run (every test of the run)',
   plan: 'Plan',
   env: 'Environment',
 };
@@ -606,6 +610,8 @@ const SCOPE_HELP: Record<VariableScope, string> = {
   group: 'While the enclosing group, branch or loop iteration runs',
   reusable: 'While the current Call Test runs (the test scope outside a call)',
   test: 'For the whole test run, including the tests it calls',
+  folder: 'Shared by the tests of this folder in one run',
+  run: 'Shared by every test of one run',
   plan: 'For the test plan run',
   env: 'For the environment',
 };
@@ -646,6 +652,24 @@ export function OptionsSection({
           <option value="beforeAfter">Before &amp; after</option>
         </select>
       </label>
+      {options.screenshot !== 'never' && (
+        <label>
+          Screenshot area
+          <select
+            aria-label="Screenshot area"
+            value={options.screenshotArea ?? 'viewport'}
+            onChange={(e) => {
+              const v = e.target.value as NonNullable<StepOptions['screenshotArea']>;
+              const rest = omit(options, 'screenshotArea');
+              onChange(v === 'viewport' ? rest : { ...rest, screenshotArea: v });
+            }}
+          >
+            <option value="viewport">Visible window</option>
+            <option value="fullPage">Full page</option>
+            <option value="element">Step element (field area)</option>
+          </select>
+        </label>
+      )}
       <label>
         On failure
         <select

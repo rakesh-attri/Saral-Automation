@@ -295,11 +295,10 @@ test('F15 Validate Project finds no problems in the recorded project', async () 
 
 test('F-data build a data-driven test: data file, Test settings, Call Test by drag, If', async () => {
   test.setTimeout(180_000);
-  await w
-    .getByRole('button', { name: 'Close Saral Recorder' })
-    .click({ timeout: 5_000 })
-    .catch(() => undefined);
-  await expect(recorder()).toHaveCount(0);
+  // The panel hides once the recorder's browser has closed (slower on Chrome and Edge).
+  const close = w.getByRole('button', { name: 'Close Saral Recorder' });
+  if (await close.isVisible()) await close.click();
+  await expect(recorder()).toHaveCount(0, { timeout: 60_000 });
   const proj = join(projectDir, 'Studio Flows');
   await mkdir(join(proj, 'data'), { recursive: true });
   await cp('fixtures/data/leads.xlsx', join(proj, 'data', 'leads.xlsx'));

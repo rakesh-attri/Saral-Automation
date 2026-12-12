@@ -184,3 +184,9 @@
   - **edge**: 27 passed, 2 skipped; Studio flow F02-H1 failed twice the same way (K03, `replica/bugs.md`), and the 6 cases after it did not run.
   - Robustness: move-field, rename-section, relabel-field, record-type all PASS on all four.
 - Parity 57.2 / 100 (from 44.0), 47 of 65 must-haves.
+
+## Fix K03 — recorder refuses a right-click that missed the aimed field (2026-12-12)
+
+- **Cause**: on Edge, the New Lead modal moved between aiming and the right-click, so the click landed on Lead Source while Last Name was highlighted. The recorder already captured the clicked element (the `contextmenu` event's composed path, not the last hover), so it recorded the wrong field faithfully.
+- **Aim guard** (`packages/recorder/src/aim.ts`): a pointer right-click is captured only if the highlighted field, the event target's field and the field under the pointer agree. Otherwise no menu opens, nothing is recorded, and a warning shows in the page and in the Saral Recorder status line (`__saralWarn` binding, `attachRecorder`'s new `onWarning`). Picking a menu item re-checks the right-clicked element: if it was redrawn or now belongs to another field, the pick is refused the same way. `recordViaMenu` re-aims after a refusal (up to 3 times).
+- Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test` (83 files, 409 tests) and `pnpm test:integration` (11 files, 71 tests) green. Studio flows (`e2e/studio/flows.spec.ts`, `SARAL_SF_CLI_ALIAS=saral-dev`): 12/12 on each of 3 runs on edge and 3 on chrome.

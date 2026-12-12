@@ -12,7 +12,6 @@ workaround, or visibly wrong · S4 cosmetic.
 | --- | --- | ----------------------------------------------------------------- | ------------------- |
 | K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
 | K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
-| K03 | S3  | Edge: Studio flow F02-H1 captures Last Name as Lead Source        | open                |
 
 ## Fixed
 
@@ -22,6 +21,7 @@ workaround, or visibly wrong · S4 cosmetic.
 | B02 | S3  | Labels with `&` show HTML-escaped (`D&amp;B Company ID`)    | this branch (see CHANGELOG) |
 | B03 | S3  | Field search finds nothing until the object was opened once | this branch (see CHANGELOG) |
 | B04 | S3  | Clicking the only selected step deselects it                | this branch (see CHANGELOG) |
+| K03 | S3  | Edge: Studio flow F02-H1 captures Last Name as Lead Source  | `fix-k03` (see CHANGELOG)   |
 
 No S1 or S2 bugs were found.
 
@@ -77,12 +77,26 @@ cross-browser run. A network failure, not a browser difference; passed on the re
 `m7.5-recorder` on Edge: `FrameNotFoundError: Frame /setup/ui/listCustomSettings.apexp is not on the page
 (frames: /)` after 60 s in the 2026-12-10 run; passed on the rerun. No cause found yet.
 
-### K03 · S3 · open · Edge: right-click on Last Name captured as Lead Source
+### K03 · S3 · fixed · Edge: right-click on Last Name captured as Lead Source
 
 Studio flow F02-H1 on Edge, twice in a row on 2026-12-12: the right-click on Last Name in the New Lead
 modal drafts a step for `LeadSource`. Chromium passes, and Chrome passed on its rerun. Likely the same
 modal scroll between aiming and clicking as the Company/Industry case below, but slower to settle on Edge.
 The recorder is unchanged in M8; Studio flows ran on Edge for the first time in M8.
+
+- **Cause**: not a stale capture. The recorder already took the element from the `contextmenu` event's own
+  composed path, never from the last hover. The hover only drew the highlight. The form moved between
+  aiming (Last Name highlighted) and the right-click, so the click itself landed on Lead Source, and the
+  recorder recorded what was clicked instead of what was aimed at.
+- **Fix**: an aim guard (`packages/recorder/src/aim.ts`, `aimMismatch`). On a pointer right-click the
+  recorder compares three field labels: the highlighted field, the event target's field, and the field
+  under the pointer (`elementFromPoint`, re-read through shadow roots). If any of them differ it opens no
+  menu, records nothing and shows a warning, both in the page and in the Saral Recorder status line. When a
+  menu item is picked, a right-clicked element that was redrawn or now belongs to another field is refused
+  the same way. `recordViaMenu` re-aims after a refusal, as a user would (up to 3 times).
+- **Tests**: `aim.test.ts` (guard unit tests); `recorder.int.test.ts` adds 4 in-browser cases (stale
+  highlight, moved pointer, redrawn field, normal capture with no warning).
+- **Verified**: Studio flows 3 times on Edge and 3 times on Chrome, 12/12 each time, on 2026-12-12.
 
 ## To check (not reproduced as a product bug)
 

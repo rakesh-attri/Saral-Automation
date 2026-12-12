@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { platform, release } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import type { BrowserName } from '@saral/model';
@@ -33,6 +33,29 @@ export interface RunSetRequest extends Omit<
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+
+/** The field a refusal message names first (the aimed or reached field label). */
+export function refusalField(reason: string): string | undefined {
+  return /"([^"]+)"/.exec(reason)?.[1];
+}
+
+/** Appends a Recorder refusal to `.saral/recorder-log.jsonl` (one JSON object per line). */
+export async function logRecorderRefusal(
+  projectRoot: string,
+  test: string,
+  reason: string,
+): Promise<RecorderRefusal> {
+  const field = refusalField(reason);
+  const entry: RecorderRefusal = {
+    at: new Date().toISOString(),
+    test,
+    reason,
+    ...(field ? { field } : {}),
+  };
+  await mkdir(join(projectRoot, '.saral'), { recursive: true });
+  await appendFile(join(projectRoot, '.saral', 'recorder-log.jsonl'), `${JSON.stringify(entry)}\n`);
+  return entry;
+}
 
 /** Recorder refusals per test file, from `.saral/recorder-log.jsonl`. */
 export async function recorderRefusals(projectRoot: string): Promise<Record<string, number>> {

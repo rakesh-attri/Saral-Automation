@@ -14,8 +14,9 @@
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
     "test": "vitest run",
+    "test:integration": "vitest run -c vitest.integration.config.ts",
     "e2e": "playwright test",
-    "e2e:install": "playwright install chromium",
+    "e2e:install": "playwright install chromium firefox",
     "e2e:cleanup": "node scripts/e2e-cleanup.mjs",
     "e2e:robustness": "node scripts/robustness-variants.mjs"
   },

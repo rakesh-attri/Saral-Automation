@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionDto, SaralBridge } from '../../../shared/ipc';
 import { ConnectionsPanel } from './ConnectionsPanel';
@@ -85,5 +85,59 @@ describe('ConnectionsPanel', () => {
     render(<ConnectionsPanel root="/p" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/^No clientSecret$/);
+  });
+});
+
+describe('Environment overrides editor', () => {
+  it('saves a per-environment user for one connection', async () => {
+    const uat = {
+      path: 'environments/uat.yaml',
+      environment: { name: 'uat', connections: { AdminDev: 'AdminDev' }, variables: {} },
+    };
+    const saveEnvironmentOverride = vi.fn().mockResolvedValue({
+      ...uat,
+      environment: { ...uat.environment, overrides: { AdminDev: { username: 'qa@uat.dev' } } },
+    });
+    install({ listEnvironments: vi.fn().mockResolvedValue([uat]), saveEnvironmentOverride });
+    render(<ConnectionsPanel root="/p" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Per environment' }));
+    const group = await screen.findByRole('group', { name: 'Environment uat' });
+    const user = within(group).getByLabelText(/^Username/);
+    expect(user).toHaveAttribute('placeholder', 'admin@example.dev');
+    fireEvent.change(user, { target: { value: 'qa@uat.dev' } });
+    fireEvent.click(within(group).getByRole('button', { name: 'Save uat' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved the uat override.');
+    expect(saveEnvironmentOverride).toHaveBeenCalledWith(
+      '/p',
+      'environments/uat.yaml',
+      'AdminDev',
+      { username: 'qa@uat.dev' },
+    );
+    expect(within(group).getByRole('button', { name: 'Clear uat' })).toBeInTheDocument();
+  });
+});
+
+describe('Run as user connections', () => {
+  it('adds a connection that signs in as another user through an admin connection', async () => {
+    install({});
+    render(<ConnectionsPanel root="/p" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'AsSales' } });
+    fireEvent.change(screen.getByLabelText(/^Type/), { target: { value: 'runAs' } });
+    expect(screen.queryByLabelText(/^Login URL/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Admin connection/), { target: { value: 'AdminDev' } });
+    fireEvent.change(screen.getByLabelText(/^User/), { target: { value: ' sales@acme.dev ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() =>
+      expect(window.saral.saveConnection).toHaveBeenCalledWith('/p', {
+        connection: {
+          name: 'AsSales',
+          auth: 'runAs',
+          apiVersion: '62.0',
+          runAs: { via: 'AdminDev', user: 'sales@acme.dev' },
+        },
+        secrets: {},
+      }),
+    );
   });
 });

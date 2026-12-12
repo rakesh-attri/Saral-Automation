@@ -22,6 +22,13 @@ export const PageContextSchema = z.strictObject({
   app: z.string().optional(),
   page: z.string().optional(),
   pageObject: PageObjectRefSchema.optional(),
+  /** Page record: expression for the record a record page opens when navigating (`{RecordId}`). */
+  recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{RecordId}' }).optional(),
+  /**
+   * Console tab (console apps): `primary` focuses the workspace tab's own record, `subtab` the
+   * newest sub-tab, before the page is checked; child steps then act in that tab.
+   */
+  consoleTab: z.enum(['primary', 'subtab']).optional(),
 });
 export type PageContext = z.infer<typeof PageContextSchema>;
 
@@ -52,6 +59,18 @@ export const TargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('poField'), pageObject: PageObjectRefSchema }),
 ]);
 export type Target = z.infer<typeof TargetSchema>;
+
+/**
+ * Frame scope: the frame a UI step acts in, by URL path (no origin, query or hash), as the Saral
+ * Recorder captured it. Locators resolve inside that frame instead of the top page.
+ */
+export const FrameScopeSchema = z.strictObject({
+  url: z
+    .string()
+    .regex(/^\//, 'A URL path starting with /')
+    .meta({ title: 'Frame URL path', placeholder: '/setup/...' }),
+});
+export type FrameScope = z.infer<typeof FrameScopeSchema>;
 
 export const InteractionSchema = z.enum([
   'set',
@@ -97,13 +116,33 @@ export const AssertOpSchema = z.enum([
   'notContains',
   'empty',
   'notEmpty',
+  'lessThan',
+  'lessOrEqual',
+  'greaterThan',
+  'greaterOrEqual',
 ]);
 export type AssertOp = z.infer<typeof AssertOpSchema>;
+/** Compare operators: numbers read in the assertion's `locale`. */
+export const COMPARE_OPS: readonly AssertOp[] = [
+  'lessThan',
+  'lessOrEqual',
+  'greaterThan',
+  'greaterOrEqual',
+];
+
+/** Modifiers shared by Assert steps and `ui.action` asserts. */
+export const assertModifiers = {
+  /** Text operators ignore upper/lower case. */
+  ignoreCase: z.boolean().optional(),
+  /** Locale numbers are read in for compare operators, e.g. `de-DE`. Default `en-US`. */
+  locale: z.string().min(2).meta({ placeholder: 'en-US' }).optional(),
+};
 
 export const AssertionSchema = z.strictObject({
   op: AssertOpSchema,
   expected: z.string().optional(),
   saveTo: z.string().optional(),
+  ...assertModifiers,
 });
 
 const WaitModeSchema = z.enum(['auto', 'none', 'custom', 'pageLoad', 'element', 'text', 'sleep']);
@@ -148,6 +187,10 @@ export const StepOptionsSchema = z.strictObject({
   tags: z.array(z.string()).optional(),
   /** Store the step's result (read value, record id, query rows…) in this test variable. */
   saveTo: z.string().meta({ title: 'Store result in variable' }).optional(),
+  /** Scope of the `saveTo` variable; default `test`. */
+  get saveScope() {
+    return VariableScopeSchema.meta({ title: 'Result scope' }).optional();
+  },
   scrollIntoView: z.boolean().default(true),
   highlight: z.boolean().default(false),
 });
@@ -159,6 +202,8 @@ export const UiActionStepSchema = z.strictObject({
   ...stepBase,
   type: z.literal('ui.action'),
   target: TargetSchema,
+  /** Frame scope: act inside this frame (recorded steps only carry it when captured in one). */
+  frame: FrameScopeSchema.optional(),
   interaction: InteractionSchema,
   value: ValueSchema.optional(),
   assertion: AssertionSchema.optional(),
@@ -210,6 +255,10 @@ export const NavigateTargetSchema = z.discriminatedUnion('kind', [
     mode: z.enum(['view', 'edit']).default('view'),
   }),
   z.strictObject({ kind: z.literal('url'), url: z.string().min(1) }),
+  // Navigate history: reload, or go back / forward in the browser history.
+  z.strictObject({ kind: z.literal('refresh') }),
+  z.strictObject({ kind: z.literal('back') }),
+  z.strictObject({ kind: z.literal('forward') }),
 ]);
 export type NavigateTarget = z.infer<typeof NavigateTargetSchema>;
 
@@ -253,7 +302,11 @@ export const SfDeleteStepSchema = z.strictObject({
 });
 export type SfDeleteStep = z.infer<typeof SfDeleteStepSchema>;
 
-export const VariableScopeSchema = z.enum(['test', 'reusable', 'plan', 'env']);
+/**
+ * Where a variable lives. `step` and `group` last while that step or group runs (outside any
+ * group, `group` is the test scope); `test` for the test run; `reusable`, `plan`, `env` outside it.
+ */
+export const VariableScopeSchema = z.enum(['test', 'reusable', 'plan', 'env', 'group', 'step']);
 export type VariableScope = z.infer<typeof VariableScopeSchema>;
 
 export const SetValuesStepSchema = z.strictObject({
@@ -281,9 +334,94 @@ export const AssertStepSchema = z.strictObject({
   op: AssertOpSchema,
   expected: z.string().optional(),
   message: z.string().optional(),
+  ...assertModifiers,
   ...common,
 });
 export type AssertStep = z.infer<typeof AssertStepSchema>;
+
+/** Handle Dialog: answers the next native dialog (alert / confirm / prompt) a later step raises. */
+export const UiDialogStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.dialog'),
+  response: z.enum(['accept', 'dismiss']).default('accept'),
+  /** Expression; the dialog's message must equal it (trimmed), else the raising step fails. */
+  expectedMessage: z.string().meta({ title: 'Expected message' }).optional(),
+  /** Expression typed into a prompt dialog before accepting. */
+  promptText: z.string().meta({ title: 'Prompt text' }).optional(),
+  ...common,
+});
+export type UiDialogStep = z.infer<typeof UiDialogStepSchema>;
+
+/** Longest Sleep (1 hour); the step timeout default sits above it. */
+export const MAX_SLEEP_MS = 3_600_000;
+
+export const SleepStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sleep'),
+  ms: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(MAX_SLEEP_MS)
+    .meta({ title: 'Pause (ms)', placeholder: '1000' }),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: MAX_SLEEP_MS + 60_000 }),
+});
+export type SleepStep = z.infer<typeof SleepStepSchema>;
+
+export const WaitUntilStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('waitUntil'),
+  /** Expression polled until it is true, e.g. `{Count(rows) > 0}`. */
+  condition: z.string().min(1).meta({ title: 'Condition', placeholder: '{Count(rows) > 0}' }),
+  attempts: z.number().int().min(1).max(1000).meta({ title: 'Attempts' }).default(10),
+  intervalMs: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(600_000)
+    .meta({ title: 'Interval (ms)' })
+    .default(1000),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: MAX_SLEEP_MS + 60_000 }),
+});
+export type WaitUntilStep = z.infer<typeof WaitUntilStepSchema>;
+
+export const UiPageMessageStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.pageMessage'),
+  /** `toast`: the notification after save and similar actions; `pageError`: the form's or page's error box. */
+  source: z.enum(['toast', 'pageError']).default('toast'),
+  op: AssertOpSchema.default('contains'),
+  /** Expression; not used by `empty` / `notEmpty`. */
+  expected: z.string().meta({ title: 'Expected' }).optional(),
+  ...assertModifiers,
+  /** Close the toast after the check passes, so it does not cover later steps. */
+  dismiss: z.boolean().default(false),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 15000 }),
+});
+export type UiPageMessageStep = z.infer<typeof UiPageMessageStepSchema>;
+
+export const UiWindowStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.window'),
+  /** `main`: the first window; `newest`: the last opened (waits for it); `close`: closes the current one and returns to main; `maximize`: viewport to the screen size. */
+  action: z.enum(['main', 'newest', 'close', 'maximize']),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 15000 }),
+});
+export type UiWindowStep = z.infer<typeof UiWindowStepSchema>;
+
+export const UiCloseTabsStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.closeTabs'),
+  connection: NameSchema,
+  /** `all`: every workspace tab (a clean console); `subtabs`: the sub-tabs of the active workspace tab. */
+  scope: z.enum(['all', 'subtabs']).default('all'),
+  ...common,
+});
+export type UiCloseTabsStep = z.infer<typeof UiCloseTabsStepSchema>;
 
 export type LeafStep =
   | UiActionStep
@@ -293,7 +431,17 @@ export type LeafStep =
   | SfQueryStep
   | SfDeleteStep
   | SetValuesStep
-  | AssertStep;
+  | AssertStep
+  | SleepStep
+  | UiDialogStep
+  | WaitUntilStep
+  | UiPageMessageStep
+  | UiWindowStep
+  | UiCloseTabsStep;
+
+/** Page Context navigate: open the page first never, always, or only when the URL differs. */
+export const PageNavigateSchema = z.enum(['never', 'always', 'ifUrlDiffers']);
+export type PageNavigate = z.infer<typeof PageNavigateSchema>;
 
 export interface UiPageContextStep {
   id: string;
@@ -301,6 +449,8 @@ export interface UiPageContextStep {
   type: 'ui.pageContext';
   connection: string;
   page: PageContext;
+  /** Default `never`: only check the page. */
+  navigate?: PageNavigate | undefined;
   /** Skips the whole container when true (leaves use `options.disabled`). */
   disabled?: boolean | undefined;
   steps: Step[];
@@ -322,6 +472,7 @@ const UiPageContextObject = z.strictObject({
   type: z.literal('ui.pageContext'),
   connection: NameSchema,
   page: PageContextSchema,
+  navigate: PageNavigateSchema.optional(),
   disabled: z.boolean().optional(),
   get steps(): StepArray {
     return z.array(StepSchema).default([]);
@@ -350,6 +501,12 @@ const StepUnion = z.discriminatedUnion('type', [
   SfDeleteStepSchema,
   SetValuesStepSchema,
   AssertStepSchema,
+  SleepStepSchema,
+  UiDialogStepSchema,
+  WaitUntilStepSchema,
+  UiPageMessageStepSchema,
+  UiWindowStepSchema,
+  UiCloseTabsStepSchema,
 ]);
 
 export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
@@ -375,6 +532,12 @@ export const STEP_TYPES = [
   'sf.delete',
   'setValues',
   'assert',
+  'sleep',
+  'ui.dialog',
+  'waitUntil',
+  'ui.pageMessage',
+  'ui.window',
+  'ui.closeTabs',
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 

@@ -1,16 +1,29 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Page } from 'playwright';
+import type { Dialog, Page } from 'playwright';
 import {
   connect,
+  connectedFromSession,
+  observedSecretStore,
   openMetadataService,
   redact,
+  secretEnvName,
   type Connected,
   type MetadataService,
   type SecretStore,
 } from '@saral/metadata';
-import type { Connection, PageContext, Step, TestCase, VariableScope } from '@saral/model';
-import { launchLoggedIn, type LoggedInBrowser } from './browser';
+import {
+  PASSWORD_SECRET_REF,
+  isPasswordVariable,
+  type BrowserName,
+  type Connection,
+  type PageContext,
+  type Step,
+  type TestCase,
+  type VariableScope,
+} from '@saral/model';
+import { launchLoggedIn, profileName, type LoggedInBrowser } from './browser';
+import { launchAsUser, resolveRunAsUser, sessionFromBrowser } from './runAs';
 import { evaluate, evaluateText, type ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
@@ -22,11 +35,15 @@ export interface RunSettings {
   autoRetries: number;
   retryDelayMs: number;
   headless: boolean;
-  /** Persistent Chromium profile; default `<outDir>/profile`. */
+  /** Browser to launch; default `chromium`. */
+  browser?: BrowserName;
+  /** Persistent browser profile; default `<outDir>/profile/<connection>`. */
   userDataDir?: string;
   outDir: string;
   /** Default action timeout inside steps. */
   actionTimeoutMs: number;
+  /** After a failed step, for tests whose `onError` is `inherit` (or unset). Default `skip`. */
+  onError?: 'skip' | 'continue';
 }
 
 export interface RunEvent {
@@ -38,6 +55,10 @@ export interface RunEvent {
 
 export interface ContextInit {
   test: TestCase;
+  /** Environment name (`EnvironmentName()`). */
+  environment?: string | null;
+  /** Test file relative to the project root, with `/` (`TestPath()`). */
+  testPath?: string | null;
   registry: ExecutorRegistry;
   secrets: SecretStore;
   projectRoot: string;
@@ -82,6 +103,8 @@ export class RunContext {
   private readonly conns = new Map<string, ConnState>();
   private readonly secretValues = new Set<string>();
   private readonly init: ContextInit;
+  /** Failure from a Handle Dialog answer, reported by the step that raised the dialog. */
+  private dialogError: Error | null = null;
   logs: string[] = [];
 
   constructor(init: ContextInit) {
@@ -89,7 +112,8 @@ export class RunContext {
     this.test = init.test;
     this.vars = init.variables ?? new VariableStore();
     this.registry = init.registry;
-    this.secrets = init.secrets;
+    // Every secret the run reads (keychain or SARAL_SECRET_* env var) is masked in logs and results.
+    this.secrets = observedSecretStore(init.secrets, (v) => this.secretValues.add(v));
     this.projectRoot = init.projectRoot;
     this.settings = init.settings;
     if (init.browser) {
@@ -100,12 +124,24 @@ export class RunContext {
     }
   }
 
+  /** What to do after a failed step: the test's own setting, else the run's. */
+  get onError(): 'skip' | 'continue' {
+    const own = this.test.onError;
+    return own && own !== 'inherit' ? own : (this.settings.onError ?? 'skip');
+  }
+
   // ---- expressions -------------------------------------------------------------------------
 
   private scope() {
     return {
-      lookup: (n: string) => this.vars.get(n),
+      lookup: (n: string) => {
+        const v = this.vars.get(n);
+        if (v instanceof MissingPassword) throw new Error(v.message);
+        return v;
+      },
       testName: this.test.name,
+      environment: this.init.environment ?? null,
+      testPath: this.init.testPath ?? null,
       now: () => new Date(),
       env: process.env,
       ...(this.init.functions ? { functions: this.init.functions } : {}),
@@ -141,11 +177,43 @@ export class RunContext {
     return redact(text, [...this.secretValues]);
   }
 
+  /** `redact` through strings inside lists and objects (step outputs, result variables). */
+  redactValue<T>(value: T): T {
+    if (this.secretValues.size === 0) return value;
+    const walk = (v: unknown): unknown =>
+      typeof v === 'string'
+        ? this.redact(v)
+        : Array.isArray(v)
+          ? v.map(walk)
+          : v && typeof v === 'object' && !(v instanceof Date)
+            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+            : v;
+    return walk(value) as T;
+  }
+
+  /**
+   * Password variables: replaces each `{ type: password, key }` declaration in the variables with
+   * the value from the secret store (keychain or `SARAL_SECRET_VARIABLES_<KEY>`), which is then
+   * masked like every other secret. A missing value fails the first expression that uses it.
+   */
+  async resolvePasswords(): Promise<void> {
+    for (const { name, scope, value } of this.vars.declared())
+      if (isPasswordVariable(value)) {
+        const secret = await this.secrets.get(PASSWORD_SECRET_REF, value.key);
+        this.vars.set(name, secret ?? new MissingPassword(name, value.key), scope);
+      }
+  }
+
   // ---- connections -------------------------------------------------------------------------
 
   /** Maps a test-level alias to the connection name via the environment. */
   connectionName(alias: string): string {
     return this.init.connectionAliases?.[alias] ?? alias;
+  }
+
+  /** Connection definition for a test alias (environment mapping and override applied). */
+  connection(alias: string): Promise<Connection> {
+    return this.init.resolveConnection(this.connectionName(alias));
   }
 
   private state(alias: string): ConnState {
@@ -159,7 +227,18 @@ export class RunContext {
   api(alias: string): Promise<Connected> {
     const s = this.state(alias);
     s.connected ??= (async () => {
-      const c = await this.init.resolveConnection(this.connectionName(alias));
+      const c = await this.connection(alias);
+      if (c.auth === 'runAs') {
+        // Run as user: the user's own session, taken from their signed-in browser.
+        const [b, admin] = await Promise.all([this.browser(alias), this.api(c.runAs.via)]);
+        const session = await sessionFromBrowser(
+          b.context,
+          admin.session.instanceUrl,
+          c.apiVersion,
+        );
+        this.secretValues.add(session.accessToken);
+        return connectedFromSession(session);
+      }
       const conn = await connect(c, this.secrets, { projectRoot: this.projectRoot });
       this.secretValues.add(conn.session.accessToken);
       return conn;
@@ -172,7 +251,9 @@ export class RunContext {
     const s = this.state(alias);
     s.metadata ??= (async () => {
       if (this.init.openMetadata) return this.init.openMetadata(this.connectionName(alias));
-      const c = await this.init.resolveConnection(this.connectionName(alias));
+      const c = await this.connection(alias);
+      // Same org: a Run as user connection reads metadata through its admin connection.
+      if (c.auth === 'runAs') return this.metadata(c.runAs.via);
       return (await openMetadataService(c, this.secrets, { projectRoot: this.projectRoot }))
         .service;
     })();
@@ -184,15 +265,29 @@ export class RunContext {
   browser(alias: string): Promise<LoggedInBrowser> {
     const s = this.state(alias);
     s.browser ??= (async () => {
-      const { session } = await this.api(alias);
+      const c = await this.connection(alias);
       const dir =
         this.settings.userDataDir ??
-        join(this.settings.outDir, 'profile', this.connectionName(alias));
+        join(
+          this.settings.outDir,
+          'profile',
+          profileName(this.connectionName(alias), this.settings.browser),
+        );
       await mkdir(dir, { recursive: true });
-      const b = await launchLoggedIn(session, {
+      const launch = {
         userDataDir: dir,
         headless: this.settings.headless,
-      });
+        ...(this.settings.browser ? { browser: this.settings.browser } : {}),
+      };
+      let b: LoggedInBrowser;
+      if (c.auth === 'runAs') {
+        const admin = await this.api(c.runAs.via);
+        const target = await resolveRunAsUser(admin.conn, c.runAs);
+        this.log(`sign in as ${target.username} through ${c.runAs.via}`);
+        b = await launchAsUser(admin, target, launch);
+      } else {
+        b = await launchLoggedIn((await this.api(alias)).session, launch);
+      }
       b.page.setDefaultTimeout(this.settings.actionTimeoutMs);
       trackLightning(b.page);
       return b;
@@ -215,6 +310,23 @@ export class RunContext {
     return b?.page;
   }
 
+  /**
+   * UI Window: makes `page` (a window of the active connection's browser) the page UI steps act
+   * on. Returns the page that was active.
+   */
+  async switchPage(page: Page): Promise<Page> {
+    if (!this.activeConnection) throw new Error('No active UI connection');
+    const b = await this.conns.get(this.activeConnection)?.browser;
+    if (!b) throw new Error('No browser is open');
+    const before = b.page;
+    if (page !== before) {
+      page.setDefaultTimeout(this.settings.actionTimeoutMs);
+      trackLightning(page);
+      b.page = page;
+    }
+    return before;
+  }
+
   async requirePage(): Promise<Page> {
     const p = await this.currentPage();
     if (!p) throw new Error('No browser is open: add a UI Connect or UI Page Context step first');
@@ -225,6 +337,37 @@ export class RunContext {
   requireActiveConnection(): string {
     if (!this.activeConnection) throw new Error('No active UI connection');
     return this.activeConnection;
+  }
+
+  // ---- dialogs -----------------------------------------------------------------------------
+
+  /**
+   * Handle Dialog: answers the next native dialog on `page`. `check` runs synchronously when the
+   * dialog opens and returns an error to fail the raising step with (the dialog is then dismissed).
+   */
+  handleNextDialog(
+    page: Page,
+    check: (d: Dialog) => Error | null,
+    answer: (d: Dialog) => Promise<void>,
+  ): void {
+    page.once('dialog', (d) => {
+      const err = check(d);
+      if (err) {
+        this.dialogError = err;
+        void d.dismiss().catch(() => undefined);
+        return;
+      }
+      answer(d).catch((e: unknown) => {
+        this.dialogError = e instanceof Error ? e : new Error(String(e));
+      });
+    });
+  }
+
+  /** The pending Handle Dialog failure, once. */
+  takeDialogError(): Error | null {
+    const e = this.dialogError;
+    this.dialogError = null;
+    return e;
   }
 
   // ---- children ----------------------------------------------------------------------------
@@ -246,5 +389,18 @@ export class RunContext {
       const m = await s.metadata?.catch(() => null);
       m?.cache.close();
     }
+  }
+}
+
+/** Value of a Password variable with no keychain entry and no env var. */
+export class MissingPassword {
+  readonly message: string;
+  constructor(name: string, key: string) {
+    this.message =
+      `Password variable ${name}: no keychain entry "${PASSWORD_SECRET_REF}/${key}" and no ` +
+      secretEnvName(PASSWORD_SECRET_REF, key);
+  }
+  toString(): string {
+    return '***';
   }
 }

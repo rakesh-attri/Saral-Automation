@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -9,6 +10,7 @@ import {
 import {
   isContainer,
   locate,
+  variablesInScope,
   type FieldMeta,
   type PageContext,
   type PicklistMeta,
@@ -30,6 +32,7 @@ import {
 } from '../sections/ActionSections';
 import { Section } from '../sections/common';
 import { StepYamlEditor } from '../StepYamlEditor';
+import { ExpressionContext } from '../sections/expressions';
 import { SchemaForm } from './SchemaForm';
 
 /** How long typing pauses before an edit is applied to the document. */
@@ -173,6 +176,7 @@ export function PropertiesPanel({
   const pageStep = [...at.ancestors].reverse().find((a) => a.type === 'ui.pageContext') as
     UiPageContextStep | undefined;
   const title = TITLES.get(shown.type) ?? shown.type;
+  const inScope = variablesInScope(test, shown.id);
 
   return (
     <aside className="props-panel" aria-label="Properties" ref={panel}>
@@ -203,39 +207,41 @@ export function PropertiesPanel({
           }}
         />
       ) : (
-        <div className="props-body">
-          <label>
-            Step label
-            <input
-              data-skip-focus
-              value={shown.label ?? ''}
-              placeholder="(generated from the step)"
-              onChange={(e) => {
-                const rest = omit(shown, 'label');
-                change(
-                  (e.target.value ? { ...rest, label: e.target.value } : rest) as Step,
-                  ['label'],
-                  'Label',
-                );
-              }}
-            />
-          </label>
-          {shown.type === 'ui.action' ? (
-            <ActionForm
-              key={`${pageStep?.connection ?? ''}:${shown.target.kind === 'sfField' ? shown.target.object : ''}`}
-              root={root}
-              step={shown}
-              page={pageStep?.page ?? null}
-              connection={pageStep?.connection ?? null}
-              errors={errors}
-              onSelectPageContext={pageStep ? () => onSelect(pageStep.id) : undefined}
-              onChange={(s, path, field) => change(s, path, field)}
-            />
-          ) : (
-            <GenericForm step={shown} errors={errors} onChange={change} />
-          )}
-          {errors[''] && <p className="error">{errors['']}</p>}
-        </div>
+        <ExpressionContext.Provider value={{ variables: inScope, fields: [] }}>
+          <div className="props-body">
+            <label>
+              Step label
+              <input
+                data-skip-focus
+                value={shown.label ?? ''}
+                placeholder="(generated from the step)"
+                onChange={(e) => {
+                  const rest = omit(shown, 'label');
+                  change(
+                    (e.target.value ? { ...rest, label: e.target.value } : rest) as Step,
+                    ['label'],
+                    'Label',
+                  );
+                }}
+              />
+            </label>
+            {shown.type === 'ui.action' ? (
+              <ActionForm
+                key={`${pageStep?.connection ?? ''}:${shown.target.kind === 'sfField' ? shown.target.object : ''}`}
+                root={root}
+                step={shown}
+                page={pageStep?.page ?? null}
+                connection={pageStep?.connection ?? null}
+                errors={errors}
+                onSelectPageContext={pageStep ? () => onSelect(pageStep.id) : undefined}
+                onChange={(s, path, field) => change(s, path, field)}
+              />
+            ) : (
+              <GenericForm step={shown} errors={errors} onChange={change} />
+            )}
+            {errors[''] && <p className="error">{errors['']}</p>}
+          </div>
+        </ExpressionContext.Provider>
       )}
     </aside>
   );
@@ -327,6 +333,7 @@ function ActionForm({
       ? (fields.find((f) => f.apiName === (step.target as { field: string }).field) ?? null)
       : null;
   const valueType = actionValueType(step, fieldMeta);
+  const scope = useContext(ExpressionContext);
   const editable = isEditable({
     field: fieldMeta,
     pageContext: page ?? { kind: 'sfRecord', mode: 'edit', recordType: null },
@@ -338,7 +345,7 @@ function ActionForm({
       ?.values.map((v) => v.value) ?? [];
 
   return (
-    <>
+    <ExpressionContext.Provider value={{ ...scope, fields: fields.map((f) => f.apiName) }}>
       <ElementTreeSection page={page} onSelectPageContext={onSelectPageContext} />
       <ElementInfoSection
         step={step}
@@ -371,6 +378,6 @@ function ActionForm({
         options={step.options}
         onChange={(options) => onChange({ ...step, options }, ['options'], 'Options')}
       />
-    </>
+    </ExpressionContext.Provider>
   );
 }

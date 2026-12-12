@@ -6,11 +6,8 @@ import {
   DEFAULT_LOCALE,
   activeScope,
   fieldHandle,
-  formatNumber,
-  formatPattern,
-  normalizeNumber,
-  parseIso,
-  parsePattern,
+  findFrame,
+  framePath,
   resolve,
   type MetadataSource,
 } from './index';
@@ -211,28 +208,42 @@ describe('type adapters (set, read, clear)', () => {
     expect(await h.selectByPosition(2)).toBe('Closed');
     expect(await h.read()).toBe('Closed');
     await expect(h.selectByPosition(9)).rejects.toThrow(/out of range/);
+    // Picklist options (Assert state picklistOptions): labels without --None--.
+    expect(await h.options()).toEqual(expect.arrayContaining(['Closed']));
+    expect((await h.options()).some((o) => /None/.test(o))).toBe(false);
+    await expect((await handle('Phone')).options()).rejects.toThrow(/no options/);
   });
 });
 
-describe('locale helpers', () => {
-  it('formats and parses Salesforce date/time patterns', () => {
-    const p = parseIso('2026-01-05T09:07');
-    expect(formatPattern(p, 'MMM d, yyyy')).toBe('Jan 5, 2026');
-    expect(formatPattern(p, 'dd/MM/yyyy HH:mm')).toBe('05/01/2026 09:07');
-    expect(formatPattern(p, 'h:mm a')).toBe('9:07 AM');
-    expect(parsePattern('Jan 5, 2026', 'MMM d, yyyy')).toMatchObject({ y: 2026, mo: 1, d: 5 });
-    expect(parsePattern('9:07 PM', 'h:mm a')).toMatchObject({ h: 21, mi: 7 });
-    expect(parsePattern('12:15 AM', 'h:mm a')).toMatchObject({ h: 0 });
-    expect(parsePattern('nope', 'MMM d, yyyy')).toBeNull();
-  });
-
-  it('formats and normalizes numbers', () => {
-    const de = { ...DEFAULT_LOCALE, decimal: ',', grouping: '.' };
-    expect(formatNumber('1234.5', de)).toBe('1234,5');
-    expect(normalizeNumber('1.234,50 €', de)).toBe('1234.5');
-    expect(normalizeNumber('$1,234.50', DEFAULT_LOCALE)).toBe('1234.5');
-    expect(normalizeNumber('12.5%', DEFAULT_LOCALE)).toBe('12.5');
-    expect(normalizeNumber('-7', DEFAULT_LOCALE)).toBe('-7');
-    expect(() => formatNumber('abc', DEFAULT_LOCALE)).toThrow();
+describe('Frame scope', () => {
+  it('resolves inside the recorded frame, not the top page with the same field', async () => {
+    const frameUrl = 'https://org.test/setup/Inner/home?isdtp=p1';
+    await page.route('https://org.test/**', (r) =>
+      r.fulfill({
+        contentType: 'text/html',
+        body: new URL(r.request().url()).pathname.startsWith('/setup/')
+          ? fixturePage(false)
+          : fixturePage(false).replace(
+              '<body>',
+              `<body><iframe src="${frameUrl}" style="width:900px;height:900px"></iframe>`,
+            ),
+      }),
+    );
+    await page.goto('https://org.test/lightning/setup/Inner/home');
+    const frame = await findFrame(page, { url: framePath(frameUrl) }, 5000);
+    expect(framePath(frame.url())).toBe('/setup/Inner/home');
+    const h = await fieldHandle(target('Phone'), ctx, frame, {
+      metadata: md,
+      timeoutMs: 1500,
+      locale: DEFAULT_LOCALE,
+    });
+    await h.set('555-0199');
+    expect(await frame.locator('.oneContent.active input[name=Phone]').inputValue()).toBe(
+      '555-0199',
+    );
+    expect(await page.locator('.oneContent.active input[name=Phone]').inputValue()).toBe('');
+    await expect(findFrame(page, { url: '/setup/Other/home' }, 300)).rejects.toThrow(
+      /Frame \/setup\/Other\/home is not on the page \(frames: \/setup\/Inner\/home\)/,
+    );
   });
 });

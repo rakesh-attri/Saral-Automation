@@ -1,13 +1,20 @@
 import { UiActionStepSchema } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
 import { describe, expect, it } from 'vitest';
-import { editsFromDraft, interactionsFor, isEditable, stepFromEdits } from './builder';
+import {
+  editsFromDraft,
+  fieldDropStep,
+  interactionsFor,
+  isEditable,
+  stepFromEdits,
+} from './builder';
 
 const page = { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null } as const;
 const draft = (over: Partial<DraftStep> = {}): DraftStep => ({
   action: 'addStep',
   pageContext: page,
   subContext: [],
+  frame: null,
   target: { kind: 'sfField', object: 'Lead', field: 'Status', section: null },
   field: null,
   picklistValues: ['Open'],
@@ -66,5 +73,51 @@ describe('Builder draft → ui.action', () => {
 
   it('has no edits for unknown targets', () => {
     expect(editsFromDraft(draft({ target: { kind: 'unknown', description: 'div' } }))).toBeNull();
+  });
+
+  it('keeps the Frame scope the element was captured in', () => {
+    const e = editsFromDraft(draft({ frame: { url: '/setup/x/home' } }));
+    if (!e) throw new Error('no edits');
+    expect(UiActionStepSchema.parse(stepFromEdits(e)).frame).toEqual({ url: '/setup/x/home' });
+    expect(stepFromEdits({ ...e, frame: null })).not.toHaveProperty('frame');
+    expect(() =>
+      UiActionStepSchema.parse({ ...stepFromEdits(e), frame: { url: 'https://x/a' } }),
+    ).toThrow();
+  });
+
+  it('writes ignore case and locale on asserts only when set', () => {
+    const e = editsFromDraft(draft({ interaction: 'assert', action: 'addAssertion' }));
+    if (!e) throw new Error('no edits');
+    const plain = UiActionStepSchema.parse(stepFromEdits({ ...e, assertOp: 'greaterThan' }));
+    expect(plain.assertion).toEqual({ op: 'greaterThan', expected: 'Open' });
+    const s = UiActionStepSchema.parse(
+      stepFromEdits({
+        ...e,
+        assertOp: 'greaterOrEqual',
+        expected: '1.234,5',
+        assertIgnoreCase: true,
+        assertLocale: ' de-DE ',
+      }),
+    );
+    expect(s.assertion).toEqual({
+      op: 'greaterOrEqual',
+      expected: '1.234,5',
+      ignoreCase: true,
+      locale: 'de-DE',
+    });
+  });
+});
+
+describe('Field drop', () => {
+  it('creates a semantic set step (read for read-only fields)', () => {
+    const d = { object: 'Lead', field: 'Company', valueType: 'text' } as const;
+    const s = UiActionStepSchema.parse(fieldDropStep(d, 's_f1'));
+    expect(s).toMatchObject({
+      target: { kind: 'sfField', object: 'Lead', field: 'Company', section: null },
+      interaction: 'set',
+      value: { type: 'text', expr: '' },
+    });
+    expect(JSON.stringify(s)).not.toMatch(/xpath|css=|selector/i);
+    expect(UiActionStepSchema.parse(fieldDropStep(d, 's_f2', false)).interaction).toBe('read');
   });
 });

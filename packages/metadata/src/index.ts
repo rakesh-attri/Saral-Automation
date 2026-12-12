@@ -64,6 +64,20 @@ export interface OpenMetadataOptions extends ConnectOptions, CacheOptions {
 }
 
 /**
+ * Labels in the Metadata Cache are in the user's language. When the connected user's language
+ * differs from the one the cache was filled in, the cache is emptied so labels are fetched again
+ * in the new language (the locators match labels in it). Returns whether it was emptied.
+ */
+export function syncLanguage(cache: MetadataCache, language: string | null): boolean {
+  if (!language) return false;
+  const before = cache.getMeta('language');
+  if (before === language) return false;
+  if (before) cache.clear();
+  cache.setMeta('language', language);
+  return before !== null;
+}
+
+/**
  * Connects once to learn the org id, opens `.saral/cache/<orgId>.db` and returns a service that
  * reuses that session (and reconnects on `reload`).
  */
@@ -76,6 +90,7 @@ export async function openMetadataService(
   const org = await fetchOrgInfo(first.conn, c.apiVersion);
   const cache = new MetadataCache(cachePath(opts.projectRoot, org.orgId), opts);
   cache.setMeta('apiVersion', c.apiVersion);
+  syncLanguage(cache, org.language ?? null);
   let initial: typeof first | null = first;
   const service = new MetadataService(cache, async () => {
     const { conn } = initial ?? (await connect(c, secrets, opts));

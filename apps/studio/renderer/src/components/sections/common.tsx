@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { AssertOp, Interaction } from '@saral/model';
+import { ExpressionInput, expressionError } from './expressions';
 import type { ValueType } from '@saral/recorder';
 
 export const INTERACTION_LABEL: Record<Interaction, string> = {
@@ -39,6 +40,10 @@ export const ASSERT_OPS: AssertOp[] = [
   'notContains',
   'empty',
   'notEmpty',
+  'lessThan',
+  'lessOrEqual',
+  'greaterThan',
+  'greaterOrEqual',
 ];
 export const FUNCTIONS = ['{UniqueId()}', '{TODAY}', '{DateAdd(TODAY, 3)}', '{TestCaseName()}'];
 
@@ -87,6 +92,8 @@ export function ValueEditor({
   onChange: (v: string) => void;
 }) {
   const listId = `values-${label.replace(/\W+/g, '-')}`;
+  // Inline parse errors before save; a schema error from the form wins.
+  const shown = error ?? expressionError(value) ?? undefined;
   return (
     <div className="value-editor">
       <label>
@@ -96,16 +103,17 @@ export function ValueEditor({
             rows={4}
             value={value}
             placeholder={placeholder}
-            aria-invalid={!!error || undefined}
+            aria-invalid={!!shown || undefined}
             onChange={(e) => onChange(e.target.value)}
           />
         ) : (
-          <input
+          <ExpressionInput
+            label={label}
             value={value}
             list={options.length ? listId : undefined}
             placeholder={placeholder}
-            aria-invalid={!!error || undefined}
-            onChange={(e) => onChange(e.target.value)}
+            invalid={!!shown}
+            onChange={onChange}
           />
         )}
       </label>
@@ -128,7 +136,7 @@ export function ValueEditor({
           </option>
         ))}
       </select>
-      {error && <FieldError text={error} />}
+      {shown && <FieldError text={shown} />}
     </div>
   );
 }

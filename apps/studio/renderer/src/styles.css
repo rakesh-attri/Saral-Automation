@@ -565,3 +565,62 @@ button.link {
   color: #8a5300;
   font-size: 12px;
 }
+
+/* M7.5 — Metadata Explorer docked beside the step tree (Field drop), Find Usages */
+.editor-split:has(.metadata-explorer.docked) {
+  grid-template-columns: minmax(280px, 1fr) minmax(220px, 300px) minmax(320px, 400px);
+}
+.metadata-explorer.docked {
+  display: block;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+.metadata-explorer.docked .metadata-explorer-tree {
+  border-right: none;
+  padding-right: 0;
+}
+.metadata-explorer .usages {
+  grid-column: 1 / -1;
+  border-top: 1px solid #e5e7eb;
+  padding-top: 8px;
+}
+.metadata-explorer .usages header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.metadata-explorer .node[draggable='true'] {
+  cursor: grab;
+}
+
+/* M7.5 — expression content assist */
+.expression-input {
+  position: relative;
+  display: block;
+}
+.expression-input input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.expression-input .assist {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  max-height: 200px;
+  overflow: auto;
+  margin: 2px 0 0;
+  padding: 2px 0;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+}
+.expression-input .assist li {
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.expression-input .assist li[aria-selected='true'] {
+  background: #e6f2f1;
+}

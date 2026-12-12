@@ -4,16 +4,19 @@
  * wrap, locator preview) are optional props.
  */
 import { useState, type ReactNode } from 'react';
-import type {
-  AssertOp,
-  CustomWait,
-  FieldMeta,
-  Interaction,
-  PageContext,
-  StepOptions,
-  UiActionStep,
-  WaitMode,
-  Waits,
+import {
+  COMPARE_OPS,
+  VariableScopeSchema,
+  type VariableScope,
+  type AssertOp,
+  type CustomWait,
+  type FieldMeta,
+  type Interaction,
+  type PageContext,
+  type StepOptions,
+  type UiActionStep,
+  type WaitMode,
+  type Waits,
 } from '@saral/model';
 import type { ValueType } from '@saral/recorder';
 import {
@@ -35,6 +38,20 @@ import {
 } from './common';
 
 const MODES = ['new', 'edit', 'view', 'clone'] as const;
+/** States for Read attribute / Assert state (any DOM attribute name works too). */
+const UI_STATES = [
+  'visible',
+  'enabled',
+  'required',
+  'readOnly',
+  'focused',
+  'inView',
+  'validationMessage',
+  'picklistOptions',
+  'text',
+];
+/** Operators that compare text: the Ignore case modifier applies to them. */
+const TEXT_OPS: readonly AssertOp[] = ['equals', 'contains', 'matches', 'notEquals', 'notContains'];
 type Errors = Record<string, string>;
 const err = (errors: Errors | undefined, key: string) => errors?.[key];
 
@@ -300,6 +317,34 @@ export function InteractionSection({
               onChange={(expected) => onChange({ ...step, assertion: { ...a, expected } })}
             />
           )}
+          {TEXT_OPS.includes(a.op) && (
+            <Check
+              label="Ignore case"
+              checked={a.ignoreCase ?? false}
+              onChange={(v) =>
+                onChange({
+                  ...step,
+                  assertion: v ? { ...a, ignoreCase: true } : omit(a, 'ignoreCase'),
+                })
+              }
+            />
+          )}
+          {COMPARE_OPS.includes(a.op) && (
+            <label>
+              Number locale
+              <input
+                value={a.locale ?? ''}
+                placeholder="en-US"
+                onChange={(e) => {
+                  const v = e.target.value.trim();
+                  onChange({
+                    ...step,
+                    assertion: v ? { ...a, locale: v } : omit(a, 'locale'),
+                  });
+                }}
+              />
+            </label>
+          )}
           <label>
             Save actual value to variable
             <input
@@ -320,9 +365,54 @@ export function InteractionSection({
           Attribute / state
           <input
             value={step.attribute ?? ''}
+            list="ui-states"
             onChange={(e) => onChange({ ...step, attribute: e.target.value })}
           />
+          <datalist id="ui-states">
+            {UI_STATES.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
         </label>
+      )}
+      {step.interaction === 'assertState' && (
+        <>
+          <label>
+            State check
+            <select
+              aria-label="State check"
+              value={step.assertion?.op ?? 'equals'}
+              onChange={(e) =>
+                onChange({
+                  ...step,
+                  assertion: { ...step.assertion, op: e.target.value as AssertOp },
+                })
+              }
+            >
+              {ASSERT_OPS.map((o) => (
+                <option key={o}>{o}</option>
+              ))}
+            </select>
+          </label>
+          <ValueEditor
+            label="Expected state"
+            placeholder={
+              step.attribute?.toLowerCase() === 'picklistoptions'
+                ? 'Empty: the cached picklist values'
+                : 'true'
+            }
+            value={step.assertion?.expected ?? ''}
+            onChange={(expected) => {
+              const rest = omit(step.assertion ?? { op: 'equals' as const }, 'expected');
+              const next = expected ? { ...rest, expected } : rest;
+              onChange(
+                next.op === 'equals' && !expected
+                  ? omit(step, 'assertion')
+                  : { ...step, assertion: next },
+              );
+            }}
+          />
+        </>
       )}
       {step.interaction === 'rightClick' && (
         <label>
@@ -574,6 +664,26 @@ export function OptionsSection({
         Store result in variable
         <input value={options.saveTo ?? ''} onChange={(e) => optional('saveTo', e.target.value)} />
       </label>
+      {options.saveTo && (
+        <label>
+          Result scope
+          <select
+            aria-label="Result scope"
+            value={options.saveScope ?? 'test'}
+            onChange={(e) => {
+              const v = e.target.value as VariableScope;
+              const rest = omit(options, 'saveScope');
+              onChange(v === 'test' ? rest : { ...rest, saveScope: v });
+            }}
+          >
+            {VariableScopeSchema.options.map((sc) => (
+              <option key={sc} value={sc}>
+                {sc}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Description
         <input

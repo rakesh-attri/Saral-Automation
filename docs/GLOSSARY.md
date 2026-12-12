@@ -13,8 +13,9 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 |---|---|
 | **SaralAutomation** | The product. |
 | **Studio** | The desktop IDE: project explorer, test editor, Metadata Explorer, runner, reports. |
-| **Builder** | Live browser session plus side panel that turns right-clicks on Salesforce into steps. |
-| **Engine** | Headless runtime shared by Studio, the Builder and the CLI (`saral run`). |
+| **Saral Recorder** | Live browser session plus side panel that turns right-clicks on Salesforce into steps. The name used in all UI text and user docs. |
+| **Builder** | Internal name of the Saral Recorder in code and developer docs (`BuilderPanel`, `builder:*` IPC, `packages/engine/src/builder.ts`). Not used in UI text. |
+| **Engine** | Headless runtime shared by Studio, the Saral Recorder and the CLI (`saral run`). |
 | **Step Library** | The searchable list of step types to insert into a test. |
 
 ## Studio panels
@@ -23,8 +24,13 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 |---|---|---|
 | **Metadata Explorer** | `MetadataExplorer`, `openMetadataExplorer`, `.metadata-explorer` | Browse a connection's objects, fields, record types, layouts, apps and components. |
 | **Metadata Cache** | `packages/metadata` SQLite store | Local copy of org metadata that the Metadata Explorer and the locators read. |
+| **Sync Metadata** | `reloadMetadata` IPC, `ReloadCacheDialog`, modes `reconnect` / `changed` / `all` | Update the Metadata Cache from the org: *Reconnect only*, *Sync changed* (compare `LastModifiedDate`) or *Sync all*. Used in UI text instead of "reload" or "refresh cache". |
+| **Validate Project** | `validateProject` (Studio), `saral lint` (CLI, M11) | Check every project file against its schema and its references (connection names, cached fields, legacy ids) and list the problems (M7.5). |
+| **Find Usages** | `findUsages`, `project:findUsages`, `UsageList` | List the test steps that reference a field (Metadata Explorer, right-click a field) or a connection (Connections panel), plus Run as user connections and environments that name the connection. A click opens the test with the step selected. Unsaved edits of open tests count (M7.5). |
+| **Field drop** | `fieldDropTarget`, `fieldDropStep`, `application/x-saral-field` | Drag a field from the Metadata Explorer (docked beside the test editor with the *Metadata Explorer* button) onto a UI Page Context for the same object: adds a `ui.action` `set` with an `sfField` target and an empty value; never a selector (M7.5). |
+| **Content assist** | `ExpressionInput`, `ExpressionContext`, `variablesInScope` | Suggestions while typing inside `{…}` in an expression field: variables in scope at that step, expression functions, keywords and cached field names; parse errors show under the field before save (M7.5). |
 
-## Builder side panel
+## Saral Recorder side panel
 
 | Term | Code / ids | Meaning |
 |---|---|---|
@@ -33,6 +39,8 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Action** | `InteractionSchema` values | What to do with the element; the list is filtered by target type. |
 | **Add** | | Save the drafted step without running it. |
 | **Add & Run** | `run: true` on `builder:add` | Save the drafted step, then execute it through the Engine in the same browser. Enter key. |
+| **Re-run Step** | `builder:rerun`, `ExistingStep` | Load an existing step into the side panel, edit it, then replace it in place and execute it again in the same browser (M7.5). The step tree action is *Re-run Step*; the side panel then shows **Save** (replace only) and **Save & Run** (replace and execute; Enter). One undo entry. |
+| **Variables panel** | `VariablesPanel` | Lists the session's variables (name, scope, value) and the last step's output; password variables show masked (M7.5). |
 
 ## Steps and YAML
 
@@ -43,6 +51,44 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Leave field** | `flags.leaveField` | Press Tab after setting a value, so the field loses focus and dependent logic runs. |
 | **Reusable test** | variable scope `reusable` | A test called from another test with input and output parameters (M8). |
 | **Row Scope** | table row target (M10) | Steps that act on one row of a list view or related list table. |
+| **Run as user** | connection `runAs: { via, user }` | A connection that signs in as another org user through an admin connection's session, instead of storing that user's credentials (M7.5). |
+| **Site user** | `runAs: { via, user, site }` | A Run as user connection that opens an Experience Cloud site (by site name) as a site member (customer or partner user) instead of the Lightning app (M7.5). |
+| **Password variable** | `{ type: password, key }` in test `parameters` or environment `variables` | A variable whose value comes from the OS keychain (ref `variables`, set under *Password variables* in the Connections panel) or `SARAL_SECRET_VARIABLES_<KEY>` in CI, and is masked as `***` in logs, step labels, step results and reports. The project files hold only the key (M7.5). |
+| **Page Context navigate** | `navigate: never \| always \| ifUrlDiffers` on `ui.pageContext` | Whether a UI Page Context opens its page before checking it: never, always, or only when the current URL is a different page (M7.5). |
+| **Sleep** | `type: sleep` | Step that pauses for a fixed time (`ms`). The same pause as the `sleep` custom wait, as its own step (M7.5). |
+| **Wait until** | `type: waitUntil` | Step that polls an expression until it is true, with `attempts` and `intervalMs`, then fails with the condition in the message (M7.5). |
+| **Result scope** | `options.saveScope`, Set Values `scope`: `step \| group \| test \| reusable \| plan \| env` | Where a stored result or variable lives. `step` lasts while its step runs, `group` while its group runs (outside a group it is the test scope), `test` for the test run (default). Run and folder scopes come with the runner (M9/M11) (M7.5). |
+| **Handle Dialog** | `type: ui.dialog` (`response: accept \| dismiss`, `expectedMessage`, `promptText`) | Step that answers the next native browser dialog (alert, confirm, prompt) raised by a later step. A message that does not match fails the step that raised the dialog (M7.5). |
+| **Navigate history** | `ui.navigate` `to.kind: refresh \| back \| forward` | Reload the current page, or go back / forward in the browser history (M7.5). |
+| **UI Window** | `type: ui.window`, `action: main \| newest \| close \| maximize` | Step that switches UI steps to the main (first) or newest browser window, closes the current one and returns to main, or sizes the viewport to the screen. Goes between UI Page Contexts, like UI Navigate (M7.5). |
+| **Console tab** | `page.consoleTab: primary \| subtab` on `ui.pageContext` | In console apps, the workspace tab's own record (`primary`) or its newest sub-tab (`subtab`); the UI Page Context focuses it before checking the page (M7.5). |
+| **Close Console Tabs** | `type: ui.closeTabs`, `scope: all \| subtabs` | Step that closes every console workspace tab (a clean console) or the sub-tabs of the active one (M7.5). |
+| **Page Message** | `type: ui.pageMessage`, `source: toast \| pageError` | Step that asserts on the toast (also one that already closed since the last check) or on the page-level error box, with the assert operators; `dismiss` closes the toast (M7.5). |
+| **Assert state** states | `attribute: visible \| enabled \| required \| readOnly \| focused \| inView \| validationMessage \| picklistOptions` | What *Assert state* / *Read attribute* check on a field. `validationMessage` is the field's inline error; `picklistOptions` (`;`-joined) is compared with the Metadata Cache unless an expected value is given (M7.5). |
+| **Page record** | `page.recordId` on `ui.pageContext` | Expression for the record a record-page UI Page Context opens when it navigates; default `{RecordId}` (M7.5). |
+| **Frame scope** | `frame: { url }` on `ui.action` | The frame a UI step acts in, by URL path (no origin, query or hash), as the Saral Recorder captured it. The locators resolve the target inside that frame; with no Frame scope they use the top page (M7.5). |
+| **Compare operators** | assert `op: lessThan \| lessOrEqual \| greaterThan \| greaterOrEqual`, `ignoreCase`, `locale` | Numeric comparisons in Assert steps and `ui.action` asserts. Numbers are read in `locale` (default `en-US`), so `1.234,5` is 1234.5 under `de-DE`. `ignoreCase` applies to the text operators (M7.5). In the Action section: *Ignore case* (text operators) and *Number locale* (compare operators). |
+| **Test error mode** | test `onError: inherit \| skip \| continue` | What a test does after a failed step: `skip` the remaining steps, `continue` with them (the test still fails), or `inherit` the run's setting (default `skip`) (M7.5). |
+
+## Connections, environments and browsers
+
+| Term | Id / key | Meaning |
+|---|---|---|
+| **Environment override** | `overrides: { <connection>: { … } }` in `environments/<env>.yaml` | Per-environment values that replace a connection's settings (user name, CLI alias, Run as user, login URL, client id…) for runs in that environment, without editing the test or the connection file (M7.5). |
+| **Secret env var** | `SARAL_SECRET_<REF>_<KEY>` | Environment variable read in place of the keychain (CI). `<REF>` is the connection's secret ref, `<KEY>` the secret key in `UPPER_SNAKE` (`SARAL_SECRET_ADMINDEV_CLIENT_SECRET`). When set it wins over the keychain; the keychain stays the default store (M7.5). |
+| **Browser** | `browser.name: chromium \| chrome \| edge \| firefox`, `browser.headless` in `saral.project.yaml` | Which browser the Engine and the Saral Recorder launch, and whether it shows a window (M7.5). The `SARAL_BROWSER` env var overrides it for a whole run (CI, cross-browser e2e). |
+| **Debug port** | `SARAL_DEBUG_PORT` env var | Test hook: opens a remote-debugging port on Chromium-family browsers so the Studio end-to-end tests can drive the Saral Recorder's browser like a user. Not for normal use. |
+
+## Expression functions
+
+Added in M7.5 (the earlier ones are listed in the spec, section 7):
+
+| Function | Meaning |
+|---|---|
+| `RegexMatch(text, pattern [, flags])` | List of the whole match and its groups; empty list when nothing matches. Inside an expression string `\` escapes, so a digit class is written `"\\d"`. |
+| `StringSplit(text, separator)` | List of the parts; `Count` accepts it. |
+| `EnvironmentName()` | Name of the environment the run uses; empty when none. |
+| `TestPath()` | Path of the running test file, relative to the project root, with `/`. |
 
 ## Legacy ids
 

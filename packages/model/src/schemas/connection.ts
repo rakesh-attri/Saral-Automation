@@ -14,9 +14,24 @@ const base = {
 };
 
 /** `sf` CLI alias or username; restricted so it is safe to pass as a CLI argument. */
-const CliAliasSchema = z
+export const CliAliasSchema = z
   .string()
   .regex(/^[\w.@+-]+$/, 'Alias may use letters, digits and . @ + - _');
+
+/** User to sign in as: a username (`jane@acme.com`) or a user id (`005…`). */
+export const RunAsUserSchema = z.string().min(1);
+
+/** Run as user target: admin connection name and the user to sign in as. */
+export const RunAsSchema = z.strictObject({
+  via: NameSchema,
+  user: RunAsUserSchema,
+  /**
+   * Experience Cloud site (its name): sign in to the site as the user, a site member such as a
+   * customer or partner user, instead of the Lightning app.
+   */
+  site: NameSchema.optional(),
+});
+export type RunAs = z.infer<typeof RunAsSchema>;
 
 /**
  * Connection definitions. No secrets: tokens, client secrets and keys live in the OS keychain,
@@ -49,6 +64,12 @@ export const ConnectionSchema = z
       auth: z.literal('sfCli'),
       alias: CliAliasSchema,
     }),
+    z.strictObject({
+      ...base,
+      auth: z.literal('runAs'),
+      /** Run as user: sign in as `user` through the session of the admin connection `via`. */
+      runAs: RunAsSchema,
+    }),
   ])
   .superRefine((value, ctx) => {
     for (const path of findSecretKeys(value)) {
@@ -56,6 +77,13 @@ export const ConnectionSchema = z
         code: 'custom',
         path,
         message: 'Secrets are not allowed in project files; store them in the OS keychain',
+      });
+    }
+    if (value.auth === 'runAs' && value.runAs.via === value.name) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['runAs', 'via'],
+        message: 'A Run as user connection needs a different admin connection',
       });
     }
     if (
@@ -78,6 +106,7 @@ export interface ConnectionSecretsByAuth {
   oauthJwt: { privateKey?: string };
   oauthClientCredentials: { clientSecret?: string };
   sfCli: Record<never, string>;
+  runAs: Record<never, string>;
 }
 
 export const SECRET_KEYS_BY_AUTH = {
@@ -85,6 +114,7 @@ export const SECRET_KEYS_BY_AUTH = {
   oauthJwt: ['privateKey'],
   oauthClientCredentials: ['clientSecret'],
   sfCli: [],
+  runAs: [],
 } as const satisfies { [A in ConnectionAuth]: readonly (keyof ConnectionSecretsByAuth[A])[] };
 
 export function secretRefOf(conn: Connection): string {

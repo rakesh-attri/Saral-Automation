@@ -1,0 +1,6 @@
+name: Validate Project Fixture
+version: 1
+defaultEnvironment: dev
+browser:
+  name: chromium
+  headless: false

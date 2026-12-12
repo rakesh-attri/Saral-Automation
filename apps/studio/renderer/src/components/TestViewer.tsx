@@ -2,18 +2,23 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import {
   contextAt,
   defaultStep,
+  findStep,
   flatten,
   isContainer,
   isDisabled,
   locate,
   newStepId,
+  UiActionStepSchema,
   type DropTarget,
   type StepType,
   type TreeOp,
 } from '@saral/model';
 import type { DocStateDto, DraftInfoDto, ModelErrorDto } from '../../../shared/ipc';
 import { collapsibleIds, useCollapsed, visibleSteps } from '../uiState';
+import type { ExistingStep } from './BuilderPanel';
 import { ErrorList } from './ErrorList';
+import { MetadataExplorer } from './MetadataExplorer';
+import { fieldDropStep } from '@saral/steps/builder';
 import { PropertiesPanel } from './properties/PropertiesPanel';
 import { StepPalette } from './StepPalette';
 import { EMPTY_SELECTION, StepTree, describeStep, single, type TreeSelection } from './StepTree';
@@ -29,6 +34,10 @@ interface ViewerProps {
   onSelection?: (s: TreeSelection) => void;
   /** A recovered draft was restored or discarded. */
   onDraftResolved?: () => void;
+  /** Re-run Step: load the selected UI Action into the Saral Recorder's side panel. */
+  onRerunStep?: (e: ExistingStep) => void;
+  /** Find Usages result clicked: open that test with the step selected. */
+  onOpenStep?: (path: string, stepId: string | null) => void;
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -42,7 +51,11 @@ export function TestViewer({
   selection: selProp,
   onSelection: onSelProp,
   onDraftResolved,
+  onRerunStep,
+  onOpenStep,
 }: ViewerProps) {
+  /** Metadata Explorer docked beside the tree, for Field drops. */
+  const [explorer, setExplorer] = useState(false);
   const [draft, setDraft] = useState<DraftInfoDto | null>(null);
   const [doc, setDoc] = useState<DocStateDto | null>(null);
   const [invalid, setInvalid] = useState<ModelErrorDto | null>(null);
@@ -220,11 +233,13 @@ export function TestViewer({
     | 'rename'
     | 'edit'
     | 'yaml'
+    | 'rerun'
     | 'expandAll'
     | 'collapseAll'
     | 'undo'
     | 'redo'
     | 'save';
+  const rerunPage = one ? (findStep(test.steps, one.id)?.pageStep?.page ?? null) : null;
   const actions: Record<ActionKey, Action> = {
     addBefore: { label: 'Add step before', enabled: !!focus, run: () => openPalette('before') },
     addAfter: {
@@ -280,6 +295,15 @@ export function TestViewer({
       keys: `${mod}Shift+E`,
       enabled: !!one,
       run: () => setYaml((y) => !y),
+    },
+    rerun: {
+      label: 'Re-run Step',
+      enabled: !!recording && !!onRerunStep && one?.type === 'ui.action' && !!rerunPage,
+      run: async () => {
+        if (one?.type !== 'ui.action' || !rerunPage || !onRerunStep) return;
+        await flushForm.current?.();
+        onRerunStep({ stepId: one.id, step: one, pageContext: rerunPage });
+      },
     },
     expandAll: {
       label: 'Expand all',
@@ -412,8 +436,16 @@ export function TestViewer({
         {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
         <span className="sep" />
         {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
+        {recording && onRerunStep && button('rerun')}
         <span className="sep" />
         {(['expandAll', 'collapseAll'] as const).map(button)}
+        <button
+          aria-pressed={explorer}
+          title="Drag fields from the Metadata Explorer onto a UI Page Context"
+          onClick={() => setExplorer((x) => !x)}
+        >
+          Metadata Explorer
+        </button>
         <span className="sep" />
         {(['undo', 'redo', 'save'] as const).map(button)}
       </div>
@@ -441,7 +473,7 @@ export function TestViewer({
         </p>
       )}
       {test.steps.length === 0 && (
-        <p className="muted">No steps yet — Add step or record with the Builder.</p>
+        <p className="muted">No steps yet — Add step or record with the Saral Recorder.</p>
       )}
       <div className="editor-split">
         <StepTree
@@ -455,7 +487,15 @@ export function TestViewer({
           onContextMenu={(_id, x, y) => setMenu({ x, y })}
           collapsed={collapsed}
           onToggle={toggle}
+          onFieldDrop={(d, to) =>
+            void apply({
+              kind: 'insert',
+              step: UiActionStepSchema.parse(fieldDropStep(d, newStepId(test))),
+              to,
+            })
+          }
         />
+        {explorer && <MetadataExplorer root={root} docked onOpenStep={onOpenStep} />}
         <PropertiesPanel
           root={root}
           test={test}
@@ -500,6 +540,7 @@ export function TestViewer({
                 'rename',
                 'edit',
                 'yaml',
+                ...(recording && onRerunStep ? (['rerun'] as const) : []),
                 '-',
                 'expandAll',
                 'collapseAll',

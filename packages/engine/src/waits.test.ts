@@ -1,5 +1,5 @@
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Locator, Page, Request } from 'playwright';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   autoWait,
   lightningIdle,
@@ -8,120 +8,221 @@ import {
   trackLightning,
 } from './waits';
 
-// Each test gets its own context and page, closed afterwards, and every delayed page action is
-// tracked and awaited, so nothing from one test can fire into the next. Launch gets a generous hook
-// timeout: under a full parallel `vitest run` many workers start Chromium at once.
-let browser: Browser;
-let context: BrowserContext;
-let page: Page;
-let pending: Promise<unknown>[] = [];
+// Unit tests on a fake page and fake timers: no browser. The same waits against a real Chromium
+// are in waits.int.test.ts (integration project).
 
-/** Runs `fn` against this test's page after `ms`; awaited in afterEach. */
-function later(ms: number, fn: (p: Page) => Promise<unknown>): void {
-  const p = page;
-  pending.push(new Promise((r) => setTimeout(r, ms)).then(() => fn(p)).catch(() => undefined));
+type Handler = (arg: unknown) => void;
+
+interface FakePage {
+  page: Page;
+  emit(event: string, arg: unknown): void;
+  spinners: number;
+  auraBusy: boolean;
+  closed: boolean;
+  /** Locators the page handed out, by how they were asked for. */
+  asked: string[];
+  waitFor: ReturnType<typeof vi.fn>;
+  loadState: ReturnType<typeof vi.fn>;
 }
 
-beforeAll(async () => {
-  browser = await chromium.launch();
-}, 120_000);
-afterAll(async () => {
-  await browser?.close();
+function fakePage(): FakePage {
+  const handlers = new Map<string, Handler[]>();
+  const mainFrame = {};
+  const waitFor = vi.fn(async () => undefined);
+  const loadState = vi.fn(async () => undefined);
+  const asked: string[] = [];
+  const fake: FakePage = {
+    spinners: 0,
+    auraBusy: false,
+    closed: false,
+    asked,
+    waitFor,
+    loadState,
+    emit(event, arg) {
+      for (const h of handlers.get(event) ?? []) h(arg);
+    },
+    page: undefined as unknown as Page,
+  };
+  const chain = (name: string): unknown => {
+    asked.push(name);
+    const loc = {
+      filter: () => loc,
+      first: () => loc,
+      or: (other: unknown) => (asked.push(`or ${String((other as { name?: string }).name)}`), loc),
+      count: async () => fake.spinners,
+      waitFor,
+      name,
+    };
+    return loc;
+  };
+  const page = {
+    on(event: string, h: Handler) {
+      handlers.set(event, [...(handlers.get(event) ?? []), h]);
+    },
+    mainFrame: () => mainFrame,
+    isClosed: () => fake.closed,
+    locator: (sel: string) => chain(`locator ${sel.split(',')[0]}`),
+    evaluate: async () => fake.auraBusy,
+    getByText: (v: string) => chain(`text ${v}`),
+    getByLabel: (v: string) => chain(`label ${v}`),
+    getByRole: (r: string, o: { name: string }) => chain(`${r} ${o.name}`),
+    waitForLoadState: loadState,
+  };
+  fake.page = page as unknown as Page;
+  return fake;
+}
+
+const request = (url: string) => ({ url: () => url }) as unknown as Request;
+
+beforeEach(() => {
+  vi.useFakeTimers();
 });
-afterEach(async () => {
-  await Promise.all(pending);
-  pending = [];
-  await context?.close();
+afterEach(() => {
+  vi.useRealTimers();
 });
-beforeEach(async () => {
-  context = await browser.newContext();
-  page = await context.newPage();
-  // Slow fake Aura endpoint on a routed origin.
-  await page.route('https://sf.test/**', async (route) => {
-    if (route.request().url().includes('/aura')) await new Promise((r) => setTimeout(r, 600));
-    await route.fulfill({
-      body: '<html><body><div id="x">ok</div></body></html>',
-      contentType: 'text/html',
-    });
+
+describe('Lightning request tracking', () => {
+  it('counts /aura and /webruntime requests until they finish or fail', () => {
+    const f = fakePage();
+    trackLightning(f.page);
+    trackLightning(f.page); // idempotent: one set of listeners
+    const a = request('https://x/aura?r=1');
+    const w = request('https://x/webruntime/api');
+    f.emit('request', a);
+    f.emit('request', w);
+    f.emit('request', request('https://x/img.png'));
+    expect(pendingLightningRequests(f.page)).toBe(2);
+    f.emit('requestfinished', a);
+    f.emit('requestfailed', w);
+    expect(pendingLightningRequests(f.page)).toBe(0);
   });
-  await page.goto('https://sf.test/lightning/page/home');
-  trackLightning(page);
 });
 
 describe('lightningIdle', () => {
-  it('waits for pending /aura requests', async () => {
-    await page.evaluate(() => void fetch('/aura?r=1'));
-    await expect.poll(() => pendingLightningRequests(page)).toBe(1);
-    const t0 = Date.now();
-    expect(await lightningIdle(page, { quietMs: 100 })).toBe(true);
-    expect(Date.now() - t0).toBeGreaterThan(300);
-    expect(pendingLightningRequests(page)).toBe(0);
+  it('waits for a pending /aura request, then for the quiet period', async () => {
+    const f = fakePage();
+    trackLightning(f.page);
+    const r = request('https://x/aura');
+    f.emit('request', r);
+    let done: boolean | undefined;
+    void lightningIdle(f.page, { quietMs: 300, pollMs: 50, timeoutMs: 5000 }).then(
+      (v) => (done = v),
+    );
+    await vi.advanceTimersByTimeAsync(600);
+    expect(done).toBeUndefined();
+    f.emit('requestfinished', r);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(done).toBeUndefined(); // still inside the quiet period
+    await vi.advanceTimersByTimeAsync(200);
+    expect(done).toBe(true);
   });
 
-  it('waits for visible spinners and gives up (false) at the timeout', async () => {
-    await page.setContent('<div class="slds-spinner" id="s">…</div>');
-    expect(await lightningIdle(page, { timeoutMs: 400, quietMs: 0 })).toBe(false);
-    later(200, (p) => p.evaluate(() => document.getElementById('s')?.remove()));
-    expect(await lightningIdle(page, { timeoutMs: 3000, quietMs: 0 })).toBe(true);
+  it('waits for visible spinners and the Aura queue; gives up (false) at the timeout', async () => {
+    const f = fakePage();
+    f.spinners = 1;
+    const idle = lightningIdle(f.page, { quietMs: 0, pollMs: 50, timeoutMs: 400 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await idle).toBe(false);
+
+    f.spinners = 0;
+    f.auraBusy = true;
+    let done: boolean | undefined;
+    void lightningIdle(f.page, { quietMs: 0, pollMs: 50, timeoutMs: 5000 }).then((v) => (done = v));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(done).toBeUndefined();
+    f.auraBusy = false;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toBe(true);
   });
 
-  it('ignores hidden spinners', async () => {
-    await page.setContent('<div class="slds-spinner" style="display:none"></div>');
-    expect(await lightningIdle(page, { timeoutMs: 1000, quietMs: 0 })).toBe(true);
+  it('a closed page counts as idle', async () => {
+    const f = fakePage();
+    f.spinners = 3;
+    f.closed = true;
+    expect(await lightningIdle(f.page, { quietMs: 0 })).toBe(true);
   });
 });
 
+/** A locator whose enabled state and box follow a script, one entry per poll. */
+function scripted(states: { enabled: boolean; box: number }[]): Locator {
+  let i = 0;
+  const cur = () => states[Math.min(i, states.length - 1)] ?? { enabled: false, box: 0 };
+  return {
+    waitFor: async () => undefined,
+    isEnabled: async () => cur().enabled,
+    boundingBox: async () => {
+      const s = cur();
+      i++;
+      return { x: s.box, y: 0, width: 10, height: 10 };
+    },
+  } as unknown as Locator;
+}
+
 describe('autoWait', () => {
-  it('waits until the element is visible, enabled and stops moving', async () => {
-    await page.setContent(
-      '<button id="b" disabled style="display:none;position:absolute;left:0">Go</button>',
-    );
-    later(100, (p) =>
-      p.evaluate(() => {
-        const b = document.getElementById('b') as HTMLButtonElement;
-        b.style.display = 'block';
-        let x = 0;
-        const t = setInterval(() => {
-          b.style.left = `${(x += 10)}px`;
-          if (x >= 100) {
-            clearInterval(t);
-            (b as HTMLButtonElement).disabled = false;
-          }
-        }, 20);
-      }),
-    );
-    await autoWait(page.locator('#b'), { timeoutMs: 5000 });
-    expect(await page.locator('#b').isEnabled()).toBe(true);
-    expect(await page.locator('#b').evaluate((b) => (b as HTMLElement).style.left)).toBe('100px');
+  it('returns once the element is enabled and its box is the same on two polls', async () => {
+    const loc = scripted([
+      { enabled: false, box: 0 },
+      { enabled: true, box: 5 },
+      { enabled: true, box: 9 },
+      { enabled: true, box: 9 },
+    ]);
+    let done = false;
+    void autoWait(loc, { timeoutMs: 5000, pollMs: 100 }).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toBe(true);
   });
 
   it('fails when the element never becomes enabled', async () => {
-    await page.setContent('<button id="b" disabled>Go</button>');
-    await expect(autoWait(page.locator('#b'), { timeoutMs: 400 })).rejects.toThrow(/not enabled/);
+    const loc = scripted([{ enabled: false, box: 1 }]);
+    const p = autoWait(loc, { timeoutMs: 400, pollMs: 100 });
+    const check = expect(p).rejects.toThrow(/not enabled after 400 ms/);
+    await vi.advanceTimersByTimeAsync(600);
+    await check;
   });
 });
 
 describe('runWait', () => {
-  it('handles none, sleep, text and element waits', async () => {
-    await runWait(page, { mode: 'none', timeoutMs: 100 });
-    const t0 = Date.now();
-    await runWait(page, { mode: 'sleep', custom: { kind: 'sleep', ms: 150 }, timeoutMs: 1000 });
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(140);
-    await page.setContent('<label for="i">First Name</label><input id="i">');
-    later(100, (p) => p.evaluate(() => document.body.append('Saved!')));
-    await runWait(page, {
+  it('none returns at once; sleep waits the custom time even without a page', async () => {
+    await runWait(undefined, { mode: 'none', timeoutMs: 100 });
+    let slept = false;
+    void runWait(undefined, {
+      mode: 'sleep',
+      custom: { kind: 'sleep', ms: 150 },
+      timeoutMs: 1000,
+    }).then(() => (slept = true));
+    await vi.advanceTimersByTimeAsync(149);
+    expect(slept).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(slept).toBe(true);
+  });
+
+  it('text and element waits look the value up (after expressions) and wait for it', async () => {
+    const f = fakePage();
+    await runWait(f.page, {
       mode: 'custom',
-      custom: { kind: 'text', value: '{w}' },
-      timeoutMs: 2000,
-      text: () => 'Saved!',
+      custom: { kind: 'text', value: '{msg}' },
+      timeoutMs: 700,
+      text: (e) => e.replace('{msg}', 'Saved'),
     });
-    await runWait(page, {
+    await runWait(f.page, {
       mode: 'custom',
-      custom: { kind: 'element', value: 'First Name' },
-      timeoutMs: 2000,
+      custom: { kind: 'element', value: 'Company' },
+      timeoutMs: 700,
     });
+    expect(f.asked).toEqual(['text Saved', 'label Company', 'button Company', 'or button Company']);
+    expect(f.waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 700 });
     await expect(
-      runWait(page, { mode: 'text', custom: { kind: 'text', value: 'Never' }, timeoutMs: 200 }),
-    ).rejects.toThrow();
+      runWait(f.page, { mode: 'custom', custom: { kind: 'text' }, timeoutMs: 100 }),
+    ).rejects.toThrow(/needs a value/);
+  });
+
+  it('pageLoad waits for the load event, then for Lightning idle', async () => {
+    const f = fakePage();
+    const p = runWait(f.page, { mode: 'pageLoad', timeoutMs: 2000, pollMs: 10 });
+    await vi.advanceTimersByTimeAsync(400);
+    await p;
+    expect(f.loadState).toHaveBeenCalledWith('load', { timeout: 2000 });
   });
 });

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { KeytarSecretStore } from '@saral/metadata';
-import { launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
+import { launchAsUser, launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
 import { fileRecentStore } from './recent';
 import { createDocumentStore } from './documents';
@@ -56,14 +56,15 @@ function registerIpc(): void {
     connections: {
       secrets,
       openExternal: (url) => shell.openExternal(url),
-      launchBrowser: async (session, profile) => {
+      launchBrowser: async (session, profile, runAs) => {
         await browsers
           .get(profile)
           ?.context.close()
           .catch(() => undefined);
-        const b = await launchLoggedIn(session, {
-          userDataDir: join(app.getPath('userData'), 'browser', profile),
-        });
+        const userDataDir = join(app.getPath('userData'), 'browser', profile);
+        const b = runAs
+          ? await launchAsUser(runAs.admin, runAs.target, { userDataDir })
+          : await launchLoggedIn(session, { userDataDir });
         browsers.set(profile, b);
         b.context.on('close', () => browsers.delete(profile));
         return new URL(b.page.url()).pathname;

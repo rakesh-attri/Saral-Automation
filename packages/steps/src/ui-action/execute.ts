@@ -13,10 +13,13 @@ import {
 import {
   activeScope,
   fieldHandle,
+  findFrame,
   LocatorNotFoundError,
   resolve,
+  topPage,
   type FieldHandle,
   type MetadataSource,
+  type Surface,
 } from '@saral/locators';
 import type { PageContext, Target, UiActionStep } from '@saral/model';
 import { RECORD_URL } from '../ui-page-context/execute';
@@ -40,7 +43,14 @@ function listOf(step: UiActionStep, ctx: RunContext): string[] {
     .filter(Boolean);
 }
 
-/** Visible, enabled, required, readOnly — or any DOM attribute of the element / its control. */
+/** A field's inline error under the control (Lightning record forms and base components). */
+const VALIDATION_MESSAGE =
+  '.slds-form-element__help, [data-help-message], .slds-has-error .slds-form-element__help';
+
+/**
+ * Visible, enabled, required, readOnly, focused, inView, validationMessage — or any DOM
+ * attribute of the element / its control.
+ */
 export async function stateOf(loc: Locator, name: string): Promise<string> {
   const ctl = loc.locator(`${INPUT}, button, [role="combobox"]`).first();
   const hasCtl = (await ctl.count()) > 0;
@@ -63,6 +73,30 @@ export async function stateOf(loc: Locator, name: string): Promise<string> {
     }
     case 'text':
       return (await loc.innerText()).trim();
+    case 'focused':
+      // Through shadow roots: Lightning inputs sit inside their components' shadow trees.
+      return String(
+        await loc.evaluate((el) => {
+          let a: Element | null = document.activeElement;
+          while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+          for (let n: Node | null = a; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null)
+            if (n === el) return true;
+          return false;
+        }),
+      );
+    case 'inview':
+      return String(
+        await loc.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
+          );
+        }),
+      );
+    case 'validationmessage': {
+      const help = loc.locator(VALIDATION_MESSAGE).filter({ visible: true });
+      return (await help.count()) ? (await help.allInnerTexts()).join(' ').trim() : '';
+    }
     default:
       return (
         (await loc.getAttribute(name)) ?? (hasCtl ? ((await ctl.getAttribute(name)) ?? '') : '')
@@ -77,30 +111,44 @@ async function assertEventually(
   ctx: RunContext,
   budgetMs: number,
 ) {
-  const a = step.assertion ?? {
-    op: 'equals' as const,
-    expected: step.interaction === 'assertState' ? 'true' : undefined,
-  };
-  const expected = a.expected === undefined ? undefined : ctx.text(a.expected);
+  const a = step.assertion ?? { op: 'equals' as const };
+  // Assert state without an expected value checks that the state is true.
+  const raw = a.expected ?? (step.interaction === 'assertState' ? 'true' : undefined);
+  const expected = raw === undefined ? undefined : ctx.text(raw);
   const deadline = Date.now() + Math.min(budgetMs, 10_000);
   let actual = await read();
-  while (!check(actual, a.op, expected) && Date.now() < deadline) {
+  const opts = 'ignoreCase' in a ? { ignoreCase: a.ignoreCase, locale: a.locale } : {};
+  while (!check(actual, a.op, expected, opts) && Date.now() < deadline) {
     await sleep(250);
     actual = await read();
   }
   if (a.saveTo) ctx.setVar(a.saveTo, actual);
-  assertValue(actual, a.op, expected, describeTarget(step.target));
+  assertValue(actual, a.op, expected, describeTarget(step.target), opts);
   return actual;
 }
 
 /** Clicks an unselected, visible "Details" tab in the active scope. Returns whether it did. */
-export async function openDetailsTab(page: Page): Promise<boolean> {
+export async function openDetailsTab(page: Surface): Promise<boolean> {
   const scope = (await activeScope(page)).locator;
   const tab = scope.getByRole('tab', { name: 'Details', exact: true }).filter({ visible: true });
-  if ((await tab.count()) !== 1 || (await tab.getAttribute('aria-selected')) === 'true')
-    return false;
-  await tab.click();
-  await lightningIdle(page, { timeoutMs: 10_000 });
+  if ((await tab.count()) === 1) {
+    if ((await tab.getAttribute('aria-selected')) === 'true') return false;
+    await tab.click();
+  } else {
+    // Narrow pages (console apps, small windows) fold tabs into a "More" menu.
+    const more = scope.getByRole('button', { name: /^More( Tabs)?$/ }).filter({ visible: true });
+    if ((await more.count()) !== 1) return false;
+    await more.click();
+    const item = topPage(page)
+      .getByRole('menuitem', { name: 'Details', exact: true })
+      .filter({ visible: true });
+    if ((await item.count()) === 0) {
+      await topPage(page).keyboard.press('Escape');
+      return false;
+    }
+    await item.first().click();
+  }
+  await lightningIdle(topPage(page), { timeoutMs: 10_000 });
   return true;
 }
 
@@ -117,7 +165,7 @@ async function keysAfter(page: Page, step: UiActionStep): Promise<void> {
   if (step.flags.pressEnter) await page.keyboard.press('Enter');
 }
 
-const SAVE_ERRORS =
+export const SAVE_ERRORS =
   'records-record-edit-error, .pageLevelErrors, .forceFormPageError, [role="dialog"] .slds-theme_error, lightning-input-field .slds-form-element__help, .slds-has-error .slds-form-element__help';
 
 /**
@@ -221,7 +269,11 @@ async function genericAction(
         /^save(edit)?$/i.test(step.target.name) &&
         ['new', 'clone', 'edit'].includes(pc.mode ?? '');
       const before = page.url();
-      await loc.click({ timeout: t });
+      // A field shown as a link (Website, a lookup): clicking the field follows the link.
+      const link =
+        step.target.kind === 'sfField' ? loc.locator('a[href]').filter({ visible: true }) : null;
+      if (link && (await link.count()) === 1) await link.click({ timeout: t });
+      else await loc.click({ timeout: t });
       if (!isSave) return {};
       const id = await waitForSave(page, pc, left(), before);
       if (id) {
@@ -323,6 +375,36 @@ async function fieldAction(
       return { output: await h.read() };
     case 'assert':
       return { output: await assertEventually(() => h.read(), step, ctx, left()) };
+    case 'readAttribute':
+      if (step.attribute?.toLowerCase() === 'picklistoptions')
+        return { output: (await h.options()).join(';') };
+      return genericAction(step, ctx, page, loc, meta, left);
+    case 'assertState': {
+      if (step.attribute?.toLowerCase() !== 'picklistoptions')
+        return genericAction(step, ctx, page, loc, meta, left);
+      // Picklist options: compared with the Metadata Cache unless an expected value is given.
+      let expected = step.assertion?.expected;
+      if (expected === undefined) {
+        const t = step.target as Extract<Target, { kind: 'sfField' }>;
+        const rt = ctx.pageContext?.recordType;
+        const cached = await meta.picklist?.(t.object, t.field, rt && /^012/.test(rt) ? rt : null);
+        if (!cached)
+          throw new Error(`No cached picklist for ${t.object}.${t.field}: Sync Metadata`);
+        expected = cached.values.map((v) => v.label.replace(/[{}]/g, '')).join(';');
+      }
+      const check: UiActionStep = {
+        ...step,
+        assertion: { ...step.assertion, op: step.assertion?.op ?? 'equals', expected },
+      };
+      return {
+        output: await assertEventually(
+          async () => (await h.options()).join(';'),
+          check,
+          ctx,
+          left(),
+        ),
+      };
+    }
     case 'select':
     case 'deselect': {
       const items = listOf(step, ctx);
@@ -359,6 +441,9 @@ export const uiAction: StepExecutor<UiActionStep> = {
     // Leave headroom so our own errors (not found, assertion) beat the runner's step timeout.
     const deadline = Date.now() + t - 300;
     const left = () => Math.max(200, deadline - Date.now());
+    // Frame scope: resolve inside the frame the step was recorded in.
+    const surface: Surface = step.frame ? await findFrame(page, step.frame, left()) : page;
+    if (step.frame) ctx.log(`in frame ${step.frame.url}`);
     const target: Target = step.target;
     let loc: Locator;
     let handle: FieldHandle | null = null;
@@ -366,23 +451,27 @@ export const uiAction: StepExecutor<UiActionStep> = {
       const opts = { metadata: meta, actionTimeoutMs: Math.min(t, 15_000) };
       const onRecordPage = pc.kind === 'sfRecord' && (pc.mode === 'view' || pc.mode === 'edit');
       try {
-        handle = await fieldHandle(target, pc, page, {
+        handle = await fieldHandle(target, pc, surface, {
           ...opts,
           timeoutMs: onRecordPage ? Math.min(3000, left()) : left(),
         });
       } catch (e) {
         // Record pages often open on another tab (Activity, Related): fields live under Details.
-        if (!(e instanceof LocatorNotFoundError) || !onRecordPage || !(await openDetailsTab(page)))
+        if (
+          !(e instanceof LocatorNotFoundError) ||
+          !onRecordPage ||
+          !(await openDetailsTab(surface))
+        )
           throw e;
         ctx.log('opened the Details tab');
-        handle = await fieldHandle(target, pc, page, { ...opts, timeoutMs: left() });
+        handle = await fieldHandle(target, pc, surface, { ...opts, timeoutMs: left() });
       }
       loc = handle.resolved.locator;
       ctx.log(
         `${describeTarget(target)} → ${handle.resolved.strategy} in ${handle.resolved.scope} (${handle.adapter.kind})`,
       );
     } else {
-      const r = await resolve(target, pc, page, { metadata: meta, timeoutMs: left() });
+      const r = await resolve(target, pc, surface, { metadata: meta, timeoutMs: left() });
       loc = r.locator;
       ctx.log(`${describeTarget(target)} → ${r.strategy} in ${r.scope}`);
     }

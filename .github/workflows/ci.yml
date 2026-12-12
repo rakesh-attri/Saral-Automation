@@ -12,6 +12,9 @@ jobs:
       # Includes `brand:check`: fails on any term from scripts/denylist.txt (see docs/GLOSSARY.md).
       - run: pnpm lint
       - run: pnpm typecheck
-      # packages/locators unit tests drive a real Chromium against HTML fixtures.
-      - run: pnpm exec playwright install --with-deps chromium
+      # Unit tests: no browser (a launch fails the test; see scripts/vitest-unit-setup.ts).
       - run: pnpm test
+      # Integration project: *.int.test.ts drive a real Chromium against local HTML fixtures,
+      # one file at a time.
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:integration

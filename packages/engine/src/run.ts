@@ -1,8 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve as resolvePath } from 'node:path';
-import { KeytarSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
-import type { Connection, TestCase, VariableScope } from '@saral/model';
-import type { LoggedInBrowser } from './browser';
+import { dirname, join, relative, resolve as resolvePath } from 'node:path';
+import { defaultSecretStore, type MetadataService, type SecretStore } from '@saral/metadata';
+import {
+  applyOverride,
+  type BrowserName,
+  type Connection,
+  type ConnectionOverride,
+  type TestCase,
+  type VariableScope,
+} from '@saral/model';
+import { browserFromEnv, type LoggedInBrowser } from './browser';
 import { RunContext, type RunEvent, type RunSettings } from './context';
 import type { ExprFunction } from './expr';
 import {
@@ -21,16 +28,20 @@ export interface RunOptions {
   registry: ExecutorRegistry;
   /** Default: the folder above the test holding `saral.project.yaml`. */
   projectRoot?: string;
-  /** Default: OS keychain. */
+  /** Default: `SARAL_SECRET_*` env vars, then the OS keychain. */
   secrets?: SecretStore;
   /** Connection definitions by name, overriding `connections/*.yaml` (CI, e2e). */
   connections?: Record<string, Connection>;
   /** Default: project browser setting. */
   headless?: boolean;
+  /** Browser to launch. Default: project browser setting (`chromium`). */
+  browserName?: BrowserName;
   /** Results folder. Default `<project>/results/<timestamp>-<testId>`. */
   outDir?: string;
   autoRetries?: number;
   retryDelayMs?: number;
+  /** After a failed step, for tests whose `onError` is `inherit`. Default `skip`. */
+  onError?: 'skip' | 'continue';
   actionTimeoutMs?: number;
   userDataDir?: string;
   /** Extra variables per scope (plan/reusable values from callers). */
@@ -55,7 +66,11 @@ export async function runTestCase(
     environment?: string | null;
     file?: string | null;
     connectionAliases?: Record<string, string>;
+    /** Environment overrides by connection name. */
+    connectionOverrides?: Record<string, ConnectionOverride>;
     browserHeadless?: boolean;
+    /** Project browser (used when `browserName` is not given). */
+    projectBrowser?: BrowserName;
   },
 ): Promise<TestResult> {
   const outDir = opts.outDir ?? join(opts.projectRoot, 'results', `${stamp()}-${test.id}`);
@@ -64,8 +79,10 @@ export async function runTestCase(
     autoRetries: opts.autoRetries ?? 0,
     retryDelayMs: opts.retryDelayMs ?? 1000,
     headless: opts.headless ?? opts.browserHeadless ?? false,
+    browser: opts.browserName ?? browserFromEnv() ?? opts.projectBrowser ?? 'chromium',
     outDir,
     actionTimeoutMs: opts.actionTimeoutMs ?? 30_000,
+    ...(opts.onError ? { onError: opts.onError } : {}),
     ...(opts.userDataDir ? { userDataDir: opts.userDataDir } : {}),
   };
   const vars = new VariableStore(opts.variables ?? {});
@@ -73,14 +90,19 @@ export async function runTestCase(
     if (vars.get(k) === undefined) vars.set(k, v, 'test');
   const ctx = new RunContext({
     test,
+    environment: opts.environment ?? null,
+    testPath: opts.file ? relative(opts.projectRoot, opts.file).replace(/\\/g, '/') : null,
     registry: opts.registry,
-    secrets: opts.secrets ?? new KeytarSecretStore(),
+    secrets: opts.secrets ?? defaultSecretStore(),
     projectRoot: opts.projectRoot,
     settings,
     variables: vars,
     connectionAliases: opts.connectionAliases ?? {},
     resolveConnection: async (name) =>
-      opts.connections?.[name] ?? loadConnection(opts.projectRoot, name),
+      applyOverride(
+        opts.connections?.[name] ?? (await loadConnection(opts.projectRoot, name)),
+        opts.connectionOverrides?.[name],
+      ),
     runSteps,
     ...(opts.functions ? { functions: opts.functions } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
@@ -91,6 +113,7 @@ export async function runTestCase(
   let out: Awaited<ReturnType<typeof runSteps>> = { results: [], failed: false };
   let error: TestResult['error'];
   try {
+    await ctx.resolvePasswords();
     out = await runSteps(test.steps, ctx);
   } catch (e) {
     const err = e as Error;
@@ -107,7 +130,7 @@ export async function runTestCase(
     startedAt: started.toISOString(),
     durationMs: Date.now() - started.getTime(),
     steps: out.results,
-    variables: ctx.vars.scope('test'),
+    variables: ctx.redactValue(ctx.vars.scope('test')),
     ...(error ? { error } : {}),
     outDir,
   };
@@ -137,7 +160,9 @@ export async function runTest(
     environment: envName,
     file,
     connectionAliases: env?.connections ?? {},
+    connectionOverrides: env?.overrides ?? {},
     browserHeadless: project.browser.headless,
+    projectBrowser: project.browser.name,
     variables,
   });
 }

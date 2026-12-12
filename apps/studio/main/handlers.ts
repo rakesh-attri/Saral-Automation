@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { ReloadModeSchema } from '@saral/model';
+import { PASSWORD_SECRET_REF, PasswordVariableSchema, ReloadModeSchema } from '@saral/model';
 import { createProject, isProjectDir } from '@saral/model/node';
 import type { AppInfo, IpcHandlers } from '../shared/ipc';
 import { readTest, snapshotProject } from './project';
@@ -9,6 +9,8 @@ import { createMetadataManager, type MetadataDeps } from './metadata';
 import { createBuilderHost, type BuilderDeps } from './builder';
 import { createTest, saveTest } from './tests';
 import { createDocumentStore, type DocumentStore } from './documents';
+import { findProjectUsages } from './usages';
+import { validateProjectFiles } from './validate';
 
 export interface RecentStore {
   list(): Promise<string[]>;
@@ -33,7 +35,8 @@ const noRecent: RecentStore = { list: async () => [], add: async () => undefined
 export function createHandlers(deps: HandlerDeps): IpcHandlers {
   const pick = deps.pickDirectory ?? (async () => null);
   const recent = deps.recent ?? noRecent;
-  const conns = createConnectionService(deps.connections ?? { secrets: new MemorySecretStore() });
+  const secrets = deps.connections?.secrets ?? deps.metadata?.secrets ?? new MemorySecretStore();
+  const conns = createConnectionService(deps.connections ?? { secrets });
   const md = createMetadataManager(
     deps.metadata ?? { secrets: deps.connections?.secrets ?? new MemorySecretStore() },
   );
@@ -74,8 +77,25 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       return open(dir);
     },
     'project:readTest': (root, relPath) => readTest(root, relPath),
+    'project:findUsages': (root, query) => findProjectUsages(root, docs, query),
+    'project:validate': (root) => validateProjectFiles(root, docs),
     'connection:list': (root) => conns.list(root),
     'connection:save': (root, input) => conns.save(root, input),
+    'secret:setPassword': async (key, value) => {
+      const k = PasswordVariableSchema.shape.key.parse(key);
+      if (!value) throw new Error('Enter a value to store');
+      await secrets.set(PASSWORD_SECRET_REF, k, value);
+      return null;
+    },
+    'secret:deletePassword': async (key) => {
+      await secrets.delete(PASSWORD_SECRET_REF, PasswordVariableSchema.shape.key.parse(key));
+      return null;
+    },
+    'secret:passwordStatus': async (keys) => {
+      const out: Record<string, boolean> = {};
+      for (const k of keys) out[k] = (await secrets.get(PASSWORD_SECRET_REF, k)) !== null;
+      return out;
+    },
     'connection:delete': async (root, name) => {
       await conns.remove(root, name);
       return null;
@@ -86,6 +106,9 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       return null;
     },
     'connection:openBrowser': (root, name) => conns.openBrowser(root, name),
+    'environment:list': (root) => conns.listEnvironments(root),
+    'environment:saveOverride': (root, envPath, name, override) =>
+      conns.saveOverride(root, envPath, name, override),
     'metadata:status': (root, conn) => md.status(root, conn),
     'metadata:objects': async (root, conn) => (await svc(root, conn)).listObjects(),
     'metadata:object': async (root, conn, obj) => (await svc(root, conn)).getObject(obj),
@@ -94,7 +117,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       (await svc(root, conn)).layout(obj, mode, rt),
     'metadata:actions': async (root, conn, obj) => (await svc(root, conn)).actions(obj),
     'metadata:components': async (root, conn, kind) => (await svc(root, conn)).components(kind),
-    'metadata:search': async (root, conn, q) => (await svc(root, conn)).search(q),
+    'metadata:search': async (root, conn, q) => (await svc(root, conn)).searchFields(q),
     'metadata:reload': async (root, conn, mode) => {
       const r = await (await svc(root, conn)).reload(ReloadModeSchema.parse(mode));
       if (mode !== 'reconnect') await md.rewarm(root, conn);
@@ -120,8 +143,11 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       return null;
     },
     'builder:add': (input) => builder.add(input),
-    'builder:testLocator': (target, page) => builder.testLocator(target, page),
-    'builder:refreshLocators': (target, page) => builder.refreshLocators(target, page),
+    'builder:rerun': (input) => builder.rerun(input),
+    'builder:variables': () => builder.variables(),
+    'builder:testLocator': (target, page, frame) => builder.testLocator(target, page, frame),
+    'builder:refreshLocators': (target, page, frame) =>
+      builder.refreshLocators(target, page, frame),
     'builder:acceptNav': (proposal, selectedId) => builder.acceptNav(proposal, selectedId),
     'builder:storeRecordId': (stepId, name, recordId) =>
       builder.storeRecordId(stepId, name, recordId),

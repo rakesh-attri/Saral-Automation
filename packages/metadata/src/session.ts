@@ -85,6 +85,18 @@ function sessionFrom(c: Connection, instanceUrl: string, accessToken: string): C
   };
 }
 
+/** API connection for a session obtained elsewhere (e.g. a browser signed in as a Run as user). */
+export function connectedFromSession(session: OrgSession): Connected {
+  return {
+    session,
+    conn: new SfConnection({
+      instanceUrl: session.instanceUrl,
+      accessToken: session.accessToken,
+      version: session.apiVersion,
+    }),
+  };
+}
+
 /** Gets a session for any supported connection type and returns a session + jsforce connection. */
 export async function connect(
   c: Connection,
@@ -155,5 +167,10 @@ export async function connect(
       const org = await (opts.sfOrgDisplay ?? sfOrgDisplay)(c.alias);
       return sessionFrom(c, org.instanceUrl, org.accessToken);
     }
+    case 'runAs':
+      // The session comes from the browser after signing in through the admin connection.
+      throw new ConnectionError(
+        `"${c.name}" runs as ${c.runAs.user} through "${c.runAs.via}": connect "${c.runAs.via}" and sign in as the user in a browser (the Engine and the Saral Recorder do this)`,
+      );
   }
 }

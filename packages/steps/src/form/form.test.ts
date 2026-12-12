@@ -55,7 +55,7 @@ describe('formOf', () => {
     expect(nodeAt(sv, ['values', 0, 'scope'])).toMatchObject({
       kind: 'enum',
       default: 'test',
-      options: ['test', 'reusable', 'plan', 'env'],
+      options: ['test', 'reusable', 'plan', 'env', 'group', 'step'],
     });
     const q = stepForm('sf.query');
     expect(nodeAt(q, ['soql'])).toMatchObject({ kind: 'text', label: 'SOQL', multiline: true });
@@ -80,11 +80,15 @@ describe('formOf', () => {
       'new',
       'record',
       'url',
+      'refresh',
+      'back',
+      'forward',
     ]);
     expect(stepForm('ui.pageContext').fields.map((f) => f.key)).toEqual([
       'label',
       'connection',
       'page',
+      'navigate',
       'disabled',
     ]);
     expect(stepForm('ui.action', ['waits', 'options']).fields.map((f) => f.key)).not.toContain(

@@ -1,5 +1,6 @@
 import type { Locator, Page, Request } from 'playwright';
 import type { CustomWait, WaitMode } from '@saral/model';
+import { trackToasts } from './toasts';
 
 /** Requests that mean Lightning is still working. */
 export const LIGHTNING_XHR = /\/(aura|webruntime)\b/;
@@ -15,6 +16,7 @@ const trackers = new WeakMap<Page, Tracker>();
 /** Starts counting in-flight `/aura` and `/webruntime` requests on the page. Idempotent. */
 export function trackLightning(page: Page): void {
   if (trackers.has(page)) return;
+  trackToasts(page);
   const t: Tracker = { pending: new Set(), lastActivity: Date.now() };
   trackers.set(page, t);
   const done = (r: Request) => {

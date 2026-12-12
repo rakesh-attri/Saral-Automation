@@ -103,3 +103,67 @@
 - `packages/model`: `legacy.ts` maps pre-rename ids while parsing every step (`StepSchema` preprocess), so old test files and autosaved drafts load and the next save writes only the new ids. Covered by `legacy.test.ts` (nested steps, round trip, drafts, both spellings present, no input mutation).
 - `pnpm brand:check` (`scripts/brand-check.mjs`, also run by `pnpm lint` and so by CI) fails on any term in `scripts/denylist.txt` in a tracked file's path or text, including camelCase / kebab / snake spellings and `&amp;`; exempt paths with reasons in `scripts/denylist-allow.txt` (`docs/legal/**`, the denylist, the legacy-id mapper). Clean-room note moved to `docs/legal/CLEAN-ROOM.md`; CLAUDE.md now requires names from the glossary.
 - Checks: `pnpm lint` (with brand:check), `pnpm typecheck`, `pnpm test` (256 tests) green. e2e (`SARAL_SF_CLI_ALIAS=saral-dev`) **passed against the Dev org**: 11/12 on the first run; `m6.1-builder-nav` saw the New-form page change outside the 8 s "caused by click" window (proposed as Navigate) and passed on rerun. `pnpm e2e:robustness`: move-field, rename-section, relabel-field, record-type all PASS. Note: `packages/engine/src/waits.test.ts` can hit its 10 s Chromium-launch hook timeout under full parallel load on Windows (also on unchanged master); passes alone and with `--maxWorkers=6`.
+
+## M7.5 prep — backfill plan, glossary, UI names (2026-12-10)
+
+- `replica/backfill-m7.5.md`: 28 must/should gaps (4 must) in areas built in M0–M7, checked against the code, each with effort and an acceptance check; built-area gaps that need a later subsystem stay in their milestone.
+- `replica/features.csv`: stable `id` column (`F001`–`F215`); the backfill plan uses these ids. Parity score unchanged (35.1).
+- `docs/GLOSSARY.md`: **Saral Recorder** (UI name; "Builder" stays the internal code name), **Sync Metadata**, and the eight M7.5 concepts: Run as user, Password variable, Re-run Step, Page Context navigate, Sleep, Wait until, Variables panel, Validate Project.
+- Studio UI text: "Builder" → "Saral Recorder" (side panel, Launch / Close, connection picker, empty-tree hint, not-running error, the Recorder's scratch test name); "Reload Cache…" → "Sync Metadata…" with *Reconnect only* / *Sync changed* / *Sync all* and a **Sync** button. Code ids, IPC channels and YAML are unchanged. Spec §4 updated.
+- Checks: `pnpm lint` (with brand:check) and `pnpm typecheck` green; `vitest run --maxWorkers=4` 36 files / 256 tests green. Plain `pnpm test` still hits the known `waits.test.ts` Chromium-launch hook timeout under full parallel load (256/256 tests pass; the file fails in its hook). e2e not re-run: no e2e spec selects these labels.
+
+## M7.5 — backfill: connections, browsers, engine and UI steps (2026-12-10)
+
+- **F025 Run as user** (`auth: runAs`, `runAs: { via, user }`): the browser signs in with the admin connection's session through frontdoor, then uses Salesforce's log-in-as-user; the engine checks the page's user id (`$SObjectType.CurrentUser.Id`) before any step and never runs as the admin by mistake. API steps use the user's own browser session (`sid` of the My Domain); metadata goes through the admin connection. Test runs, the Saral Recorder, and Studio's Test connection / Open browser / Metadata Explorer all handle it. Needs "Administrators Can Log in as Any User".
+- **F029 Environment overrides**: `overrides: { <connection>: { username, alias, loginUrl, clientId, certPath, callbackPort, apiVersion, secretRef, runAs } }` in `environments/<env>.yaml`, applied and re-validated when a run resolves a connection. Studio: **Connections → Per environment** editor (`environment:list` / `environment:saveOverride`); renames and deletes keep overrides in sync.
+- **F046 Secrets from env vars**: `SARAL_SECRET_<REF>_<KEY>` wins over the keychain (`EnvSecretStore`, the engine default); the keychain stays the default store and Studio's. Every secret value a run reads is redacted from logs, step errors and `result.json`.
+- **F159 Browsers**: `browser.name` (`chromium` / `chrome` / `edge` / `firefox`) and `browser.headless` in `saral.project.yaml` (or `RunOptions.browserName`) for runs and the Saral Recorder; one persistent profile per browser. `pnpm e2e:install` adds Firefox; the M5 Lead e2e runs once per browser (`SARAL_E2E_BROWSERS`).
+- Steps and engine (all effort-S rows): **F105** `sleep` step; **F108** `lessThan` / `lessOrEqual` / `greaterThan` / `greaterOrEqual` with locale numbers (`locale`, e.g. `1.234,5` under `de-DE`) and `ignoreCase`; **F113** test `onError: inherit | skip | continue`; **F124** `RegexMatch`, `StringSplit`; **F127** `EnvironmentName()`, `TestPath()`; **F074** `ui.pageContext` `navigate: never | always | ifUrlDiffers` with `page.recordId`; **F077** `ui.navigate` `refresh` / `back` / `forward`; **F088** Handle Dialog (`ui.dialog`).
+- Glossary: Handle Dialog, Navigate history, Page record, Compare operators, Test error mode, Environment override, Secret env var, Browser, and the four functions. `docs/connections-setup.md`: Run as user, environment overrides, secrets in CI.
+- Tests: `pnpm test` now runs with `--maxWorkers=50%`. Browser-backed suites timed out closing their browsers at one worker per file. That was the known `waits.test.ts` flake, and it got worse with the new browser tests. Two clean runs: 44 files / 314 tests.
+- Checks: `pnpm lint` (with brand:check), `pnpm typecheck`, `pnpm test` green. e2e (`SARAL_SF_CLI_ALIAS=saral-dev`, `--workers=1`) **passed against the Dev org**: 16/16 run on the first pass, including the Lead test on chromium, chrome, edge and firefox and the new `m7.5-navigate`. `m7.5-run-as` skips without an active Standard User. The org has none, so it was run separately with `SARAL_SF_RUN_AS_USER` set to a second System Administrator, after "Administrators Can Log in as Any User" was enabled, and **passed**: the Saral Recorder opened as that user, and the Lead's `CreatedById` was that user. It has not yet run against a Standard User. `pnpm e2e:robustness`: move-field, rename-section, relabel-field, record-type all PASS.
+
+## M7.5 — backfill, part 2: remaining rows and the test setup (2026-12-10)
+
+- **Test setup**: unit tests never start a browser. `scripts/vitest-unit-setup.ts` fails any Playwright launch in a unit project. Browser-driven tests are now `*.int.test.ts` and run in the `integration` Vitest project (`vitest.integration.config.ts`, one file at a time, `pnpm test:integration`). The real-Chromium wait tests moved there; `waits.test.ts` now uses a fake page and fake timers. `pnpm test` runs at Vitest's default worker count again and passed 5 runs in a row. CI runs `pnpm test`, then installs Chromium and runs `pnpm test:integration`.
+- **F076 Frame scope** (`ui.action` `frame: { url }`): locators and the Engine resolve inside the frame the Saral Recorder captured. The recorder's menu opens in the element's own frame, and classic input buttons are captured.
+- **F061 Re-run Step** (`builder:rerun`): the side panel offers Save and Save & Run (Enter). The step is replaced in place as one undo entry and runs in the same browser. **F108**: Ignore case and Number locale are now in the Action section.
+- **F051 Field drop** (partial: UI steps only) and **F016 Find Usages** (fields and connections).
+- Engine: **F106 Wait until** (`waitUntil`); **F110** `group` / `step` result scopes and `options.saveScope` (partial: run and folder scopes come in M9/M11); **F047 Password variables** (`{ type: password, key }`, masked as `***` in logs, labels, outputs and results).
+- Studio: **F065 Variables panel**, **F015 Validate Project**, **F128 Content assist** in expression fields.
+- UI steps: **F085** Assert state `focused` / `inView` / `validationMessage` / `picklistOptions`; **F086 Page Message** (`ui.pageMessage`: toast or page error); **F075 UI Window** (`ui.window`); **F091** Console tab on UI Page Context and **Close Console Tabs** (`ui.closeTabs`).
+- **F054**: the Metadata Cache refetches labels when the org user's language changes. **F026** (partial): Run as user into an Experience Cloud site (`runAs.site`). It is not checked against an org, because the Dev org has no site; `m7.5-site-user` skips unless `SARAL_SF_SITE` / `SARAL_SF_SITE_USER` are set.
+- `SARAL_BROWSER` overrides the browser for a whole run (test runs and the Saral Recorder).
+- Glossary: Frame scope, Find Usages, Field drop, Content assist, Result scope, Site user, UI Window, Page Message, Assert state states, Console tab, Close Console Tabs; Re-run Step, Password variable and Browser updated.
+- Checks: `pnpm lint` (with brand:check), `pnpm typecheck`, `pnpm test` (54 files / 304 tests) and `pnpm test:integration` (11 files / 67 tests) are green. e2e against `saral-dev` (`--workers=1`, `SARAL_BROWSER` per pass), with `pnpm e2e:robustness` after each pass:
+  - **chromium**: 17 passed, 2 skipped (`m7.5-run-as`: no Standard User; `m7.5-site-user`: no site). Robustness all PASS.
+  - **chrome**: 15 passed, 2 failed. `m4-locators` Dynamic Forms Lead page timed out waiting for the page; `m7.5-console` timed out loading the Sales Console app. Robustness all PASS.
+  - **edge**: 15 passed, 2 failed. `m4-locators` Dynamic Forms timed out the same way; in `m7.5-console`, Close Console Tabs timed out on a click. Robustness all PASS.
+  - **firefox**: 15 passed, 2 failed. In `m6.1-builder-nav`, a proposal was `navigate` where the spec expects a UI Page Context; in `m7.5-ui-steps`, opening the new Lead form timed out. Robustness all PASS.
+  - This is the first time the whole suite has run on chrome, edge and firefox; before, only the Lead test did. The failures are open.
+
+### M7.5 cross-browser fixes
+
+- **Headless window size**: headless runs now use a fixed 1366×900 window on every browser. Before, each browser used its own default size; Chrome's and Edge's were below Lightning's 768 px breakpoint, so the Dynamic Forms sections were never drawn.
+- **Close Console Tabs**: waits for the console tab bar to stop changing before each click, then waits for the tab to be gone. Before, the tab bar kept redrawing after a close, and the next click hit a stale tab.
+- **Navigation, login and run-as**: page loads now wait for the document, not the `load` event, because Chrome's `load` event can stall on Lightning's long-lived requests. Each step's own Lightning wait is the readiness check.
+- **Saral Recorder (Firefox)**: a click is marked as in progress as soon as it arrives. A navigation it causes becomes a UI Page Context, not a separate navigate step.
+- Results (`--workers=1`, robustness after each pass):
+  - **firefox**: 17 passed, 2 skipped.
+  - **chrome** and **edge**: 15 passed, 2 skipped. 4 specs failed on Chrome and 2 on Edge, through the login-wait cause and an Edge network timeout. After the login fix, all 5 specs that failed passed on both browsers.
+  - Robustness: all PASS on all three.
+  - chromium was not rerun after these fixes.
+
+### M7.5 Studio flow tests
+
+- Chromium full e2e after the login and navigation fixes: 17 passed, 2 skipped; robustness all PASS.
+- **Studio flows** (`e2e/studio/flows.spec.ts`): the real Studio window (Playwright `_electron`) against the Dev org.
+  - Covers F01 (project, connection, bad alias, New Test with the Saral Recorder), F02 (record the New Lead form by right-click, Enter = Add & Run), F07 Re-run Step, tree editing, Metadata Explorer, Find Usages, Validate Project, and close/reopen.
+  - 11 cases, all pass on chromium. It needs `pnpm -C apps/studio build` first and is skipped on Firefox.
+- **Debug port** (`SARAL_DEBUG_PORT`): a test hook that lets the Studio flows drive the Saral Recorder's browser.
+- Fixed B02: the UI API sends labels HTML-escaped (`D&amp;B Company ID`). The Metadata Cache now stores them decoded, and the cache schema version is 2, so old caches refetch.
+- Fixed B01: the Saral Recorder panel's help text no longer shows the internal name "Builder".
+- Open, both S3: B03, field search needs the object opened once; B04, clicking the selected step deselects it. Two Edge flakes are on watch. Details are in `replica/bugs.md`.
+- Fixed B03: in the Metadata Explorer, a search that starts with an object name ("Lead Status", "Lead.Status") loads that object and finds its fields. When nothing matches, a hint explains how to search another object.
+- Fixed B04: clicking the selected step keeps it selected. Use Ctrl+click, Escape or a click on empty tree space to clear the selection.
+- Studio flows: 11 of 11 pass on chromium after these fixes. The saved-file checks now wait for Save to finish writing.

@@ -7,10 +7,13 @@ import { EMPTY_SELECTION, single, type TreeSelection } from '../components/StepT
 import { ErrorList } from '../components/ErrorList';
 import { ConnectionsPanel } from '../components/ConnectionsPanel';
 import { MetadataExplorer } from '../components/MetadataExplorer';
-import { BuilderPanel } from '../components/BuilderPanel';
+import { BuilderPanel, type ExistingStep } from '../components/BuilderPanel';
 import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/BuilderRecording';
 import type { NavProposal } from '@saral/recorder/navigation';
 import { NewTestDialog } from '../components/NewTestDialog';
+import { VariablesPanel } from '../components/VariablesPanel';
+import { ValidateProjectResults } from '../components/ValidateProject';
+import type { ProjectProblem } from '@saral/model';
 
 interface Props {
   project: ProjectSnapshot;
@@ -27,6 +30,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
   const [draft, setDraft] = useState<DraftStep | null>(null);
   const [draftSeq, setDraftSeq] = useState(0);
+  /** Validate Project: shown while `validating`; null problems = still checking. */
+  const [validating, setValidating] = useState(false);
+  const [problems, setProblems] = useState<ProjectProblem[] | null>(null);
+  /** Bumped after each Add / Save so the Variables panel refreshes. */
+  const [varsSeq, setVarsSeq] = useState(0);
+  /** Re-run Step: an existing step loaded into the side panel (a new draft replaces it). */
+  const [rerun, setRerun] = useState<ExistingStep | null>(null);
   const [selection, setSelection] = useState<TreeSelection>(EMPTY_SELECTION);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
   /** Tests with autosaved edits from an earlier session (e.g. a crash). */
@@ -70,11 +80,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
       switch (e.kind) {
         case 'draft':
           setDraft(e.draft);
+          setRerun(null);
           setDraftSeq((n) => n + 1);
           break;
         case 'closed':
           setBuilder(null);
           setDraft(null);
+          setRerun(null);
           setProposals([]);
           setOffers([]);
           break;
@@ -108,7 +120,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const reload = () => window.saral.openProject(project.root).then(onReload);
 
   const launch = async (conn: string, relPath: string) => {
-    setMessage({ text: `Launching Builder on ${conn}…` });
+    setMessage({ text: `Launching Saral Recorder on ${conn}…` });
     try {
       setBuilder(await window.saral.launchBuilder(project.root, conn, relPath));
       setMessage(null);
@@ -147,6 +159,11 @@ export function Workspace({ project, onClose, onReload }: Props) {
     if (builder && path && project.files.find((f) => f.path === path)?.kind === 'test')
       void window.saral.builderSetTest(path).then(setBuilder);
   };
+  /** Find Usages: open the file, with the step selected in a test. */
+  const openStep = (path: string, stepId: string | null) => {
+    if (path !== selected) selectFile(path);
+    if (stepId) select(single(stepId));
+  };
 
   return (
     <div className={`workspace${builder ? ' with-builder' : ''}`}>
@@ -158,7 +175,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
         {kind === 'test' && selected && !builder && (
           <>
             <select
-              aria-label="Builder connection"
+              aria-label="Saral Recorder connection"
               value={launchConn}
               onChange={(e) => setLaunchConn(e.target.value)}
             >
@@ -167,12 +184,27 @@ export function Workspace({ project, onClose, onReload }: Props) {
               ))}
             </select>
             <button disabled={!launchConn} onClick={() => void launch(launchConn, selected)}>
-              Launch Builder
+              Launch Saral Recorder
             </button>
           </>
         )}
         <button onClick={() => setSelected(CONNECTIONS)}>Connections</button>
         <button onClick={() => setSelected(METADATA_EXPLORER)}>Metadata Explorer</button>
+        <button
+          onClick={() => {
+            setProblems(null);
+            setValidating(true);
+            window.saral
+              .validateProject(project.root)
+              .then(setProblems)
+              .catch((e: unknown) => {
+                setValidating(false);
+                setMessage({ text: String(e), error: true });
+              });
+          }}
+        >
+          Validate Project
+        </button>
         <button onClick={() => void reload()}>Reload</button>
         <button onClick={() => void closeProject()}>Close project</button>
       </header>
@@ -217,9 +249,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
             }}
           />
         ) : selected === CONNECTIONS ? (
-          <ConnectionsPanel root={project.root} onFilesChanged={() => void reload()} />
+          <ConnectionsPanel
+            root={project.root}
+            onFilesChanged={() => void reload()}
+            onOpenStep={openStep}
+          />
         ) : selected === METADATA_EXPLORER ? (
-          <MetadataExplorer root={project.root} />
+          <MetadataExplorer root={project.root} onOpenStep={openStep} />
         ) : selected && kind === 'test' ? (
           <TestViewer
             key={selected}
@@ -229,6 +265,11 @@ export function Workspace({ project, onClose, onReload }: Props) {
             selection={selection}
             onSelection={select}
             onDraftResolved={() => void refreshRecovered()}
+            onOpenStep={openStep}
+            onRerunStep={(x) => {
+              setRerun(x);
+              setDraftSeq((n) => n + 1);
+            }}
           />
         ) : selected ? (
           <p className="muted">
@@ -256,6 +297,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
             </div>
           </div>
         )}
+        {validating && (
+          <ValidateProjectResults
+            problems={problems}
+            onOpen={openStep}
+            onClose={() => setValidating(false)}
+          />
+        )}
         {project.errors.length > 0 && (
           <ErrorList title="Project problems" errors={project.errors} />
         )}
@@ -264,25 +312,40 @@ export function Workspace({ project, onClose, onReload }: Props) {
         <BuilderPanel
           key={draftSeq}
           builder={builder}
-          draft={draft}
+          draft={rerun ? null : draft}
+          existing={rerun}
+          onCancelExisting={() => {
+            setRerun(null);
+            setDraftSeq((n) => n + 1);
+          }}
           selectedStepId={builder.relPath === selected ? stepId : null}
-          onAdded={(_test, id) => selectStep(id)}
+          onAdded={(_test, id) => {
+            selectStep(id);
+            setVarsSeq((n) => n + 1);
+          }}
           recording={
-            <BuilderRecording
-              builder={builder}
-              proposals={proposals}
-              offers={offers}
-              selectedStepId={builder.relPath === selected ? stepId : null}
-              onBuilder={setBuilder}
-              onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
-              onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
-              onAdded={(_test, id) => selectStep(id)}
-            />
+            <>
+              <BuilderRecording
+                builder={builder}
+                proposals={proposals}
+                offers={offers}
+                selectedStepId={builder.relPath === selected ? stepId : null}
+                onBuilder={setBuilder}
+                onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
+                onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
+                onAdded={(_test, id) => {
+                  selectStep(id);
+                  setVarsSeq((n) => n + 1);
+                }}
+              />
+              <VariablesPanel refreshKey={varsSeq} />
+            </>
           }
           onClose={() =>
             void window.saral.closeBuilder().then(() => {
               setBuilder(null);
               setDraft(null);
+              setRerun(null);
               setProposals([]);
               setOffers([]);
             })

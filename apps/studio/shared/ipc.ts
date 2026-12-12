@@ -3,7 +3,10 @@ import type {
   ComponentKind,
   ComponentMeta,
   Connection,
+  ConnectionOverride,
+  Environment,
   FileKind,
+  FrameScope,
   LayoutMeta,
   LayoutMode,
   ModelIssue,
@@ -14,7 +17,10 @@ import type {
   PicklistMeta,
   ReloadMode,
   Target,
+  ProjectProblem,
   TestCase,
+  Usage,
+  UsageQuery,
 } from '@saral/model';
 import type { LocatorCandidate } from '@saral/locators';
 import type { DraftStep, NavProposal } from '@saral/recorder';
@@ -30,13 +36,28 @@ export interface IpcContract {
   'project:pickAndOpen': { args: []; result: ProjectSnapshot | null };
   'project:open': { args: [root: string]; result: ProjectSnapshot };
   'project:pickAndCreate': { args: [name: string]; result: ProjectSnapshot | null };
+  /** Find Usages: steps (and connection / environment files) that reference a field or connection. */
+  /** Validate Project: schema and reference problems in every project file. */
+  'project:validate': { args: [root: string]; result: ProjectProblem[] };
+  'project:findUsages': { args: [root: string, query: UsageQuery]; result: Usage[] };
   'project:readTest': { args: [root: string, relPath: string]; result: ReadTestResult };
   'connection:list': { args: [root: string]; result: ConnectionDto[] };
   'connection:save': { args: [root: string, input: SaveConnectionInput]; result: ConnectionDto };
   'connection:delete': { args: [root: string, name: string]; result: null };
+  /** Password variables: store / remove a value in the OS keychain (ref `variables`). */
+  'secret:setPassword': { args: [key: string, value: string]; result: null };
+  'secret:deletePassword': { args: [key: string]; result: null };
+  /** Which of these Password variable keys have a keychain value. */
+  'secret:passwordStatus': { args: [keys: string[]]; result: Record<string, boolean> };
   'connection:test': { args: [root: string, name: string]; result: OrgInfoDto };
   'connection:authorizeWeb': { args: [root: string, name: string]; result: null };
   'connection:openBrowser': { args: [root: string, name: string]; result: OpenBrowserResult };
+  'environment:list': { args: [root: string]; result: EnvironmentDto[] };
+  /** Sets (or clears, with `null`) one connection's override in one environment file. */
+  'environment:saveOverride': {
+    args: [root: string, envPath: string, connection: string, override: unknown];
+    result: EnvironmentDto;
+  };
   /** Metadata channels take (root, connection name, �); the metadata cache opens on first use. */
   'metadata:status': { args: [root: string, conn: string]; result: MetadataStatusDto };
   'metadata:objects': { args: [root: string, conn: string]; result: ObjectSummary[] };
@@ -88,12 +109,14 @@ export interface IpcContract {
   'builder:setTest': { args: [relPath: string]; result: BuilderStateDto };
   'builder:close': { args: []; result: null };
   'builder:add': { args: [input: BuilderAddInput]; result: BuilderAddResult };
+  /** Re-run Step: replaces an existing `ui.action` in place (one undo entry), then runs it. */
+  'builder:rerun': { args: [input: BuilderRerunInput]; result: BuilderAddResult };
   'builder:testLocator': {
-    args: [target: Target, page: PageContext];
+    args: [target: Target, page: PageContext, frame: FrameScope | null];
     result: LocatorTestDto;
   };
   'builder:refreshLocators': {
-    args: [target: Target, page: PageContext];
+    args: [target: Target, page: PageContext, frame: FrameScope | null];
     result: LocatorCandidate[];
   };
   /** Accepted navigation proposal → `ui.navigate` or an empty `ui.pageContext` (not executed). */
@@ -109,7 +132,17 @@ export interface IpcContract {
   'builder:setRecordClicks': { args: [on: boolean]; result: BuilderStateDto };
   /** Where recorded clicks go: the step selected in the tree. */
   'builder:setCursor': { args: [stepId: string | null]; result: null };
+  /** Variables panel: the session's variables and the last step's output (secrets masked). */
+  'builder:variables': { args: []; result: BuilderVariablesDto };
 }
+
+export interface EnvironmentDto {
+  /** Project-relative path, e.g. `environments/uat.yaml`. */
+  path: string;
+  environment: Environment;
+}
+
+export type { ConnectionOverride };
 
 /** What the panel sends back for an accepted proposal (validated in main). */
 export interface AcceptNavInput {
@@ -146,12 +179,27 @@ export interface BuilderAddInput {
   run: boolean;
 }
 
+export interface BuilderRerunInput {
+  /** The step being edited; it keeps its id and place in the tree. */
+  stepId: string;
+  /** Edited `ui.action` step; validated in main. */
+  step: unknown;
+  /** Save & Run: execute through the engine after replacing. Save: replace only. */
+  run: boolean;
+}
+
 export interface BuilderAddResult {
   test: TestCase;
   stepId: string;
   /** Status line, e.g. "Done · field Lead.Status → selectionName in modal (picklist)". */
   status: string;
   passed: boolean | null;
+}
+
+export interface BuilderVariablesDto {
+  variables: { name: string; scope: string; value: unknown }[];
+  /** Output of the last step run with Add & Run or Save & Run; null before the first. */
+  lastOutput: { stepId: string; value: unknown } | null;
 }
 
 export interface LocatorTestDto {
@@ -320,12 +368,19 @@ export const bridgeChannels = {
   openProject: 'project:open',
   pickAndCreateProject: 'project:pickAndCreate',
   readTest: 'project:readTest',
+  findUsages: 'project:findUsages',
+  validateProject: 'project:validate',
   listConnections: 'connection:list',
   saveConnection: 'connection:save',
   deleteConnection: 'connection:delete',
+  setPasswordVariable: 'secret:setPassword',
+  deletePasswordVariable: 'secret:deletePassword',
+  passwordVariableStatus: 'secret:passwordStatus',
   testConnection: 'connection:test',
   authorizeConnection: 'connection:authorizeWeb',
   openMetadataExplorer: 'connection:openBrowser',
+  listEnvironments: 'environment:list',
+  saveEnvironmentOverride: 'environment:saveOverride',
   metadataStatus: 'metadata:status',
   metadataObjects: 'metadata:objects',
   metadataObject: 'metadata:object',
@@ -352,12 +407,14 @@ export const bridgeChannels = {
   builderSetTest: 'builder:setTest',
   closeBuilder: 'builder:close',
   builderAdd: 'builder:add',
+  builderRerun: 'builder:rerun',
   builderTestLocator: 'builder:testLocator',
   builderRefreshLocators: 'builder:refreshLocators',
   builderAcceptNav: 'builder:acceptNav',
   builderStoreRecordId: 'builder:storeRecordId',
   builderSetRecordClicks: 'builder:setRecordClicks',
   builderSetCursor: 'builder:setCursor',
+  builderVariables: 'builder:variables',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;

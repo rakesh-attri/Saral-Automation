@@ -2,6 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node", "electron-vite/node"],
+    // vitest.config.ts imports ../../vitest.shared.ts (Vite's native config loader needs the extension).
+    "allowImportingTsExtensions": true,
     // Workspace packages (locators, steps) include page-side code typed against the DOM.
     "lib": ["ES2022", "DOM"]
   },

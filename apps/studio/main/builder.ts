@@ -1,5 +1,11 @@
 import { join } from 'node:path';
-import { BuilderSession, isSaveDraft, type BuilderSessionOptions } from '@saral/engine';
+import {
+  BuilderSession,
+  browserFromEnv,
+  isSaveDraft,
+  profileName,
+  type BuilderSessionOptions,
+} from '@saral/engine';
 import type { LocatorCandidate } from '@saral/locators';
 import type { Page } from 'playwright';
 import type { MetadataService, SecretStore } from '@saral/metadata';
@@ -9,17 +15,21 @@ import {
   UiActionStepSchema,
   UiNavigateStepSchema,
   UiPageContextStepSchema,
+  applyOp,
   describeType,
+  findStep,
   ensureConnect,
   insertStep,
   insertTopLevel,
   newStepId,
   setStepOption,
+  type FrameScope,
   type PageContext,
   type Step,
   type Target,
   type TestCase,
   type UiPageContextStep,
+  type VariableValue,
 } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
 import { editsFromDraft, stepFromEdits } from '@saral/steps/builder';
@@ -30,6 +40,8 @@ import type {
   BuilderAddInput,
   BuilderAddResult,
   BuilderEvent,
+  BuilderRerunInput,
+  BuilderVariablesDto,
   BuilderStateDto,
   LocatorTestDto,
 } from '../shared/ipc';
@@ -43,10 +55,22 @@ export interface BuilderLike {
     pageStep: UiPageContextStep,
     step: Step,
   ): Promise<{ status: string; result: { status: string; output?: unknown } }>;
-  testLocator(target: Target, page: PageContext): Promise<LocatorTestDto>;
-  refreshLocators(target: Target, page: PageContext): Promise<LocatorCandidate[]>;
+  testLocator(
+    target: Target,
+    page: PageContext,
+    frame?: FrameScope | null,
+  ): Promise<LocatorTestDto>;
+  refreshLocators(
+    target: Target,
+    page: PageContext,
+    frame?: FrameScope | null,
+  ): Promise<LocatorCandidate[]>;
   setRecordClicks(on: boolean): Promise<void>;
   setVar(name: string, value: unknown): void;
+  /** Variables panel (optional in fakes). */
+  variables?(): { name: string; scope: string; value: unknown }[];
+  /** Test parameters into the session, Password variables from the keychain (optional in fakes). */
+  loadParameters?(params: Record<string, VariableValue>): Promise<void>;
   close(): Promise<void>;
   browser: { context: { on(event: 'close', cb: () => void): unknown } };
 }
@@ -71,6 +95,8 @@ interface Active {
   recordClicks: boolean;
   /** Insertion point for recorded clicks: last inserted or selected step. */
   cursor: string | null;
+  /** Output of the last step run in the session (Variables panel). */
+  lastOutput: { stepId: string; value: unknown } | null;
 }
 
 const VAR_NAME = /^[A-Za-z_]\w*$/;
@@ -92,7 +118,7 @@ export function createBuilderHost(deps: BuilderDeps) {
     recordClicks: a.recordClicks,
   });
   const need = (): Active => {
-    if (!active) throw new Error('The Builder is not running');
+    if (!active) throw new Error('The Saral Recorder is not running');
     return active;
   };
 
@@ -111,6 +137,13 @@ export function createBuilderHost(deps: BuilderDeps) {
       const a = need();
       return docs.edit(a.root, a.relPath, label, (test) => fn(a, test));
     });
+
+  /** The test's parameters into the session (Password variables read from the keychain). */
+  const loadParams = async (a: Active) => {
+    if (!a.session.loadParameters) return;
+    const test = await docs.read(a.root, a.relPath).catch(() => null);
+    if (test?.parameters) await a.session.loadParameters(test.parameters);
+  };
 
   /** Offers to store the saved record's id (default {LastRecordId}). */
   const offerSave = (stepId: string, object: string, recordId: string) => {
@@ -166,12 +199,20 @@ export function createBuilderHost(deps: BuilderDeps) {
       const connection = Object.values(project.connections).find((c) => c.name === conn);
       if (!connection) throw new Error(`Connection "${conn}" not found`);
       const metadata = await deps.metadata(root, conn);
+      // SARAL_BROWSER (CI, cross-browser runs) wins over the project's browser.
+      const browserName = browserFromEnv() ?? project.project?.browser.name;
       const session = await start({
         connection,
+        resolveConnection: async (n) => {
+          const c = Object.values(project.connections).find((x) => x.name === n);
+          if (!c) throw new Error(`Connection "${n}" not found`);
+          return c;
+        },
         secrets: deps.secrets,
         projectRoot: root,
         registry: builtinRegistry(),
-        userDataDir: join(deps.profileRoot, conn),
+        userDataDir: join(deps.profileRoot, profileName(conn, browserName)),
+        ...(browserName ? { browser: browserName } : {}),
         metadata,
         outDir: join(root, 'results', 'builder'),
         ...(deps.headless ? { headless: true } : {}),
@@ -187,6 +228,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         relPath: rel,
         recordClicks: false,
         cursor: null,
+        lastOutput: null,
       };
       active = a;
       session.browser.context.on('close', () => {
@@ -196,7 +238,14 @@ export function createBuilderHost(deps: BuilderDeps) {
         }
       });
       await this.ensureConnect();
+      await loadParams(a);
       return state(a);
+    },
+
+    /** Variables panel: the session's variables (secrets masked) and the last step's output. */
+    variables(): BuilderVariablesDto {
+      const a = need();
+      return { variables: a.session.variables?.() ?? [], lastOutput: a.lastOutput };
     },
 
     /** Every Builder test starts by connecting: inserts `ui.connect` when missing. */
@@ -273,9 +322,10 @@ export function createBuilderHost(deps: BuilderDeps) {
 
     state: (): BuilderStateDto | null => (active ? state(active) : null),
 
-    setTest(relPath: string): BuilderStateDto {
+    async setTest(relPath: string): Promise<BuilderStateDto> {
       const a = need();
       a.relPath = testRelPath(relPath);
+      await loadParams(a);
       return state(a);
     },
 
@@ -310,6 +360,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
         const out = done.result.output;
+        a.lastOutput = { stepId: r.stepId, value: out ?? null };
         if (
           passed &&
           typeof out === 'string' &&
@@ -321,8 +372,42 @@ export function createBuilderHost(deps: BuilderDeps) {
       });
     },
 
-    testLocator: (target: Target, page: PageContext) => need().session.testLocator(target, page),
-    refreshLocators: (target: Target, page: PageContext) =>
-      need().session.refreshLocators(target, page),
+    /**
+     * Re-run Step: replaces a `ui.action` step in place (one undo entry, id and position kept),
+     * then, for Save & Run, executes it in the open browser inside its UI Page Context.
+     */
+    rerun(input: BuilderRerunInput): Promise<BuilderAddResult> {
+      return serial(async (): Promise<BuilderAddResult> => {
+        const a = need();
+        const r = await docs.edit(a.root, a.relPath, `Re-run Step`, (test) => {
+          const at = findStep(test.steps, input.stepId);
+          if (!at) throw new Error(`Step ${input.stepId} is not in ${a.relPath}`);
+          if (at.step.type !== 'ui.action')
+            throw new Error(`Re-run Step edits UI Action steps, not ${describeType(at.step.type)}`);
+          const step = UiActionStepSchema.parse({ ...(input.step as object), id: input.stepId });
+          const next = applyOp(test, { kind: 'replace', id: input.stepId, step }).test;
+          const pageStep = findStep(next.steps, input.stepId)?.pageStep ?? null;
+          if (input.run && !pageStep)
+            throw new Error('Save & Run needs the step to be inside a UI Page Context');
+          return { test: next, step, pageStep };
+        });
+        a.cursor = input.stepId;
+        if (!input.run || !r.pageStep)
+          return { test: r.test, stepId: input.stepId, status: 'Saved', passed: null };
+        const done = await a.session.doStep(r.pageStep, r.step);
+        a.lastOutput = { stepId: input.stepId, value: done.result.output ?? null };
+        return {
+          test: r.test,
+          stepId: input.stepId,
+          status: done.status,
+          passed: done.result.status === 'passed',
+        };
+      });
+    },
+
+    testLocator: (target: Target, page: PageContext, frame: FrameScope | null = null) =>
+      need().session.testLocator(target, page, frame),
+    refreshLocators: (target: Target, page: PageContext, frame: FrameScope | null = null) =>
+      need().session.refreshLocators(target, page, frame),
   };
 }

@@ -7,7 +7,13 @@ export const group: StepExecutor<GroupStep> = {
   schema: GroupStepSchema,
   describe: (s) => `Group ${s.name}`,
   async execute(step, ctx) {
-    const { results, failed } = await ctx.runSteps(step.steps);
-    return { children: results, failed };
+    // Group scope: values stored at `group` scope are dropped when the group ends.
+    ctx.vars.pushFrame('group');
+    try {
+      const { results, failed } = await ctx.runSteps(step.steps);
+      return { children: results, failed };
+    } finally {
+      ctx.vars.popFrame('group');
+    }
   },
 };

@@ -133,7 +133,13 @@ function needsPage(step: Step): boolean {
 
 /** Whether the subtree changes or declares the page (never allowed inside a Page Context). */
 function changesPage(step: Step): boolean {
-  if (step.type === 'ui.pageContext' || step.type === 'ui.navigate' || step.type === 'ui.connect')
+  if (
+    step.type === 'ui.pageContext' ||
+    step.type === 'ui.navigate' ||
+    step.type === 'ui.connect' ||
+    step.type === 'ui.window' ||
+    step.type === 'ui.closeTabs'
+  )
     return true;
   if (step.type === 'group') return step.steps.some(changesPage);
   return false;
@@ -144,7 +150,7 @@ function placementError(steps: Step[], ancestors: Step[]): string | null {
   const inPage = ancestors.some((a) => a.type === 'ui.pageContext');
   if (!inPage && steps.some(needsPage)) return 'UI actions must stay inside a Page Context step';
   if (inPage && steps.some(changesPage))
-    return 'Page Context, Navigate and Connect steps cannot go inside a Page Context step';
+    return 'Page Context, Navigate, Connect and Window steps cannot go inside a Page Context step';
   return null;
 }
 
@@ -411,10 +417,40 @@ const TYPE_TITLES: Record<StepType, string> = {
   'sf.delete': 'Salesforce Delete',
   setValues: 'Set Values',
   assert: 'Assert',
+  sleep: 'Sleep',
+  'ui.dialog': 'Handle Dialog',
+  waitUntil: 'Wait until',
+  'ui.pageMessage': 'Page Message',
+  'ui.window': 'UI Window',
+  'ui.closeTabs': 'Close Console Tabs',
 };
 
 export function describeType(type: StepType): string {
   return TYPE_TITLES[type];
+}
+
+/**
+ * Field drop (Metadata Explorer → step tree): where a `ui.action` on `object`'s field goes for a
+ * drop on `to`. It must land inside a UI Page Context for the same object: a drop on such a
+ * container (any position) goes inside it at the end; a drop on a step inside one stays where it
+ * is. Anything else is refused with the reason shown on the drop guide.
+ */
+export function fieldDropTarget(
+  test: TestCase,
+  object: string,
+  to: DropTarget,
+): { to: DropTarget } | { problem: string } {
+  const want = `Drop ${object} fields into a ${object} UI Page Context`;
+  if (to.refId === null) return { problem: want };
+  const ref = locate(test.steps, to.refId);
+  if (!ref) return { problem: want };
+  const chain = [...ref.ancestors, ref.step];
+  const pc = [...chain].reverse().find((s) => s.type === 'ui.pageContext');
+  if (!pc || pc.type !== 'ui.pageContext') return { problem: want };
+  if ((pc.page.object ?? '').toLowerCase() !== object.toLowerCase())
+    return { problem: `${want} (this one is for ${pc.page.object ?? pc.page.kind})` };
+  if (pc === ref.step) return { to: { refId: pc.id, position: 'inside' } };
+  return { to };
 }
 
 /** Connection and page around an insertion point, for palette defaults. */
@@ -471,6 +507,12 @@ export function defaultStep(
     'sf.delete': { connection, object: 'Account', ids: '{LastRecordId}' },
     setValues: { values: [{ name: 'myVariable', expr: '' }] },
     assert: { actual: '{myVariable}', op: 'equals', expected: '' },
+    sleep: { ms: 1000 },
+    'ui.dialog': { response: 'accept' },
+    waitUntil: { condition: '{myVariable}', attempts: 10, intervalMs: 1000 },
+    'ui.pageMessage': { source: 'toast', op: 'contains', expected: 'was created' },
+    'ui.window': { action: 'newest' },
+    'ui.closeTabs': { connection, scope: 'all' },
   };
   return StepSchema.parse({ id, type, ...input[type] });
 }

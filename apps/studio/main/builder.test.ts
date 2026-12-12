@@ -126,6 +126,38 @@ describe('Builder host', () => {
     expect(yaml).toContain('field: Company');
     expect(yaml).not.toMatch(/xpath|css=|data-target-selection-name/);
 
+    // Re-run Step: the Company step is replaced in place (same id and position), as one undo
+    // entry, and runs in the same session inside its UI Page Context.
+    const before = b.test;
+    const company = b.stepId;
+    const edited = { ...field('Company'), value: { type: 'text', expr: 'Acme 2' } };
+    const rr = await h['builder:rerun']({ stepId: company, step: edited, run: true });
+    expect(rr).toMatchObject({ stepId: company, passed: true });
+    expect(doStep).toHaveBeenCalledTimes(2);
+    const [pageStep, ran] = doStep.mock.calls[1] as unknown as [UiPageContextStep, { id: string }];
+    expect(pageStep.type).toBe('ui.pageContext');
+    expect(ran).toMatchObject({ id: company, value: { expr: 'Acme 2' } });
+    const ids = (t: typeof before) =>
+      JSON.stringify(t.steps, (k, v: unknown) => (k === 'value' ? undefined : v));
+    expect(ids(rr.test)).toBe(ids(before));
+    const undoRerun = await h['doc:undo'](root, rel);
+    expect(undoRerun.redoLabel).toBe('Re-run Step');
+    expect(JSON.stringify(undoRerun.test)).not.toContain('Acme 2');
+    await h['doc:redo'](root, rel);
+    expect(await h['builder:variables']()).toMatchObject({
+      lastOutput: { stepId: company },
+    });
+    const saveOnly = await h['builder:rerun']({
+      stepId: company,
+      step: field('Company'),
+      run: false,
+    });
+    expect(saveOnly).toMatchObject({ status: 'Saved', passed: null });
+    expect(doStep).toHaveBeenCalledTimes(2);
+    await expect(
+      h['builder:rerun']({ stepId: rr.test.steps[0]?.id ?? '', step: field('Company'), run: true }),
+    ).rejects.toThrow(/UI Action/);
+
     await expect(
       h['builder:add']({
         step: { bad: 1 },
@@ -186,6 +218,7 @@ describe('Builder host', () => {
         action: 'click',
         pageContext: page,
         subContext: [],
+        frame: null,
         target: { kind: 'sfButton', object: 'Lead', name },
         field: null,
         picklistValues: [],
@@ -265,6 +298,6 @@ describe('Builder host', () => {
     await expect(host.launch(root, 'Nope', 'tests/lead/CreateLead.test.yaml')).rejects.toThrow(
       /not found/,
     );
-    expect(() => host.setTest('tests/a.test.yaml')).toThrow(/not running/);
+    await expect(host.setTest('tests/a.test.yaml')).rejects.toThrow(/not running/);
   });
 });

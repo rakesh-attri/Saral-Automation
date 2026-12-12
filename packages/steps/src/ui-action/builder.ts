@@ -1,4 +1,4 @@
-import type { AssertOp, Interaction, PageContext, Target } from '@saral/model';
+import type { AssertOp, FrameScope, Interaction, PageContext, Target } from '@saral/model';
 import type { DraftStep, DraftTarget, ValueType } from '@saral/recorder';
 
 /** Interactions that take a value input. */
@@ -55,11 +55,17 @@ export interface BuilderEdits {
   /** Force a new Page Context wrapper instead of reusing the current one. */
   wrap: boolean;
   target: Target;
+  /** Frame scope the element was captured in; null = top page. */
+  frame: FrameScope | null;
   interaction: Interaction;
   valueType: ValueType;
   value: string;
   assertOp: AssertOp;
   expected: string;
+  /** Compare operators modifiers: text operators ignore case; numbers read in this locale. */
+  assertIgnoreCase: boolean;
+  /** Empty = default (`en-US`). */
+  assertLocale: string;
   attribute: string;
   menuItem: string;
   flags: { leaveField: boolean; pressEnter: boolean; typeSlowly: boolean; clearBeforeSet: boolean };
@@ -90,11 +96,14 @@ export function editsFromDraft(d: DraftStep): BuilderEdits | null {
     pageContext: d.pageContext,
     wrap: false,
     target: d.target,
+    frame: d.frame,
     interaction: d.interaction,
     valueType: d.valueType,
     value: d.interaction === 'assert' ? '' : (d.value ?? ''),
     assertOp: 'equals',
     expected: d.interaction === 'assert' ? (d.value ?? '') : '',
+    assertIgnoreCase: false,
+    assertLocale: '',
     attribute: 'visible',
     menuItem: '',
     flags: { leaveField: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
@@ -130,6 +139,7 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
     target: e.target,
     interaction: e.interaction,
   };
+  if (e.frame) step['frame'] = e.frame;
   if (VALUE_INTERACTIONS.includes(e.interaction))
     step['value'] = {
       type: e.interaction === 'selectByPosition' ? 'index' : e.valueType,
@@ -140,6 +150,8 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
       op: e.assertOp,
       ...(e.assertOp === 'empty' || e.assertOp === 'notEmpty' ? {} : { expected: e.expected }),
       ...(e.options.saveTo ? { saveTo: e.options.saveTo } : {}),
+      ...(e.assertIgnoreCase ? { ignoreCase: true } : {}),
+      ...(e.assertLocale.trim() ? { locale: e.assertLocale.trim() } : {}),
     };
   if (e.interaction === 'readAttribute' || e.interaction === 'assertState')
     step['attribute'] = e.attribute;
@@ -176,6 +188,29 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
   if (o.highlight) options['highlight'] = true;
   if (Object.keys(options).length) step['options'] = options;
   return step;
+}
+
+/** A field dragged from the Metadata Explorer (Field drop). */
+export interface FieldDrop {
+  object: string;
+  field: string;
+  /** Value type from the field's data type (`valueTypeOfField`). */
+  valueType: ValueType;
+}
+
+/**
+ * The `ui.action` a Field drop creates: set the field (semantic target only, no selector), with
+ * an empty value to fill in. Read-only fields get a read instead.
+ */
+export function fieldDropStep(d: FieldDrop, id: string, editable = true): Record<string, unknown> {
+  return {
+    id,
+    type: 'ui.action',
+    target: { kind: 'sfField', object: d.object, field: d.field, section: null },
+    ...(editable
+      ? { interaction: 'set', value: { type: d.valueType, expr: '' } }
+      : { interaction: 'read' }),
+  };
 }
 
 export { actionValueType, valueTypeOfField, withInteraction, withValueType } from './edit';

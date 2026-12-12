@@ -1,0 +1,4 @@
+# Uses the Salesforce CLI session for alias "saral-dev" (sf org login web --alias saral-dev).
+name: AdminDev
+auth: sfCli
+alias: saral-dev

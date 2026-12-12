@@ -1,5 +1,6 @@
 import type { FieldMeta } from '@saral/model';
-import type { Locator, Page } from 'playwright';
+import type { Locator } from 'playwright';
+import { topPage, type Surface } from './frame';
 import {
   formatNumber,
   formatPattern,
@@ -24,7 +25,8 @@ export type AdapterKind =
   | 'richtext';
 
 export interface AdapterContext {
-  page: Page;
+  /** The page, or the step's frame (Frame scope). Keyboard: `topPage(c.page)`. */
+  page: Surface;
   resolved: Resolved;
   locale: LocaleInfo;
   timeoutMs: number;
@@ -41,6 +43,8 @@ export interface FieldAdapter {
   clear(c: AdapterContext): Promise<void>;
   read(c: AdapterContext): Promise<string>;
   selectByPosition?(c: AdapterContext, index: number): Promise<string>;
+  /** Picklists: the option labels the control offers now (`--None--` left out). */
+  options?(c: AdapterContext): Promise<string[]>;
 }
 
 /** Element inside the host matching `sel` — or the host itself when the strategy returned the control. */
@@ -151,6 +155,19 @@ const picklist: FieldAdapter = {
     const exact = opt.filter({ has: c.page.getByText(label, { exact: true }) });
     await ((await exact.count()) > 0 ? exact : opt).first().click({ timeout: c.timeoutMs });
   },
+  async options(c) {
+    await openCombo(c);
+    const opts = options(c);
+    let labels: string[];
+    const until = Date.now() + c.timeoutMs;
+    do {
+      labels = await deepTexts(opts);
+      if (labels.some((t) => t && !NONE.test(t))) break;
+      await c.page.waitForTimeout(150);
+    } while (Date.now() < until);
+    await topPage(c.page).keyboard.press('Escape');
+    return labels.filter((t) => t && !NONE.test(t));
+  },
   async selectByPosition(c, index) {
     await openCombo(c);
     const opts = options(c);
@@ -173,12 +190,12 @@ const picklist: FieldAdapter = {
     const combo = await openCombo(c);
     if (await typeable(combo)) {
       await combo.fill('');
-      await c.page.keyboard.press('Escape');
+      await topPage(c.page).keyboard.press('Escape');
       return;
     }
     const none = options(c).filter({ hasText: NONE });
     if ((await none.count()) > 0) await none.first().click({ timeout: c.timeoutMs });
-    else await c.page.keyboard.press('Escape');
+    else await topPage(c.page).keyboard.press('Escape');
   },
   async read(c) {
     const combo = control(c, COMBO);

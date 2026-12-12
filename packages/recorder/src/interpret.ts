@@ -1,7 +1,15 @@
-import { listCandidates, type LocatorCandidate, type MetadataSource } from '@saral/locators';
+import {
+  findFrame,
+  framePath,
+  listCandidates,
+  type LocatorCandidate,
+  type MetadataSource,
+  type Surface,
+} from '@saral/locators';
 import type {
   ActionMeta,
   FieldMeta,
+  FrameScope,
   Interaction,
   PageContext,
   PicklistMeta,
@@ -25,6 +33,8 @@ export interface DraftStep {
   pageContext: PageContext;
   /** Breadcrumbs for Element Tree: modal / related list / frame. */
   subContext: string[];
+  /** Frame scope when the element was captured inside a frame; null on the top page. */
+  frame: FrameScope | null;
   target: DraftTarget;
   field: FieldMeta | null;
   picklistValues: string[];
@@ -187,11 +197,14 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
   const subContext: string[] = [];
   if (c.modal) subContext.push(`Modal: ${c.modal.title || '(untitled)'}`);
   if (c.relatedList) subContext.push(`Related list: ${c.relatedList.title}`);
-  if (c.frameUrl !== c.url) subContext.push(`Frame: ${new URL(c.frameUrl).pathname}`);
+  const frame: FrameScope | null = c.frameUrl !== c.url ? { url: framePath(c.frameUrl) } : null;
+  if (frame) subContext.push(`Frame: ${frame.url}`);
 
+  let surface: Surface | undefined = opts.page;
+  if (opts.page && frame) surface = await findFrame(opts.page, frame, 2000).catch(() => undefined);
   const locatorCandidates =
-    opts.page && (target.kind === 'sfField' || target.kind === 'sfButton')
-      ? await listCandidates(target, pageContext, opts.page, md ? { metadata: md } : {}).catch(
+    surface && (target.kind === 'sfField' || target.kind === 'sfButton')
+      ? await listCandidates(target, pageContext, surface, md ? { metadata: md } : {}).catch(
           () => [],
         )
       : [];
@@ -203,6 +216,7 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     action: c.action,
     pageContext,
     subContext,
+    frame,
     target,
     field,
     picklistValues,

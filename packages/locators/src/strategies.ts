@@ -1,4 +1,5 @@
-import type { Locator, Page } from 'playwright';
+import type { Locator } from 'playwright';
+import type { Surface } from './frame';
 import type { PageObjectResolver, StrategyName } from './types';
 
 /** Layout-item host elements across LWC record forms, Dynamic Forms and older Aura forms. */
@@ -37,7 +38,7 @@ export function compoundKey(field: string): string | null {
 }
 
 export interface StrategyInput {
-  page: Page;
+  page: Surface;
   scope: Locator;
   object: string;
   field: string;
@@ -115,7 +116,7 @@ export const FIELD_CHAIN: [StrategyName, Candidate[]][] = [
 ];
 
 export interface ButtonInput {
-  page: Page;
+  page: Surface;
   scope: Locator;
   name: string;
   pageObject?: PageObjectResolver | undefined;
@@ -126,7 +127,12 @@ export const BUTTON_CHAIN: [StrategyName, ButtonCandidate[]][] = [
   [
     'buttonName',
     [
-      (i) => i.scope.locator(`button[name="${css(i.name)}"]`),
+      (i) =>
+        i.scope.locator(
+          ['button', 'input[type="button"]', 'input[type="submit"]']
+            .map((t) => `${t}[name="${css(i.name)}"]`)
+            .join(', '),
+        ),
       (i) => i.scope.locator(`[data-target-selection-name$=".${css(i.name)}"] button`),
     ],
   ],

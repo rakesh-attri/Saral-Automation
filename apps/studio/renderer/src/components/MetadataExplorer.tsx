@@ -8,11 +8,18 @@ import type {
   ObjectSummary,
 } from '@saral/model';
 import type { MetadataStatusDto, ReloadResultDto, SearchHitDto } from '../../../shared/ipc';
+import type { Usage } from '@saral/model';
+import { valueTypeOfField, type FieldDrop } from '@saral/steps/builder';
+import { endFieldDrag, startFieldDrag } from '../fieldDrag';
 import { ElementInfo } from './ElementInfo';
 import { ReloadCacheDialog } from './ReloadCacheDialog';
 
 interface Props {
   root: string;
+  /** Docked beside the test editor: the tree only (no detail pane), for Field drops. */
+  docked?: boolean;
+  /** Find Usages result clicked: open that file, with the step selected. */
+  onOpenStep?: ((path: string, stepId: string | null) => void) | undefined;
 }
 
 type Detail =
@@ -75,10 +82,38 @@ function Branch({
   );
 }
 
-function Leaf({ label, sub, onClick }: { label: string; sub?: string; onClick: () => void }) {
+function Leaf({
+  label,
+  sub,
+  onClick,
+  drag,
+  onMenu,
+}: {
+  label: string;
+  sub?: string;
+  onClick: () => void;
+  /** Field drop: the field this leaf drags onto the step tree. */
+  drag?: FieldDrop;
+  /** Right-click (Find Usages). */
+  onMenu?: (x: number, y: number) => void;
+}) {
   return (
     <li>
-      <button className="node" onClick={onClick}>
+      <button
+        className="node"
+        onClick={onClick}
+        draggable={!!drag}
+        onDragStart={drag ? (e) => startFieldDrag(e.dataTransfer, drag) : undefined}
+        onDragEnd={drag ? () => endFieldDrag() : undefined}
+        onContextMenu={
+          onMenu
+            ? (e) => {
+                e.preventDefault();
+                onMenu(e.clientX, e.clientY);
+              }
+            : undefined
+        }
+      >
         {label}
         {sub && <span className="muted"> {sub}</span>}
       </button>
@@ -86,7 +121,12 @@ function Leaf({ label, sub, onClick }: { label: string; sub?: string; onClick: (
   );
 }
 
-export function MetadataExplorer({ root }: Props) {
+export function MetadataExplorer({ root, docked = false, onOpenStep }: Props) {
+  /** Right-click menu on a field: Find Usages. */
+  const [menu, setMenu] = useState<{ x: number; y: number; object: string; field: string } | null>(
+    null,
+  );
+  const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
   const [conns, setConns] = useState<string[]>([]);
   const [conn, setConn] = useState<string | null>(null);
   const [status, setStatus] = useState<MetadataStatusDto | null>(null);
@@ -131,13 +171,17 @@ export function MetadataExplorer({ root }: Props) {
     [root, conn],
   );
 
+  /** The query the current `hits` answer (the hint waits for the answer). */
+  const [searched, setSearched] = useState('');
   useEffect(() => {
     if (!conn || !query.trim()) return;
     let live = true;
     const t = setTimeout(() => {
-      void window.saral
-        .metadataSearch(root, conn, query)
-        .then((h) => live && setHits(h.filter((x) => x.kind === 'field')));
+      void window.saral.metadataSearch(root, conn, query).then((h) => {
+        if (!live) return;
+        setHits(h.filter((x) => x.kind === 'field'));
+        setSearched(query);
+      });
     }, 150);
     return () => {
       live = false;
@@ -165,6 +209,23 @@ export function MetadataExplorer({ root }: Props) {
     );
   const c = conn;
 
+  const findFieldUsages = (object: string, field: string) => {
+    setMenu(null);
+    const title = `${object}.${field}`;
+    setUsages({ title, list: null });
+    window.saral
+      .findUsages(root, { kind: 'field', object, field })
+      .then((list) => setUsages({ title, list }))
+      .catch((e: unknown) => setError(errText(e)));
+  };
+  const fieldMenu = (object: string, field: string) => (x: number, y: number) =>
+    setMenu({ x, y, object, field });
+  const drag = (object: string, field: string, dataType: string): FieldDrop => ({
+    object,
+    field,
+    valueType: valueTypeOfField({ dataType }),
+  });
+
   const showField = async (object: string, field: string) => {
     const o = await window.saral.metadataObject(root, c, object);
     const f = o.fields.find((x) => x.apiName === field);
@@ -188,6 +249,8 @@ export function MetadataExplorer({ root }: Props) {
                     label={f.label}
                     sub={`${f.apiName} · ${f.dataType}`}
                     onClick={() => setDetail({ kind: 'field', object: meta, field: f })}
+                    drag={drag(meta.apiName, f.apiName, f.dataType)}
+                    onMenu={fieldMenu(meta.apiName, f.apiName)}
                   />
                 ))
               }
@@ -271,7 +334,7 @@ export function MetadataExplorer({ root }: Props) {
 
   const warm = status?.warmUp;
   return (
-    <div className="metadata-explorer">
+    <div className={`metadata-explorer${docked ? ' docked' : ''}`} aria-label="Metadata Explorer">
       <div className="metadata-explorer-tree">
         <div className="toolbar">
           <select
@@ -286,7 +349,7 @@ export function MetadataExplorer({ root }: Props) {
               <option key={n}>{n}</option>
             ))}
           </select>
-          <button onClick={() => setReloadOpen(true)}>Reload Cache…</button>
+          <button onClick={() => setReloadOpen(true)}>Sync Metadata…</button>
         </div>
         {status && (
           <p className="muted small">
@@ -311,10 +374,18 @@ export function MetadataExplorer({ root }: Props) {
                   label={`${h.object}.${h.label}`}
                   sub={`${h.field} · ${h.dataType}`}
                   onClick={() => void showField(h.object, h.field)}
+                  drag={drag(h.object, h.field, h.dataType)}
+                  onMenu={fieldMenu(h.object, h.field)}
                 />
               ) : null,
             )}
           </ul>
+        )}
+        {query.trim() && searched === query && hits.length === 0 && (
+          <p className="muted" role="note" aria-label="Search hint">
+            No field matches. Fields are searched in the objects opened so far; to search another
+            object, start with the object name, e.g. &quot;Lead Status&quot;.
+          </p>
         )}
         <ul className="tree" aria-label="Org metadata">
           {objects === null && !error ? (
@@ -370,32 +441,61 @@ export function MetadataExplorer({ root }: Props) {
           ))}
         </ul>
       </div>
-      <div className="metadata-explorer-detail">
-        {detail?.kind === 'field' && (
-          <ElementInfo
-            key={`${detail.object.apiName}.${detail.field.apiName}`}
-            root={root}
-            conn={c}
-            object={detail.object}
-            field={detail.field}
-          />
-        )}
-        {detail?.kind === 'layout' && <LayoutView layout={detail.layout} />}
-        {detail?.kind === 'info' && (
-          <div>
-            <h3>{detail.title}</h3>
-            <dl>
-              {detail.rows.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        )}
-        {!detail && <p className="muted">Select a field, layout or component.</p>}
-      </div>
+      {menu && (
+        <div className="menu-backdrop" onClick={() => setMenu(null)}>
+          <ul
+            role="menu"
+            aria-label="Field menu"
+            className="context-menu"
+            style={{ left: menu.x, top: menu.y }}
+          >
+            <li role="menuitem" onClick={() => findFieldUsages(menu.object, menu.field)}>
+              Find Usages
+            </li>
+          </ul>
+        </div>
+      )}
+      {usages && (
+        <UsageList
+          title={usages.title}
+          list={usages.list}
+          onClose={() => setUsages(null)}
+          onOpen={onOpenStep}
+        />
+      )}
+      {!docked && (
+        <div className="metadata-explorer-detail">
+          {detail?.kind === 'field' && (
+            <ElementInfo
+              key={`${detail.object.apiName}.${detail.field.apiName}`}
+              root={root}
+              conn={c}
+              object={detail.object}
+              field={detail.field}
+            />
+          )}
+          {detail?.kind === 'layout' && <LayoutView layout={detail.layout} />}
+          {detail?.kind === 'info' && (
+            <div>
+              <h3>{detail.title}</h3>
+              <dl>
+                {detail.rows.map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+          {!detail && (
+            <p className="muted">
+              Select a field, layout or component. Drag a field onto a test&apos;s UI Page Context,
+              or right-click it for Find Usages.
+            </p>
+          )}
+        </div>
+      )}
       {reloadOpen && (
         <ReloadCacheDialog
           root={root}
@@ -444,5 +544,52 @@ function LayoutView({ layout }: { layout: LayoutMeta }) {
         </section>
       ))}
     </div>
+  );
+}
+
+/** Find Usages results; a click opens the test with the step selected. */
+export function UsageList({
+  title,
+  list,
+  onClose,
+  onOpen,
+}: {
+  title: string;
+  list: Usage[] | null;
+  onClose: () => void;
+  onOpen?: ((path: string, stepId: string | null) => void) | undefined;
+}) {
+  return (
+    <section className="usages" aria-label={`Usages of ${title}`}>
+      <header>
+        <strong>Usages of {title}</strong>
+        {list && <span className="muted"> · {list.length}</span>}
+        <span className="spacer" />
+        <button onClick={onClose}>Close</button>
+      </header>
+      {list === null ? (
+        <p className="muted">Searching…</p>
+      ) : list.length === 0 ? (
+        <p className="muted">No test, connection or environment references it.</p>
+      ) : (
+        <ul>
+          {list.map((u, i) => (
+            <li key={`${u.path}:${u.stepId ?? ''}:${i}`}>
+              <button
+                className="node"
+                disabled={!onOpen}
+                onClick={() => onOpen?.(u.path, u.stepId)}
+              >
+                {u.path}
+                {u.stepId && <code> {u.stepId}</code>} · {u.what}
+                {u.trail.length > 0 && (
+                  <span className="muted small"> ({u.trail.join(' › ')})</span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

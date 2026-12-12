@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Step } from '@saral/model';
+import type { Step, VariableScope } from '@saral/model';
 import type { RunContext } from './context';
 import type { StepResult, StepError } from './result';
 import { runWait } from './waits';
@@ -44,6 +44,7 @@ type Common = {
     retries: 'inherit' | number;
     disabled: boolean;
     saveTo?: string | undefined;
+    saveScope?: VariableScope | undefined;
   };
 };
 
@@ -83,7 +84,7 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
   const result: StepResult = {
     id: step.id,
     type: step.type,
-    label: label(step, ctx),
+    label: ctx.redact(label(step, ctx)),
     status: 'passed',
     startedAt: startedAt.toISOString(),
     durationMs: 0,
@@ -127,50 +128,68 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
     });
   };
 
-  if (shot === 'beforeAfter') await screenshot(ctx, step, 'before', result.screenshots);
-  for (let attempt = 1; ; attempt++) {
-    result.attempts = attempt;
-    try {
-      await waitFor('before');
-      const run = executor.execute(step, ctx);
-      const outcome = (isContainer ? await run : await withTimeout(run, timeoutMs)) ?? {};
-      if (outcome.children) result.children = outcome.children;
-      if (outcome.output !== undefined) {
-        result.output = outcome.output;
-        if (c.options?.saveTo) ctx.setVar(c.options.saveTo, outcome.output);
-      }
-      if (outcome.failed) {
-        result.status = 'failed';
-        result.error = { name: 'ChildStepFailed', message: 'A child step failed' };
-        break;
-      }
-      await waitFor('after');
-      result.status = 'passed';
-      delete result.error;
-      break;
-    } catch (e) {
-      result.status = 'failed';
-      result.error = toError(e, ctx);
-      if (attempt > retries) break;
-      ctx.log(`${step.id}: attempt ${attempt} failed (${result.error.message}); retrying`);
-      await sleep(ctx.settings.retryDelayMs);
-    }
+  // Step scope: a frame that lives while this step runs.
+  ctx.vars.pushFrame('step');
+  try {
+    await attempts();
+  } finally {
+    ctx.vars.popFrame('step');
   }
-  if (
-    shot === 'always' ||
-    shot === 'beforeAfter' ||
-    (shot === 'onFailure' && result.status === 'failed' && !isContainer)
-  )
-    await screenshot(
-      ctx,
-      step,
-      result.status === 'failed' ? 'failure' : 'after',
-      result.screenshots,
-    );
   return finish();
+
+  async function attempts(): Promise<void> {
+    if (shot === 'beforeAfter') await screenshot(ctx, step, 'before', result.screenshots);
+    for (let attempt = 1; ; attempt++) {
+      result.attempts = attempt;
+      try {
+        await waitFor('before');
+        const run = executor.execute(step, ctx);
+        const outcome = (isContainer ? await run : await withTimeout(run, timeoutMs)) ?? {};
+        // A dialog this step raised did not match its Handle Dialog step.
+        const dialogError = isContainer ? null : ctx.takeDialogError();
+        if (dialogError) throw dialogError;
+        if (outcome.children) result.children = outcome.children;
+        if (outcome.output !== undefined) {
+          // Password variables never reach results; saveTo keeps the real value.
+          result.output = ctx.redactValue(outcome.output);
+          if (c.options?.saveTo)
+            ctx.setVar(c.options.saveTo, outcome.output, c.options.saveScope ?? 'test');
+        }
+        if (outcome.failed) {
+          result.status = 'failed';
+          result.error = { name: 'ChildStepFailed', message: 'A child step failed' };
+          break;
+        }
+        await waitFor('after');
+        result.status = 'passed';
+        delete result.error;
+        break;
+      } catch (e) {
+        result.status = 'failed';
+        result.error = toError((isContainer ? null : ctx.takeDialogError()) ?? e, ctx);
+        if (attempt > retries) break;
+        ctx.log(`${step.id}: attempt ${attempt} failed (${result.error.message}); retrying`);
+        await sleep(ctx.settings.retryDelayMs);
+      }
+    }
+    if (
+      shot === 'always' ||
+      shot === 'beforeAfter' ||
+      (shot === 'onFailure' && result.status === 'failed' && !isContainer)
+    )
+      await screenshot(
+        ctx,
+        step,
+        result.status === 'failed' ? 'failure' : 'after',
+        result.screenshots,
+      );
+  }
 }
 
-/** Runs steps in order; stops at the first failure unless the step has `continueOnFail`. */
+/**
+ * Runs steps in order; stops at the first failure unless the step has `continueOnFail` or the
+ * test's error mode is `continue` (the test still fails).
+ */
 export async function runSteps(
   steps: Step[],
   ctx: RunContext,
@@ -182,7 +201,7 @@ export async function runSteps(
     results.push(r);
     if (r.status === 'failed') {
       failed = true;
-      if (!(step as Step & Common).options?.continueOnFail) break;
+      if (!(step as Step & Common).options?.continueOnFail && ctx.onError !== 'continue') break;
     }
   }
   return { results, failed };

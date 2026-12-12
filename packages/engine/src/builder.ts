@@ -1,7 +1,24 @@
 import { mkdir } from 'node:fs/promises';
 import { connect, redact, type MetadataService, type SecretStore } from '@saral/metadata';
-import { listCandidates, resolve, type LocatorCandidate, type StrategyName } from '@saral/locators';
-import type { Connection, PageContext, Step, Target, UiPageContextStep } from '@saral/model';
+import {
+  findFrame,
+  listCandidates,
+  resolve,
+  type LocatorCandidate,
+  type StrategyName,
+  type Surface,
+} from '@saral/locators';
+import type {
+  BrowserName,
+  Connection,
+  FrameScope,
+  PageContext,
+  Step,
+  Target,
+  UiPageContextStep,
+  VariableScope,
+  VariableValue,
+} from '@saral/model';
 import { activeScope } from '@saral/locators';
 import {
   attachRecorder,
@@ -15,7 +32,8 @@ import {
 } from '@saral/recorder';
 import type { Page } from 'playwright';
 import { launchLoggedIn, type LoggedInBrowser } from './browser';
-import { RunContext } from './context';
+import { MissingPassword, RunContext } from './context';
+import { launchAsUser, resolveRunAsUser } from './runAs';
 import type { ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
@@ -23,6 +41,8 @@ import { runStep, runSteps } from './runner';
 
 export interface BuilderSessionOptions {
   connection: Connection;
+  /** Other connections by name (a Run as user connection's admin connection). */
+  resolveConnection?: (name: string) => Promise<Connection>;
   secrets: SecretStore;
   projectRoot: string;
   registry: ExecutorRegistry;
@@ -31,6 +51,8 @@ export interface BuilderSessionOptions {
   /** Open metadata cache for the connection (shared with Studio's Metadata Explorer). */
   metadata: MetadataService;
   headless?: boolean;
+  /** Browser to launch; default `chromium`. */
+  browser?: BrowserName;
   startPath?: string;
   outDir: string;
   functions?: Record<string, ExprFunction>;
@@ -83,6 +105,13 @@ export interface LocatorTest {
  * run context so "Add & Run" executes steps through the engine in the same browser and variables
  * persist between steps.
  */
+/** One row of the Variables panel. */
+export interface SessionVariable {
+  name: string;
+  scope: VariableScope;
+  value: unknown;
+}
+
 export class BuilderSession {
   readonly browser: LoggedInBrowser;
   readonly ctx: RunContext;
@@ -92,6 +121,8 @@ export class BuilderSession {
   private busyUntil = 0;
   private busy = false;
   private lastActionAt = 0;
+  /** A recorded click whose interpretation has not finished yet. */
+  private clickInFlight: Promise<void> | null = null;
   private nav: NavState | null = null;
   private navTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
@@ -110,18 +141,40 @@ export class BuilderSession {
   }
 
   static async start(opts: BuilderSessionOptions): Promise<BuilderSession> {
-    const { session } = await connect(opts.connection, opts.secrets, {
-      projectRoot: opts.projectRoot,
-    });
+    const resolveConnection = async (n: string): Promise<Connection> => {
+      if (n === opts.connection.name) return opts.connection;
+      if (!opts.resolveConnection) throw new Error(`Connection "${n}" is not available`);
+      return opts.resolveConnection(n);
+    };
     await mkdir(opts.userDataDir, { recursive: true });
-    const browser = await launchLoggedIn(session, {
+    const launch = {
       userDataDir: opts.userDataDir,
       headless: opts.headless ?? false,
+      ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.startPath ? { startPath: opts.startPath } : {}),
-    });
+    };
+    let browser: LoggedInBrowser;
+    let token: string;
+    if (opts.connection.auth === 'runAs') {
+      // Saral Recorder as another user: sign in through the admin connection, then log in as.
+      const admin = await connect(
+        await resolveConnection(opts.connection.runAs.via),
+        opts.secrets,
+        { projectRoot: opts.projectRoot },
+      );
+      const target = await resolveRunAsUser(admin.conn, opts.connection.runAs);
+      browser = await launchAsUser(admin, target, launch);
+      token = admin.session.accessToken;
+    } else {
+      const { session } = await connect(opts.connection, opts.secrets, {
+        projectRoot: opts.projectRoot,
+      });
+      browser = await launchLoggedIn(session, launch);
+      token = session.accessToken;
+    }
     const name = opts.connection.name;
     const ctx = new RunContext({
-      test: { id: 't_builder', name: 'Builder', tags: [], steps: [] },
+      test: { id: 't_builder', name: 'Saral Recorder', tags: [], steps: [] },
       registry: opts.registry,
       secrets: opts.secrets,
       projectRoot: opts.projectRoot,
@@ -129,16 +182,16 @@ export class BuilderSession {
         autoRetries: 0,
         retryDelayMs: 1000,
         headless: opts.headless ?? false,
+        ...(opts.browser ? { browser: opts.browser } : {}),
         outDir: opts.outDir,
         actionTimeoutMs: 30_000,
       },
-      resolveConnection: async () => opts.connection,
+      resolveConnection,
       browser: { connection: name, browser },
       openMetadata: async () => opts.metadata,
       runSteps,
       ...(opts.functions ? { functions: opts.functions } : {}),
     });
-    const token = session.accessToken;
     let self: BuilderSession | null = null;
     const recorder = await attachRecorder(
       browser.context,
@@ -166,12 +219,25 @@ export class BuilderSession {
   /** Recorded left-click: only buttons, never the engine's own clicks. */
   private async onClick(capture: RawCapture, page: Page): Promise<void> {
     if (this.busy || Date.now() < this.busyUntil || !this.opts.onRecordedClick) return;
+    // The click happened now. Interpreting it reads metadata and can take longer than the
+    // navigation debounce, so a navigation proposal waits for it (see emitNav); otherwise the
+    // page change the click caused looks typed by the user (seen in Firefox).
+    const at = Date.now();
+    const done = this.interpretClick(capture, page, at);
+    this.clickInFlight = done;
+    await done.finally(() => {
+      if (this.clickInFlight === done) this.clickInFlight = null;
+    });
+  }
+
+  private async interpretClick(capture: RawCapture, page: Page, at: number): Promise<void> {
+    if (!this.opts.onRecordedClick) return;
     // No live locator candidates: the click has already changed the page.
     const draft = await interpret(await this.withObject(capture), {
       metadata: this.opts.metadata,
     });
     if (draft.target.kind !== 'sfButton' && draft.target.kind !== 'sfAction') return;
-    this.lastActionAt = Date.now();
+    this.lastActionAt = Math.max(this.lastActionAt, at);
     const saved = isSaveDraft(draft) ? this.waitForSavedRecord(page, draft) : null;
     this.opts.onRecordedClick(draft, saved);
   }
@@ -253,6 +319,8 @@ export class BuilderSession {
   private async emitNav(p: Page): Promise<void> {
     if (this.closed || p.isClosed() || !this.opts.onNavigation) return;
     try {
+      // A recorded click still being interpreted decides whether this page change is its result.
+      await this.clickInFlight?.catch(() => undefined);
       const causedByAction = this.busy || Date.now() - this.lastActionAt < ACTION_WINDOW_MS;
       const r = await this.readNav(p, causedByAction);
       this.nav = r.state;
@@ -296,6 +364,27 @@ export class BuilderSession {
   }
 
   /** Sets a Builder variable (e.g. the stored record id) so later proposals can use it. */
+  /**
+   * Loads a test's parameters into the session's test scope (values already set win), then reads
+   * Password variables from the keychain.
+   */
+  async loadParameters(params: Record<string, VariableValue>): Promise<void> {
+    for (const [k, v] of Object.entries(params))
+      if (this.ctx.vars.get(k) === undefined) this.ctx.vars.set(k, v, 'test');
+    await this.ctx.resolvePasswords();
+  }
+
+  /** Variables panel: every visible variable with its scope; secrets show `***`. */
+  variables(): SessionVariable[] {
+    return this.ctx.vars.entries().map((e) => ({
+      ...e,
+      value:
+        e.value instanceof MissingPassword
+          ? '*** (not in the keychain)'
+          : this.ctx.redactValue(e.value),
+    }));
+  }
+
   setVar(name: string, value: unknown): void {
     this.ctx.setVar(name, value);
   }
@@ -337,14 +426,28 @@ export class BuilderSession {
   }
 
   /** Re-evaluates the strategy chain for the target on the current page. */
-  async refreshLocators(target: Target, pageContext: PageContext): Promise<LocatorCandidate[]> {
-    return listCandidates(target, pageContext, this.page, { metadata: this.opts.metadata });
+  async refreshLocators(
+    target: Target,
+    pageContext: PageContext,
+    frame: FrameScope | null = null,
+  ): Promise<LocatorCandidate[]> {
+    const surface = await this.surface(frame);
+    return listCandidates(target, pageContext, surface, { metadata: this.opts.metadata });
+  }
+
+  /** The page, or the frame of a Frame scope. */
+  private async surface(frame: FrameScope | null, timeoutMs = 3000): Promise<Surface> {
+    return frame ? findFrame(this.page, frame, timeoutMs) : this.page;
   }
 
   /** Resolves the target, highlights the match and reports which strategy won. */
-  async testLocator(target: Target, pageContext: PageContext): Promise<LocatorTest> {
+  async testLocator(
+    target: Target,
+    pageContext: PageContext,
+    frame: FrameScope | null = null,
+  ): Promise<LocatorTest> {
     try {
-      const r = await resolve(target, pageContext, this.page, {
+      const r = await resolve(target, pageContext, await this.surface(frame), {
         metadata: this.opts.metadata,
         timeoutMs: 3000,
       });

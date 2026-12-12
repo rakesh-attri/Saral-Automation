@@ -1,7 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import type { Connection } from '@saral/model';
 import type { ConnectionDto, OrgInfoDto } from '../../../shared/ipc';
+import type { Usage } from '@saral/model';
+import { UsageList } from './MetadataExplorer';
+import { PasswordVariables } from './PasswordVariables';
+import { EnvironmentOverrides } from './EnvironmentOverrides';
 
-type Auth = 'oauthWeb' | 'oauthJwt' | 'oauthClientCredentials' | 'sfCli';
+type Auth = Connection['auth'];
 
 interface Draft {
   name: string;
@@ -13,13 +18,19 @@ interface Draft {
   callbackPort: string;
   certPath: string;
   alias: string;
+  /** Run as user: admin connection and user. */
+  via: string;
+  user: string;
+  /** Run as user into an Experience Cloud site (site name); empty = the Lightning app. */
+  site: string;
 }
 
 const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
   oauthWeb: [{ key: 'clientSecret', label: 'Consumer secret (only if the app requires it)' }],
-  oauthJwt: [{ key: 'privateKey', label: 'Private key (PEM, optional � else read from key file)' }],
+  oauthJwt: [{ key: 'privateKey', label: 'Private key (PEM, optional; else read from key file)' }],
   oauthClientCredentials: [{ key: 'clientSecret', label: 'Consumer secret' }],
   sfCli: [],
+  runAs: [],
 };
 
 const AUTH_LABEL: Record<Auth, string> = {
@@ -27,6 +38,7 @@ const AUTH_LABEL: Record<Auth, string> = {
   oauthJwt: 'OAuth JWT (certificate)',
   oauthClientCredentials: 'OAuth client credentials',
   sfCli: 'Salesforce CLI alias',
+  runAs: 'Run as user (through an admin connection)',
 };
 
 const empty: Draft = {
@@ -39,6 +51,9 @@ const empty: Draft = {
   callbackPort: '1717',
   certPath: '',
   alias: '',
+  via: '',
+  user: '',
+  site: '',
 };
 
 function toDraft(d: ConnectionDto): Draft {
@@ -54,6 +69,9 @@ function toDraft(d: ConnectionDto): Draft {
     callbackPort: c.auth === 'oauthWeb' ? String(c.callbackPort) : '1717',
     certPath: c.auth === 'oauthJwt' ? c.certPath : '',
     alias: c.auth === 'sfCli' ? c.alias : '',
+    via: c.auth === 'runAs' ? c.runAs.via : '',
+    user: c.auth === 'runAs' ? c.runAs.user : '',
+    site: c.auth === 'runAs' ? (c.runAs.site ?? '') : '',
   };
 }
 
@@ -67,6 +85,17 @@ function toConnection(d: Draft): Record<string, unknown> {
   switch (d.auth) {
     case 'sfCli':
       return { ...base, alias: d.alias };
+    case 'runAs':
+      return {
+        name: base.name,
+        auth: d.auth,
+        apiVersion: d.apiVersion,
+        runAs: {
+          via: d.via,
+          user: d.user.trim(),
+          ...(d.site.trim() ? { site: d.site.trim() } : {}),
+        },
+      };
     case 'oauthClientCredentials':
       return { ...base, clientId: d.clientId };
     case 'oauthWeb':
@@ -86,9 +115,12 @@ interface Props {
   root: string;
   /** Called after a connection file is added, renamed or deleted, so the explorer can refresh. */
   onFilesChanged?: () => void;
+  /** Find Usages result clicked: open that file, with the step selected. */
+  onOpenStep?: (path: string, stepId: string | null) => void;
 }
 
-export function ConnectionsPanel({ root, onFilesChanged }: Props) {
+export function ConnectionsPanel({ root, onFilesChanged, onOpenStep }: Props) {
+  const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
   const [items, setItems] = useState<ConnectionDto[]>([]);
   const [editing, setEditing] = useState<{
     draft: Draft;
@@ -100,6 +132,7 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<{ name: string; org: OrgInfoDto } | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
+  const [overridesFor, setOverridesFor] = useState<Connection | null>(null);
 
   const refresh = () =>
     window.saral.listConnections(root).then(setItems, (e) => setError(message(e)));
@@ -156,6 +189,12 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
             <li key={c.name}>
               <strong>{c.name}</strong> <span className="muted">{AUTH_LABEL[c.auth]}</span>
               {'username' in c && <span className="muted"> · {c.username}</span>}
+              {c.auth === 'runAs' && (
+                <span className="muted">
+                  {' '}
+                  · {c.runAs.user} via {c.runAs.via}
+                </span>
+              )}
               <span className="spacer" />
               <button
                 disabled={!!busy}
@@ -200,6 +239,21 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
               >
                 Edit
               </button>
+              <button disabled={!!busy} onClick={() => setOverridesFor(c)}>
+                Per environment
+              </button>
+              <button
+                disabled={!!busy}
+                onClick={() => {
+                  setUsages({ title: c.name, list: null });
+                  window.saral
+                    .findUsages(root, { kind: 'connection', name: c.name })
+                    .then((list) => setUsages({ title: c.name, list }))
+                    .catch((e: unknown) => setError(message(e)));
+                }}
+              >
+                Find Usages
+              </button>
               <button
                 disabled={!!busy}
                 onClick={() =>
@@ -219,6 +273,15 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
         })}
         {items.length === 0 && <li className="muted">No connections yet.</li>}
       </ul>
+      <PasswordVariables />
+      {usages && (
+        <UsageList
+          title={usages.title}
+          list={usages.list}
+          onClose={() => setUsages(null)}
+          onOpen={onOpenStep}
+        />
+      )}
       {!editing && (
         <button onClick={() => setEditing({ draft: { ...empty }, stored: [] })}>
           Add connection
@@ -240,6 +303,13 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
         </dl>
       )}
       {opened && <p className="muted">{opened}</p>}
+      {overridesFor && (
+        <EnvironmentOverrides
+          root={root}
+          connection={overridesFor}
+          onClose={() => setOverridesFor(null)}
+        />
+      )}
 
       {editing && d && (
         <form className="conn-form" onSubmit={save} aria-label="Connection form">
@@ -256,7 +326,7 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
               ))}
             </select>
           </label>
-          {d.auth !== 'sfCli' && (
+          {d.auth !== 'sfCli' && d.auth !== 'runAs' && (
             <label>
               {d.auth === 'oauthClientCredentials' ? 'My Domain URL' : 'Login URL'}{' '}
               <input value={d.loginUrl} onChange={set('loginUrl')} required />
@@ -278,7 +348,39 @@ export function ConnectionsPanel({ root, onFilesChanged }: Props) {
               Username <input value={d.username} onChange={set('username')} required />
             </label>
           )}
-          {d.auth !== 'sfCli' && (
+          {d.auth === 'runAs' && (
+            <>
+              <label>
+                Admin connection{' '}
+                <select value={d.via} onChange={set('via')} required>
+                  <option value="">Choose…</option>
+                  {items
+                    .map((i) => i.connection)
+                    .filter((c) => c.auth !== 'runAs' && c.name !== d.name)
+                    .map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                User (username or user ID) <input value={d.user} onChange={set('user')} required />
+                <span className="muted">
+                  Signs in as this user through the admin connection. The org must allow
+                  administrators to log in as any user.
+                </span>
+              </label>
+              <label>
+                Experience Cloud site (optional) <input value={d.site} onChange={set('site')} />
+                <span className="muted">
+                  Site name: opens the site as this member (customer or partner user) instead of the
+                  Lightning app.
+                </span>
+              </label>
+            </>
+          )}
+          {d.auth !== 'sfCli' && d.auth !== 'runAs' && (
             <label>
               Client ID (consumer key){' '}
               <input value={d.clientId} onChange={set('clientId')} required />

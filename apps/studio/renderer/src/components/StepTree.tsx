@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
   canMove,
+  describeType,
+  fieldDropTarget,
   flatten,
   isContainer,
   isDisabled,
@@ -11,6 +13,9 @@ import {
   type TestCase,
   type TreeOp,
 } from '@saral/model';
+import { describeNavigateTarget } from '@saral/steps/ui';
+import type { FieldDrop } from '@saral/steps/builder';
+import { activeFieldDrag, endFieldDrag } from '../fieldDrag';
 
 const MODE_LABEL = { new: 'New', edit: 'Edit', view: 'View', clone: 'Clone' } as const;
 
@@ -51,22 +56,8 @@ export function describeStep(s: Step): string {
     }
     case 'ui.connect':
       return `Connect: ${s.connection}`;
-    case 'ui.navigate': {
-      const t = s.to;
-      const where =
-        t.kind === 'app'
-          ? `app ${t.app}`
-          : t.kind === 'objectHome'
-            ? `${t.object} home`
-            : t.kind === 'list'
-              ? `${t.object} list${t.filter ? ` (${t.filter})` : ''}`
-              : t.kind === 'new'
-                ? `new ${t.object}`
-                : t.kind === 'record'
-                  ? `${t.object} ${t.recordId} (${t.mode})`
-                  : t.url;
-      return `Navigate: ${where}`;
-    }
+    case 'ui.navigate':
+      return `Navigate: ${describeNavigateTarget(s.to)}`;
     case 'sf.create':
       return `Create ${s.object} (${s.connection})`;
     case 'sf.query':
@@ -77,6 +68,15 @@ export function describeStep(s: Step): string {
       return `Set ${s.values.map((v) => `${v.name} = "${v.expr}"`).join(', ')}`;
     case 'assert':
       return `Assert ${s.actual} ${s.op}${s.expected !== undefined ? ` "${s.expected}"` : ''}`;
+    case 'sleep':
+      return `Sleep ${s.ms} ms`;
+    case 'ui.dialog':
+      return `Handle dialog: ${s.response}${s.expectedMessage !== undefined ? ` "${s.expectedMessage}"` : ''}`;
+    case 'waitUntil':
+      return `Wait until ${s.condition} (${s.attempts} × ${s.intervalMs} ms)`;
+    default:
+      // A step type added without a case here still gets a readable row.
+      return describeType((s as Step).type);
   }
 }
 
@@ -113,8 +113,8 @@ export function clickSelection(
     const ids = has ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
     return { ids, anchor: id, focus: has ? (ids[ids.length - 1] ?? null) : id };
   }
-  // Clicking the only selected step clears the selection (Builder: insert at the end).
-  if (sel.ids.length === 1 && sel.ids[0] === id) return EMPTY_SELECTION;
+  // A plain click always selects. To clear (Saral Recorder: insert at the end), use Ctrl+click,
+  // Escape, or a click on empty tree space.
   return single(id);
 }
 
@@ -153,6 +153,8 @@ export interface StepTreeProps {
   collapsed?: ReadonlySet<string> | undefined;
   /** Collapse / expand one container (chevron, arrow keys, drag hover). */
   onToggle?: ((id: string, expand: boolean) => void) | undefined;
+  /** Field drop from the Metadata Explorer, at a place `fieldDropTarget` accepted. */
+  onFieldDrop?: ((d: FieldDrop, to: DropTarget) => void) | undefined;
 }
 
 const DRAG_TYPE = 'application/x-saral-steps';
@@ -191,13 +193,22 @@ export function StepTree(p: StepTreeProps) {
     e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
   };
 
+  /** Where a Field drop on `step` would go, or why it cannot. */
+  const fieldTarget = (d: FieldDrop, step: Step, position: DropTarget['position']) => {
+    const r = fieldDropTarget(p.test, d.object, { refId: step.id, position });
+    return 'problem' in r ? { to: null, problem: r.problem } : { to: r.to, problem: null };
+  };
+
   const dragOver = (e: DragEvent<HTMLDivElement>, step: Step) => {
     const ids = dragging.current;
-    if (!ids) return;
+    const field = ids || p.readOnly || !p.onFieldDrop ? null : activeFieldDrag(e.dataTransfer);
+    if (!ids && !field) return;
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
     const position = dropPosition(e.clientY - rect.top, rect.height, isContainer(step));
-    const problem = canMove(p.test, ids, { refId: step.id, position });
+    const problem = field
+      ? fieldTarget(field, step, position).problem
+      : canMove(p.test, ids ?? [], { refId: step.id, position });
     // Hovering a collapsed container with a drag opens it after a moment.
     if (position === 'inside' && isCollapsed(step)) {
       if (hover.current?.id !== step.id) {
@@ -210,7 +221,7 @@ export function StepTree(p: StepTreeProps) {
       setGuide({ id: step.id, position, problem });
     if (problem === null) {
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
+      e.dataTransfer.dropEffect = field ? 'copy' : 'move';
     } else e.dataTransfer.dropEffect = 'none';
   };
 
@@ -222,6 +233,13 @@ export function StepTree(p: StepTreeProps) {
     clearHover();
     dragging.current = null;
     setGuide(null);
+    const field = ids ? null : activeFieldDrag(e.dataTransfer);
+    endFieldDrag();
+    if (field && p.onFieldDrop && g?.id === step.id && !g.problem) {
+      const t = fieldTarget(field, step, g.position);
+      if (t.to) p.onFieldDrop(field, t.to);
+      return;
+    }
     if (!ids || !g || g.id !== step.id || g.problem) return;
     p.onOp({ kind: 'move', ids, to: { refId: step.id, position: g.position } });
   };

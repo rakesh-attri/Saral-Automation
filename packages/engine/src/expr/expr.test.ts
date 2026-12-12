@@ -124,3 +124,36 @@ describe('date helpers', () => {
     expect(() => addToDate('nope', 1)).toThrow(/Not a date/);
   });
 });
+
+describe('regex match, split and run functions', () => {
+  it('RegexMatch returns the match and its groups', () => {
+    expect(ev('{RegexMatch("Case 00001234 opened", "Case (\\\\d+) (\\\\w+)")}')).toEqual([
+      'Case 00001234 opened',
+      '00001234',
+      'opened',
+    ]);
+    expect(ev('{RegexMatch("abc", "(x)?b")}')).toEqual(['b', '']);
+    expect(ev('{RegexMatch("abc", "z")}')).toEqual([]);
+    expect(ev('{RegexMatch("ABC", "b", "i")}')).toEqual(['B']);
+    expect(ev('{Count(RegexMatch("ab", "(a)(b)"))}')).toBe(3);
+    expect(() => ev('{RegexMatch("a", "(")}')).toThrow(/RegexMatch/);
+  });
+  it('StringSplit returns a list that Count accepts', () => {
+    expect(ev('{StringSplit("a,b,,c", ",")}')).toEqual(['a', 'b', '', 'c']);
+    expect(ev('{Count(StringSplit("a,b,c", ","))}')).toBe(3);
+    expect(ev('{Count(StringSplit("", ","))}')).toBe(0);
+    expect(ev('{StringSplit("a.b", ".")}')).toEqual(['a', 'b']); // literal, not a pattern
+    expect(ev('{StringSplit("ab", "")}')).toEqual(['a', 'b']);
+  });
+  it('EnvironmentName and TestPath come from the run context', () => {
+    const run: EvalScope = {
+      ...scope,
+      environment: 'uat',
+      testPath: 'tests/lead/CreateLead.test.yaml',
+    };
+    expect(evaluate('{EnvironmentName()}', run)).toBe('uat');
+    expect(evaluate('{TestPath()}', run)).toBe('tests/lead/CreateLead.test.yaml');
+    expect(ev('{EnvironmentName()}')).toBe('');
+    expect(ev('{TestPath()}')).toBe('');
+  });
+});

@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { MemorySecretStore, MetadataCache } from '@saral/metadata';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +42,89 @@ describe('IPC handlers', () => {
     expect(add).toHaveBeenCalledWith(SAMPLE);
     const r = await h['project:readTest'](SAMPLE, 'tests/lead/CreateLead.test.yaml');
     expect(r.ok && r.test.name).toBe('Create Lead');
+  });
+
+  it('stores Password variable values in the keychain only', async () => {
+    const secrets = new MemorySecretStore();
+    const h = createHandlers({ getAppInfo: () => info, connections: { secrets } });
+    await h['secret:setPassword']('LeadPortal', 's3cret');
+    expect(await secrets.get('variables', 'LeadPortal')).toBe('s3cret');
+    expect(await h['secret:passwordStatus'](['LeadPortal', 'Other'])).toEqual({
+      LeadPortal: true,
+      Other: false,
+    });
+    await h['secret:deletePassword']('LeadPortal');
+    expect(await secrets.get('variables', 'LeadPortal')).toBeNull();
+    await expect(h['secret:setPassword']('bad key', 'x')).rejects.toThrow();
+    await expect(h['secret:setPassword']('Ok', '')).rejects.toThrow(/value/);
+  });
+
+  it('Validate Project reports the fixture problems with file and step id; sample is clean', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'saral-validate-'));
+    await cp(resolve(import.meta.dirname, '../../../fixtures/validate-project'), root, {
+      recursive: true,
+    });
+    // A Metadata Cache that knows Lead (Company, LastName), as Sync Metadata would leave it.
+    const cache = new MetadataCache(join(root, '.saral', 'cache', '00D000000000001.db'));
+    cache.putObject({
+      apiName: 'Lead',
+      label: 'Lead',
+      labelPlural: 'Leads',
+      keyPrefix: '00Q',
+      custom: false,
+      createable: true,
+      updateable: true,
+      nameFields: [],
+      defaultRecordTypeId: null,
+      eTag: null,
+      recordTypes: [],
+      fields: ['Company', 'LastName'].map((apiName) => ({
+        apiName,
+        label: apiName,
+        dataType: 'String',
+        length: 80,
+        precision: null,
+        scale: null,
+        required: false,
+        createable: true,
+        updateable: true,
+        calculated: false,
+        custom: false,
+        nameField: false,
+        referenceTo: [],
+        relationshipName: null,
+        controllerName: null,
+        inlineHelpText: null,
+      })),
+    });
+    cache.close();
+    const h = createHandlers({ getAppInfo: () => info });
+    const problems = await h['project:validate'](root);
+    expect(problems.map((p) => [p.path, p.stepId, p.kind])).toEqual([
+      ['tests/lead/Problems.test.yaml', 's_0b02', 'connection'],
+      ['tests/lead/Problems.test.yaml', 's_0b04', 'field'],
+    ]);
+    expect(await h['project:validate'](SAMPLE)).toEqual([]);
+  });
+
+  it('Find Usages searches saved tests, and open tests as edited', async () => {
+    const h = createHandlers({ getAppInfo: () => info });
+    const rel = 'tests/lead/CreateLead.test.yaml';
+    const q = { kind: 'field', object: 'Lead', field: 'Company' } as const;
+    const saved = await h['project:findUsages'](SAMPLE, q);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every((u) => u.path === rel && u.stepId)).toBe(true);
+    const conn = await h['project:findUsages'](SAMPLE, { kind: 'connection', name: 'AdminDev' });
+    expect(conn.some((u) => u.stepId === 's_1a00')).toBe(true);
+    // Unsaved edit: delete the first usage; the search follows the open document.
+    await h['doc:open'](SAMPLE, rel);
+    await h['doc:apply'](SAMPLE, rel, { kind: 'delete', ids: [saved[0]?.stepId] });
+    const edited = await h['project:findUsages'](SAMPLE, q);
+    expect(edited.map((u) => u.stepId)).not.toContain(saved[0]?.stepId);
+    await h['doc:discard'](SAMPLE, rel);
+    await expect(
+      h['project:findUsages'](SAMPLE, { kind: 'field', object: '', field: 'x' } as never),
+    ).rejects.toThrow();
   });
 
   it('refuses to read outside the project or non-test files', async () => {
@@ -160,6 +244,102 @@ describe('connection handlers', () => {
     });
     expect(await h['connection:openBrowser'](root, 'Dev')).toEqual({ url: '/lightning/page/home' });
     expect(launchBrowser).toHaveBeenCalledWith(session, 'Dev');
+  });
+});
+
+describe('Run as user handlers', () => {
+  it('tests through the admin connection and reports the user it signs in as', async () => {
+    const { createProject } = await import('@saral/model/node');
+    const { MemorySecretStore } = await import('@saral/metadata');
+    const root = await mkdtemp(join(tmpdir(), 'saral-runas-'));
+    temps.push(root);
+    await createProject(root, 'P');
+    const session = {
+      instanceUrl: 'https://acme.my.salesforce.com',
+      accessToken: 'AT',
+      apiVersion: '62.0',
+    };
+    const fakeConn = {
+      instanceUrl: session.instanceUrl,
+      identity: async () => ({ organization_id: '00D1', username: 'admin@acme.dev' }),
+      query: async (q: string) => ({
+        records: q.includes('FROM User')
+          ? [{ Id: '005000000000002AAA', Username: 'sales@acme.dev', IsActive: true }]
+          : [{ Id: '00D1', Name: 'Acme' }],
+      }),
+    };
+    const connectSpy = vi.fn(async () => ({ session, conn: fakeConn }));
+    const launchBrowser = vi.fn().mockResolvedValue('/lightning/page/home');
+    const h = createHandlers({
+      getAppInfo: () => info,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- minimal jsforce fake
+      connections: { secrets: new MemorySecretStore(), connect: connectSpy as any, launchBrowser },
+    });
+    await h['connection:save'](root, {
+      connection: { name: 'AdminDev', auth: 'sfCli', alias: 'saral-dev' },
+      secrets: {},
+    });
+    await h['connection:save'](root, {
+      connection: {
+        name: 'AsSales',
+        auth: 'runAs',
+        runAs: { via: 'AdminDev', user: 'sales@acme.dev' },
+      },
+      secrets: {},
+    });
+    expect(await h['connection:test'](root, 'AsSales')).toMatchObject({
+      orgName: 'Acme',
+      username: 'sales@acme.dev',
+    });
+    expect((connectSpy.mock.calls[0] as unknown as [{ name: string }])[0].name).toBe('AdminDev');
+    await h['connection:openBrowser'](root, 'AsSales');
+    expect(launchBrowser).toHaveBeenCalledWith(session, 'AsSales', {
+      admin: { session, conn: fakeConn },
+      target: { orgId: '00D1', userId: '005000000000002AAA', username: 'sales@acme.dev' },
+    });
+  });
+});
+
+describe('environment override handlers', () => {
+  it('saves, validates, renames with the connection and clears overrides', async () => {
+    const { createProject, loadFile } = await import('@saral/model/node');
+    const root = await mkdtemp(join(tmpdir(), 'saral-envo-'));
+    temps.push(root);
+    await createProject(root, 'P');
+    const h = createHandlers({ getAppInfo: () => info });
+    await h['connection:save'](root, {
+      connection: { name: 'Cli', auth: 'sfCli', alias: 'saral-dev' },
+      secrets: {},
+    });
+    const [dev] = await h['environment:list'](root);
+    expect(dev?.path).toBe('environments/dev.yaml');
+
+    const saved = await h['environment:saveOverride'](root, 'environments/dev.yaml', 'Cli', {
+      alias: 'saral-uat',
+      loginUrl: '',
+    });
+    expect(saved.environment.overrides).toEqual({ Cli: { alias: 'saral-uat' } });
+    // A key that does not fit sfCli is refused before anything is written.
+    await expect(
+      h['environment:saveOverride'](root, 'environments/dev.yaml', 'Cli', { username: 'u@x' }),
+    ).rejects.toThrow(/sfCli/);
+
+    await h['connection:save'](root, {
+      connection: { name: 'Cli2', auth: 'sfCli', alias: 'saral-dev' },
+      secrets: {},
+      previousName: 'Cli',
+    });
+    expect((await loadFile(root, 'environments/dev.yaml', 'environment')).overrides).toEqual({
+      Cli2: { alias: 'saral-uat' },
+    });
+
+    const cleared = await h['environment:saveOverride'](
+      root,
+      'environments/dev.yaml',
+      'Cli2',
+      null,
+    );
+    expect(cleared.environment.overrides).toBeUndefined();
   });
 });
 

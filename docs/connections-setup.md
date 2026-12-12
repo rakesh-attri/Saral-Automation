@@ -67,6 +67,62 @@ in the keychain.
 `loginUrl` is `https://login.salesforce.com` for production/Developer Edition,
 `https://test.salesforce.com` for sandboxes, or the org's My Domain URL.
 
+## Run as user
+
+A Run as user connection signs in as another org user through an admin connection, so tests can
+run as a role user without storing that user's credentials:
+
+```yaml
+name: AsSalesRep
+auth: runAs
+runAs:
+  via: AdminDev # an admin connection in connections/
+  user: sales.rep@acme.dev # username or user ID (005…)
+```
+
+The Engine and the Saral Recorder open a browser with the admin's session, then use Salesforce's
+log-in-as-user, and check that the page belongs to that user before any step runs. API steps on
+this connection use the user's own browser session; metadata is read through the admin
+connection. The org needs **Setup → Login Access Policies → Administrators Can Log in as Any User**
+(or the user granting access), and the admin needs the "Manage Users" permission. An environment
+can switch the user with `overrides: { AsSalesRep: { runAs: { user: … } } }`.
+
+## Environment overrides
+
+An environment can replace a connection's settings for runs in that environment, so one test runs as
+a different user in `dev` and `uat` with no change to the test or the connection file. Edit them in
+Studio (**Connections → Per environment**) or in `environments/<env>.yaml`:
+
+```yaml
+name: uat
+connections:
+  AdminDev: AdminDev
+overrides:
+  AdminDev: # connection name
+    username: qa.admin@uat.example # oauthJwt
+    loginUrl: https://test.salesforce.com
+```
+
+Allowed keys are the connection file's own (`username`, `alias`, `loginUrl`, `clientId`, `certPath`,
+`callbackPort`, `apiVersion`, `secretRef`). A key that does not fit the connection's auth type is
+rejected when saved in Studio and when a run resolves the connection. Secrets are never allowed.
+
+## Secrets in CI (env vars)
+
+The keychain is the default store. Where there is no keychain (CI), set each secret as an env var
+named `SARAL_SECRET_<REF>_<KEY>`: `<REF>` is the connection's `secretRef` (default: its name)
+upper-cased, with any other character turned into `_`; `<KEY>` is the secret key in upper snake case.
+
+| Connection | Secret | Env var |
+| --- | --- | --- |
+| `AdminDev` (`oauthClientCredentials`) | `clientSecret` | `SARAL_SECRET_ADMINDEV_CLIENT_SECRET` |
+| `uat-admin` (`oauthWeb`) | `refreshToken` | `SARAL_SECRET_UAT_ADMIN_REFRESH_TOKEN` |
+| `Jwt` (`oauthJwt`) | `privateKey` | `SARAL_SECRET_JWT_PRIVATE_KEY` |
+
+When both are set, the env var wins. Values read from either place are masked as `***` in run
+logs, step results and `result.json`. Studio reads and writes the keychain only. A CLI flag that
+overrides both comes with `saral run` (M11).
+
 ## Running the e2e check
 
 ```sh

@@ -15,6 +15,12 @@ export function describeTarget(t: NavigateTarget): string {
       return `${t.object} ${t.recordId} (${t.mode})`;
     case 'url':
       return t.url;
+    case 'refresh':
+      return 'refresh page';
+    case 'back':
+      return 'back';
+    case 'forward':
+      return 'forward';
   }
 }
 

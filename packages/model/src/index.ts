@@ -15,3 +15,6 @@ export * from './legacy';
 export * from './edit';
 export * from './tree';
 export * from './doc';
+export * from './usages';
+export * from './validate';
+export * from './scope';

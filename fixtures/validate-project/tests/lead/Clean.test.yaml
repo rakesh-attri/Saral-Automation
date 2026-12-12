@@ -1,0 +1,16 @@
+id: t_valok
+name: Clean
+steps:
+  - id: s_0c01
+    type: ui.connect
+    connection: AdminDev
+  - id: s_0c02
+    type: ui.pageContext
+    connection: AdminDev
+    page: { kind: sfRecord, object: Lead, mode: new }
+    steps:
+      - id: s_0c03
+        type: ui.action
+        target: { kind: sfField, object: Lead, field: LastName }
+        interaction: set
+        value: { type: text, expr: Smith }

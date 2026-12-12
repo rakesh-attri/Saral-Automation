@@ -3,7 +3,7 @@ import type { ValueType } from '@saral/recorder';
 import { VALUE_INTERACTIONS } from './builder';
 
 /** Value type for a Salesforce field's metadata type. */
-export function valueTypeOfField(f: FieldMeta): ValueType {
+export function valueTypeOfField(f: Pick<FieldMeta, 'dataType'>): ValueType {
   const t = f.dataType.toLowerCase();
   if (t === 'picklist') return 'picklist';
   if (t === 'multipicklist') return 'list';
@@ -42,6 +42,8 @@ export function withInteraction(
     next.assertion = assertion ?? { op: 'equals', expected: value?.expr ?? '' };
   if (interaction === 'readAttribute' || interaction === 'assertState')
     next.attribute = attribute ?? 'visible';
+  // Assert state keeps a check the user set (validation message, picklist options).
+  if (interaction === 'assertState' && assertion) next.assertion = assertion;
   if (interaction === 'rightClick' && menuItem !== undefined) next.menuItem = menuItem;
   if (interaction === 'dragTo' && dragTarget) next.dragTarget = dragTarget;
   return next;

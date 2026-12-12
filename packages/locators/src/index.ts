@@ -1,7 +1,7 @@
 import type { PageContext, Target } from '@saral/model';
-import type { Page } from 'playwright';
 import { adapterFor, type AdapterContext, type FieldAdapter } from './adapters';
 import { pageLocale, type LocaleInfo } from './locale';
+import { topPage, type Surface } from './frame';
 import { resolve } from './resolve';
 import type { ResolveOptions, Resolved } from './types';
 
@@ -13,6 +13,7 @@ export * from './resolve';
 export * from './adapters';
 export * from './locale';
 export * from './deepQuery';
+export * from './frame';
 
 export interface FieldHandle {
   resolved: Resolved;
@@ -21,6 +22,8 @@ export interface FieldHandle {
   selectByPosition(index: number): Promise<string>;
   clear(): Promise<void>;
   read(): Promise<string>;
+  /** Picklist option labels the field offers now; throws for other field types. */
+  options(): Promise<string[]>;
 }
 
 export interface FieldHandleOptions extends ResolveOptions {
@@ -33,7 +36,8 @@ export interface FieldHandleOptions extends ResolveOptions {
 export async function fieldHandle(
   target: Extract<Target, { kind: 'sfField' }>,
   pageContext: PageContext,
-  page: Page,
+  /** The page, or the frame of the step's Frame scope. */
+  page: Surface,
   opts: FieldHandleOptions = {},
 ): Promise<FieldHandle> {
   const resolved = await resolve(target, pageContext, page, opts);
@@ -41,7 +45,7 @@ export async function fieldHandle(
   const ctx: AdapterContext = {
     page,
     resolved,
-    locale: opts.locale ?? (await pageLocale(page)),
+    locale: opts.locale ?? (await pageLocale(topPage(page))),
     timeoutMs: opts.actionTimeoutMs ?? 10_000,
   };
   return {
@@ -55,5 +59,9 @@ export async function fieldHandle(
     },
     clear: () => adapter.clear(ctx),
     read: () => adapter.read(ctx),
+    options: async () => {
+      if (!adapter.options) throw new Error(`${adapter.kind} fields have no options to list`);
+      return adapter.options(ctx);
+    },
   };
 }

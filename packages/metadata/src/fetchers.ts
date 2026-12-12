@@ -108,6 +108,21 @@ interface RawLayout {
 
 // ---- Normalizers (pure; unit tested against fixtures) ----
 
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** The UI API HTML-escapes labels ("D&amp;B Company ID"); the page shows them plain. */
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === '#')
+      return String.fromCodePoint(
+        e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10),
+      );
+    return NAMED[e.toLowerCase()] ?? m;
+  });
+}
+const plain = <T extends string | null | undefined>(s: T): T =>
+  (typeof s === 'string' ? decodeEntities(s) : s) as T;
+
 export function normalizeGlobal(raw: RawGlobal): ObjectSummary[] {
   return raw.sobjects.map((s) =>
     ObjectSummarySchema.parse({
@@ -125,7 +140,7 @@ export function normalizeGlobal(raw: RawGlobal): ObjectSummary[] {
 function normalizeField(f: RawField): FieldMeta {
   return FieldMetaSchema.parse({
     apiName: f.apiName,
-    label: f.label,
+    label: plain(f.label),
     dataType: f.dataType,
     length: f.length ?? null,
     precision: f.precision ?? null,
@@ -139,7 +154,7 @@ function normalizeField(f: RawField): FieldMeta {
     referenceTo: (f.referenceToInfos ?? []).map((r) => r.apiName),
     relationshipName: f.relationshipName ?? null,
     controllerName: f.controllerName ?? null,
-    inlineHelpText: f.inlineHelpText ?? null,
+    inlineHelpText: plain(f.inlineHelpText) ?? null,
   });
 }
 
@@ -156,8 +171,8 @@ export function normalizeObjectInfo(raw: RawObjectInfo): ObjectMeta {
   }));
   return ObjectMetaSchema.parse({
     apiName: raw.apiName,
-    label: raw.label,
-    labelPlural: raw.labelPlural,
+    label: plain(raw.label),
+    labelPlural: plain(raw.labelPlural),
     keyPrefix: raw.keyPrefix ?? null,
     custom: raw.custom ?? false,
     createable: raw.createable ?? false,
@@ -177,7 +192,11 @@ export function normalizePicklists(raw: RawPicklists, recordTypeId: string): Pic
       recordTypeId,
       defaultValue: p.defaultValue?.value ?? null,
       controllerValues: p.controllerValues ?? {},
-      values: p.values.map((v) => ({ value: v.value, label: v.label, validFor: v.validFor ?? [] })),
+      values: p.values.map((v) => ({
+        value: v.value,
+        label: plain(v.label),
+        validFor: v.validFor ?? [],
+      })),
     }),
   );
 }
@@ -195,12 +214,12 @@ export function normalizeLayout(
     layoutId: raw.id ?? null,
     sections: raw.sections.map((s) => ({
       id: s.id,
-      heading: s.heading,
+      heading: plain(s.heading),
       showHeading: s.useHeading ?? true,
       columns: s.columns,
       rows: s.layoutRows.map((r) =>
         r.layoutItems.map((i) => ({
-          label: i.label,
+          label: plain(i.label),
           fields: i.layoutComponents
             .filter((c) => c.componentType === 'Field' && c.apiName)
             .map((c) => c.apiName as string),

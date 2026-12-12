@@ -411,9 +411,7 @@ export function StepTree(p: StepTreeProps) {
                 p.onToggleBreakpoint?.(step.id);
               }}
               onDoubleClick={(e) => e.stopPropagation()}
-            >
-              ●
-            </button>
+            />
           )}
           {hasKids ? (
             <button

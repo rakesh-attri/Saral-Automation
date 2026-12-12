@@ -109,7 +109,7 @@ function testHtml(t: TestResult, base: string, refusals: number): string {
     ...(t.traces ?? []).map((p) => `<a href="${esc(relPath(base, p))}">Playwright trace</a>`),
     ...(t.videos ?? []).map((p) => `<a href="${esc(relPath(base, p))}">Video</a>`),
   ];
-  return `<details class="test" ${st !== 'passed' ? 'open' : ''} data-test="${esc(t.testId)}">
+  return `<details class="test" ${st !== 'passed' || t.rows?.length ? 'open' : ''} data-test="${esc(t.testId)}">
 <summary><span class="${st.replace(' ', '')}">${esc(st)}</span> · ${esc(t.name)} <span class="muted">${esc(
     t.file ? relPath(base, t.file) : '',
   )} · ${secs(t.durationMs)} · steps ${c.passed} passed, ${c.failed} failed, ${c.skipped} skipped</span></summary>

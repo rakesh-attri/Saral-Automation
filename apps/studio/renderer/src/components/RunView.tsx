@@ -400,6 +400,15 @@ function RunTab({
             <button disabled={!run.paused} onClick={() => cmd({ kind: 'stepInto' })}>
               Step into
             </button>
+            <button
+              disabled={!run.paused}
+              title="Re-run the test from its start and pause at the step before this one"
+              onClick={() =>
+                void window.saral.runStepBack(id).then(onRerun, (e: unknown) => setNote(String(e)))
+              }
+            >
+              Step back
+            </button>
             <button disabled={!!run.paused} onClick={() => cmd({ kind: 'pause' })}>
               ❚❚ Pause
             </button>
@@ -452,6 +461,11 @@ function RunTab({
           </>
         )}
       </div>
+      {run.info.inRecorder && (
+        <p className="muted">
+          Debugging in the Saral Recorder&apos;s browser ({run.info.inRecorder})
+        </p>
+      )}
       {run.paused && (
         <p className="run-paused" role="status" aria-label="Paused">
           Paused before <strong>{run.paused.label}</strong> ({run.paused.reason}

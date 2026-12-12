@@ -629,7 +629,7 @@ export class RunContext {
 }
 
 /** A Salesforce record id (15 or 18 characters). */
-const SF_ID = /^[a-zA-Z0-9]{3}[0-9][a-zA-Z0-9]{11}([a-zA-Z0-9]{3})?$/;
+const SF_ID = /^(?=.*\d)[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 
 /** Value of a Password variable with no keychain entry and no env var. */
 export class MissingPassword {

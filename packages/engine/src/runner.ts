@@ -247,6 +247,9 @@ export async function runStep(original: Step, ctx: RunContext): Promise<StepResu
     for (let attempt = 1; ; attempt++) {
       result.attempts = attempt;
       try {
+        // Opening the browser (login) has its own timeouts and is not part of the step's.
+        const conn = (step as { connection?: unknown }).connection;
+        if (step.type.startsWith('ui.') && typeof conn === 'string') await ctx.browser(conn);
         await waitFor('before');
         const run = executor.execute(step, ctx);
         const outcome = (isContainer ? await run : await withTimeout(run, timeoutMs)) ?? {};

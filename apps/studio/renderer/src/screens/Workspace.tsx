@@ -60,6 +60,37 @@ function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set];
 }
 
+function StatusHistory({
+  entries,
+}: {
+  entries: {
+    at: string;
+    text: string;
+    error: boolean;
+    refusal?: { test: string; field?: string };
+  }[];
+}) {
+  const refusals = entries.filter((e) => e.refusal).length;
+  return (
+    <details className="status-history" aria-label="Status history">
+      <summary>
+        Status history ({entries.length}) · Recorder refusals: {refusals}
+      </summary>
+      <ol>
+        {[...entries].reverse().map((e, i) => (
+          <li key={i} className={e.error ? 'error' : undefined}>
+            <span className="muted">{e.at}</span>{' '}
+            {e.refusal && (
+              <strong>Refused{e.refusal.field ? ` (${e.refusal.field})` : ''}: </strong>
+            )}
+            {e.text}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 export function Workspace({ project, onClose, onReload }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [newTest, setNewTest] = useState(false);
@@ -83,6 +114,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [launchConn, setLaunchConn] = useState('');
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [proposals, setProposals] = useState<NavProposal[]>([]);
+  /** Saral Recorder status history (newest last); refusals carry the field. */
+  const [statusLog, setStatusLog] = useState<
+    { at: string; text: string; error: boolean; refusal?: { test: string; field?: string } }[]
+  >([]);
   const [offers, setOffers] = useState<SaveOffer[]>([]);
   /** Find Usages of a Reusable test or a data file (project explorer). */
   const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
@@ -158,6 +193,17 @@ export function Workspace({ project, onClose, onReload }: Props) {
           break;
         case 'status':
           setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
+          setStatusLog((l) =>
+            [
+              ...l,
+              {
+                at: new Date().toLocaleTimeString(),
+                text: e.message,
+                error: !!e.error,
+                ...(e.refusal ? { refusal: e.refusal } : {}),
+              },
+            ].slice(-100),
+          );
       }
     });
   }, [project.root]);
@@ -426,7 +472,8 @@ export function Workspace({ project, onClose, onReload }: Props) {
                       {dirty.has(t) ? ' ●' : ''}
                     </button>
                     <button
-                      aria-label={`Close ${t.split('/').pop() ?? t}`}
+                      aria-label="Close tab"
+                      title={`Close ${t}`}
                       onClick={() => {
                         const rest = tabs.filter((x) => x !== t);
                         setTabs(rest);
@@ -640,6 +687,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
                 }}
               />
               <VariablesPanel refreshKey={varsSeq} />
+              <StatusHistory entries={statusLog} />
             </>
           }
           onClose={() =>

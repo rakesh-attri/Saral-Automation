@@ -130,6 +130,9 @@ button {
   padding: 0;
   font-size: 11px;
 }
+.breakpoint::before {
+  content: '●';
+}
 .row:hover .breakpoint {
   color: #fca5a5;
 }

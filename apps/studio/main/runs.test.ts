@@ -147,4 +147,28 @@ describe('run host (Run view)', () => {
     expect(report?.tests[1]?.stopped).toBe(true);
     expect(report?.tests[1]?.steps[0]?.note).toBe('Not run: the run was stopped');
   });
+
+  it('step back re-runs the test and pauses at the step before', async () => {
+    const root = await project();
+    const { h, events } = host();
+    const info = await h.start(root, {
+      ...base,
+      debug: true,
+      breakpoints: ['s_p2'],
+      tests: ['tests/a/Pass.test.yaml'],
+      title: 'debug',
+    });
+    await expect.poll(() => h.variables(info.runId)).not.toBeNull();
+    const back = await h.stepBack(info.runId);
+    expect(back.title).toBe('Step back · tests/a/Pass.test.yaml');
+    await expect.poll(() => h.variables(back.runId)).not.toBeNull();
+    expect(
+      events.filter((e) => e.runId === back.runId && e.kind === 'paused').at(-1),
+    ).toMatchObject({
+      info: { stepId: 's_p1', reason: 'runTo' },
+    });
+    expect((await h.wait(info.runId))?.status).toBe('stopped');
+    await h.stop(back.runId);
+    await h.wait(back.runId);
+  });
 });

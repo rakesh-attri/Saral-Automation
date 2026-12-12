@@ -2,7 +2,13 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { flatten, type Step } from '@saral/model';
 import type { SecretStore } from '@saral/metadata';
-import { RunControl, runTests, type RunReport, type RunSetEvent } from '@saral/engine';
+import {
+  RunControl,
+  runTests,
+  type LoggedInBrowser,
+  type RunReport,
+  type RunSetEvent,
+} from '@saral/engine';
 import { builtinRegistry } from '@saral/steps';
 import {
   REPORT_FILES,
@@ -26,6 +32,8 @@ import type { DocumentStore } from './documents';
 export interface RunHostDeps {
   secrets: SecretStore;
   docs: DocumentStore;
+  /** The Saral Recorder's open browser, if any: Debug runs in it (debug inside the recorder). */
+  recorderBrowser?: () => { root: string; connection: string; browser: LoggedInBrowser } | null;
   emit: (e: RunEventDto) => void;
   /** Opens a file with the OS (the HTML report in the default browser). */
   openPath?: (path: string) => Promise<void>;
@@ -78,7 +86,7 @@ export function createRunHost(deps: RunHostDeps) {
     return r;
   };
 
-  async function start(root: string, input: RunStartInput): Promise<RunInfoDto> {
+  async function start(root: string, input: RunStartInput, runTo?: string): Promise<RunInfoDto> {
     const tests = [...new Set(input.tests)];
     if (tests.length === 0) throw new Error('Nothing to run: choose a test or a folder with tests');
     // The run reads the files: unsaved edits of these tests are saved first.
@@ -93,7 +101,11 @@ export function createRunHost(deps: RunHostDeps) {
     const control = new RunControl({
       breakpoints: input.debug ? input.breakpoints : [],
       pauseOnFailure: input.debug && input.pauseOnFailure,
+      ...(runTo ? { runTo } : {}),
     });
+    // Debug inside the Saral Recorder: its live browser, left open after the run.
+    const rec = input.debug ? deps.recorderBrowser?.() : null;
+    const inRecorder = rec && rec.root === root ? rec : null;
     const run: ActiveRun = {
       id,
       root,
@@ -115,7 +127,10 @@ export function createRunHost(deps: RunHostDeps) {
       control,
       ...(input.browser ? { browserName: input.browser } : {}),
       ...(input.headless !== undefined ? { headless: input.headless } : {}),
-      trace: input.trace ?? 'onFailure',
+      trace: inRecorder ? 'off' : (input.trace ?? 'onFailure'),
+      ...(inRecorder
+        ? { browser: { connection: inRecorder.connection, browser: inRecorder.browser } }
+        : {}),
       video: input.video ?? 'off',
       onEvent: emit,
     })
@@ -134,7 +149,13 @@ export function createRunHost(deps: RunHostDeps) {
         deps.emit({ runId: id, kind: 'error', message: String((e as Error).message ?? e) });
         return null;
       });
-    return { runId: id, title: input.title, tests, debug: input.debug };
+    return {
+      runId: id,
+      title: input.title,
+      tests,
+      debug: input.debug,
+      ...(inRecorder ? { inRecorder: inRecorder.connection } : {}),
+    };
   }
 
   return {
@@ -186,6 +207,28 @@ export function createRunHost(deps: RunHostDeps) {
         }
       }
       return { applied, refused };
+    },
+    /**
+     * Step back: re-runs the paused test from its start (the checkpoint) and pauses at the step
+     * before the one it was paused at. The current run stops.
+     */
+    stepBack: async (id: string) => {
+      const run = get(id);
+      const at = run.control.paused;
+      if (!at) throw new Error('Step back needs a paused run');
+      const entry = run.originals.get(at.stepId);
+      const rel = entry?.relPath ?? run.input.tests[0] ?? '';
+      const test = await deps.docs.read(run.root, rel);
+      const order = flatten(test.steps).map((s) => s.id);
+      const prev = order[order.indexOf(at.stepId) - 1];
+      if (!prev) throw new Error('This is the first step: nothing to step back to');
+      await run.control.stop();
+      await run.done;
+      return start(
+        run.root,
+        { ...run.input, tests: [rel], title: `Step back · ${rel}`, debug: true },
+        prev,
+      );
     },
     rerunFailed: async (id: string) => {
       const run = get(id);

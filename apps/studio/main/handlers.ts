@@ -58,6 +58,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
 
   const runs = createRunHost({
     emit: () => undefined,
+    recorderBrowser: () => builder.openBrowser(),
     ...deps.runs,
     secrets,
     docs,
@@ -176,6 +177,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'run:setVariable': (id, name, value) => runs.setVariable(id, name, String(value)),
     'run:applyEdits': (id) => runs.applyEdits(id),
     'run:rerunFailed': (id) => runs.rerunFailed(id),
+    'run:stepBack': (id) => runs.stepBack(id),
     'run:testsIn': (root, folder) => runs.testsIn(root, folder),
     'run:screenshot': (root, path) => runs.screenshot(root, path),
     'reports:list': (root) => runs.history(root),

@@ -3,6 +3,7 @@ import {
   BuilderSession,
   browserFromEnv,
   isSaveDraft,
+  type LoggedInBrowser,
   logRecorderRefusal,
   profileName,
   type BuilderSessionOptions,
@@ -336,6 +337,17 @@ export function createBuilderHost(deps: BuilderDeps) {
     page: (): Page | null => active?.session.page ?? null,
 
     state: (): BuilderStateDto | null => (active ? state(active) : null),
+
+    /** The Saral Recorder's open browser (Debug runs in it while it is open). */
+    openBrowser: () =>
+      active
+        ? {
+            root: active.root,
+            connection: active.connection,
+            // A real session is a BuilderSession, whose browser is a LoggedInBrowser.
+            browser: active.session.browser as unknown as LoggedInBrowser,
+          }
+        : null,
 
     async setTest(relPath: string): Promise<BuilderStateDto> {
       const a = need();

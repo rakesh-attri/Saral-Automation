@@ -195,7 +195,9 @@ describe('outcome and error functions (F127)', () => {
       sv('s_o', '{TestOutcome()}', 'Outcome'),
       sv('s_l', '{LastError()}', 'Last'),
       sv('s_n', '{Count(TestErrors())}', 'N'),
+      sv('s_id', '00QgK000004abcDUAQ', 'LeadId'),
     ]);
+    expect(r.recordIds).toEqual(['00QgK000004abcDUAQ']);
     expect(r.variables).toMatchObject({ Outcome: 'failed', Last: 'fail: first', N: 1 });
     const env = { lookup: () => undefined, testName: 't', now: () => new Date(), env: {} };
     expect(evaluate('{TestOutcome()}', env)).toBe('passed');

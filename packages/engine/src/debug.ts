@@ -65,9 +65,13 @@ export class RunControl {
   /** Called when the run pauses and when it resumes (`null`). */
   onPause?: (info: PauseInfo | null) => void;
 
-  constructor(opts: { breakpoints?: Iterable<string>; pauseOnFailure?: boolean } = {}) {
+  constructor(
+    opts: { breakpoints?: Iterable<string>; pauseOnFailure?: boolean; runTo?: string } = {},
+  ) {
     for (const b of opts.breakpoints ?? []) this.breakpoints.add(b);
     this.pauseOnFailure = opts.pauseOnFailure ?? false;
+    // Step back: a new run that pauses at the step before the one it was paused at.
+    this.runTo = opts.runTo ?? null;
   }
 
   get stopped(): boolean {

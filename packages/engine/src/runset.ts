@@ -94,7 +94,13 @@ export async function runTests(req: RunSetRequest): Promise<RunReport> {
   const started = new Date();
   const results: TestResult[] = [];
   const control = req.control;
-  if (control) control.onPause = (info) => req.onEvent?.({ kind: 'paused', info });
+  if (control) {
+    const before = control.onPause;
+    control.onPause = (info) => {
+      before?.(info);
+      req.onEvent?.({ kind: 'paused', info });
+    };
+  }
   for (const [index, rel] of req.tests.entries()) {
     const file = resolvePath(req.projectRoot, rel);
     if (control?.stopped) {

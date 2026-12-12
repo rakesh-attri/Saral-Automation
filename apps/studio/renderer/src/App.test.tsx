@@ -114,6 +114,7 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     runSetVariable: vi.fn(),
     runApplyEdits: vi.fn(),
     rerunFailed: vi.fn(),
+    runStepBack: vi.fn(),
     runTestsIn: vi.fn().mockResolvedValue([]),
     runScreenshot: vi.fn(),
     listRuns: vi.fn().mockResolvedValue([]),

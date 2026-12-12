@@ -158,6 +158,8 @@ export interface IpcContract {
   /** Edit and continue: apply the open tests' edits to steps that have not run yet. */
   'run:applyEdits': { args: [runId: string]; result: ApplyEditsDto };
   'run:rerunFailed': { args: [runId: string]; result: RunInfoDto };
+  /** Step back: re-run the paused test from its start to the step before. */
+  'run:stepBack': { args: [runId: string]; result: RunInfoDto };
   /** Project-relative test files in a folder (Run folder). */
   'run:testsIn': { args: [root: string, folder: string]; result: string[] };
   'run:screenshot': { args: [root: string, path: string]; result: string };
@@ -191,6 +193,8 @@ export interface RunInfoDto {
   title: string;
   tests: string[];
   debug: boolean;
+  /** Debug inside the Saral Recorder: the connection whose open browser the run uses. */
+  inRecorder?: string;
 }
 
 export type RunDebugCommand =
@@ -538,6 +542,7 @@ export const bridgeChannels = {
   runSetVariable: 'run:setVariable',
   runApplyEdits: 'run:applyEdits',
   rerunFailed: 'run:rerunFailed',
+  runStepBack: 'run:stepBack',
   runTestsIn: 'run:testsIn',
   runScreenshot: 'run:screenshot',
   listRuns: 'reports:list',

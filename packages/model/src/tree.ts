@@ -9,7 +9,7 @@ import {
   type Step,
   type StepType,
 } from './schemas/step';
-import { TestCaseSchema, type TestCase } from './schemas/testCase';
+import { TestCaseSchema, TestSettingsSchema, type TestCase } from './schemas/testCase';
 import { stepIds } from './edit';
 
 /** Where a step goes, relative to an existing step (`refId: null` = end of the test). */
@@ -43,6 +43,13 @@ export const TreeOpSchema = z.discriminatedUnion('kind', [
     field: z.string().optional(),
   }),
   z.strictObject({ kind: z.literal('rename'), id: StepIdSchema, name: z.string() }),
+  /** Test settings form: replaces every test-level field except id, name and steps. */
+  z.strictObject({
+    kind: z.literal('settings'),
+    settings: TestSettingsSchema,
+    coalesce: z.string().optional(),
+    field: z.string().optional(),
+  }),
 ]);
 export type TreeOp = z.infer<typeof TreeOpSchema>;
 
@@ -486,6 +493,17 @@ export function applyOp(test: TestCase, op: TreeOp, rand: () => number = Math.ra
         label: `Edit ${describeType(step.type)}${op.field ? ` · ${op.field}` : ''}`,
       };
     }
+    case 'settings': {
+      const kept = { id: next.id, name: next.name, steps: next.steps };
+      const updated = TestCaseSchema.parse({ ...op.settings, ...kept });
+      if (JSON.stringify(updated) === JSON.stringify(test))
+        return { test, selection: [], label: 'Edit test settings' };
+      return {
+        test: updated,
+        selection: [],
+        label: `Edit test settings${op.field ? ` · ${op.field}` : ''}`,
+      };
+    }
     case 'rename': {
       const at = need(next, op.id);
       const name = op.name.trim();
@@ -570,6 +588,64 @@ export function fieldDropTarget(
     return { problem: `${want} (this one is for ${pc.page.object ?? pc.page.kind})` };
   if (pc === ref.step) return { to: { refId: pc.id, position: 'inside' } };
   return { to };
+}
+
+/** API steps a dropped field joins (their `fields`). */
+const FIELD_STEPS = new Set(['sf.create', 'sf.update', 'sf.read']);
+
+/**
+ * Field drop, any step: a drop on a Salesforce Create / Update / Read step for the same object
+ * adds the field to it (`addField`); otherwise it is a UI step drop (`fieldDropTarget`).
+ */
+export function fieldDropAction(
+  test: TestCase,
+  object: string,
+  field: string,
+  to: DropTarget,
+): { insert: DropTarget } | { addField: string } | { problem: string } {
+  const ref = to.refId === null ? null : locate(test.steps, to.refId);
+  const s = ref?.step;
+  if (s && FIELD_STEPS.has(s.type) && 'object' in s) {
+    if (s.object.toLowerCase() !== object.toLowerCase())
+      return { problem: `This ${describeType(s.type)} is for ${s.object}, not ${object}` };
+    const has =
+      s.type === 'sf.read'
+        ? s.fields.some((f) => f.toLowerCase() === field.toLowerCase())
+        : 'fields' in s &&
+          Object.keys(s.fields).some((f) => f.toLowerCase() === field.toLowerCase());
+    if (has) return { problem: `${describeType(s.type)} already has ${field}` };
+    return { addField: s.id };
+  }
+  const r = fieldDropTarget(test, object, to);
+  return 'problem' in r ? r : { insert: r.to };
+}
+
+/** The step with a dropped field added (empty value for Create / Update). */
+export function withDroppedField(step: Step, field: string): Step {
+  if (step.type === 'sf.read') return { ...step, fields: [...step.fields, field] };
+  if (step.type === 'sf.create' || step.type === 'sf.update')
+    return { ...step, fields: { ...step.fields, [field]: '' } };
+  return step;
+}
+
+/** Object drop: a Salesforce Create for the object, at `to` (or why it cannot go there). */
+export function objectDropStep(
+  test: TestCase,
+  object: string,
+  to: DropTarget,
+  id: string,
+): { step: Step } | { problem: string } {
+  const { connection } = contextAt(test, to);
+  const step = StepSchema.parse({ id, type: 'sf.create', connection, object, fields: {} });
+  const problem = placementProblem(test, [step], to);
+  return problem ? { problem } : { step };
+}
+
+/** Call by drag: a Call Test for `path` with the called test's inputs (empty expressions). */
+export function callDropStep(path: string, called: TestCase | null, id: string): Step {
+  const inputs = Object.fromEntries(Object.keys(called?.inputs ?? {}).map((k) => [k, '']));
+  const outputs = Object.fromEntries((called?.outputs ?? []).map((k) => [k, k]));
+  return StepSchema.parse({ id, type: 'callTest', test: path, inputs, outputs });
 }
 
 /** Connection and page around an insertion point, for palette defaults. */

@@ -24,6 +24,32 @@ const TestPathSchema = z
 export const TestErrorModeSchema = z.enum(['inherit', 'skip', 'continue']);
 export type TestErrorMode = z.infer<typeof TestErrorModeSchema>;
 
+const testSettingsShape = {
+  description: z.string().optional(),
+  tags: z.array(z.string()).default([]),
+  /** Test parameters: literals, or Password variables (`{ type: password, key }`). */
+  parameters: z.record(z.string(), VariableValueSchema).optional(),
+  /** Test error mode: after a failed step, skip the rest, continue, or inherit the run's. */
+  onError: TestErrorModeSchema.optional(),
+  /** Reusable test: called from other tests by Call Test. */
+  reusable: z.boolean().optional(),
+  /** Reusable test inputs (set in the call's `reusable` scope). */
+  inputs: z.record(VariableNameSchema, TestInputSchema).optional(),
+  /** Reusable test outputs: variables read when the test ends. */
+  outputs: z.array(VariableNameSchema).optional(),
+  /** Data source: run once per row. */
+  data: TestDataSchema.optional(),
+  /** Setup tests run before the steps, teardown tests after them (always). */
+  setup: z.array(TestPathSchema).optional(),
+  teardown: z.array(TestPathSchema).optional(),
+  /** Cleanup: delete records registered during the run when it ends (default `auto`). */
+  cleanup: z.enum(['auto', 'off']).optional(),
+};
+
+/** Test settings: every test-level field except id, name and steps (Studio Test settings form). */
+export const TestSettingsSchema = z.strictObject(testSettingsShape);
+export type TestSettings = z.infer<typeof TestSettingsSchema>;
+
 interface IdNode {
   id: string;
   steps?: IdNode[];
@@ -33,25 +59,7 @@ export const TestCaseSchema = z
   .strictObject({
     id: z.string().regex(/^t_[a-z0-9]+$/, 'Test id must look like t_1a2b'),
     name: NameSchema,
-    description: z.string().optional(),
-    tags: z.array(z.string()).default([]),
-    /** Test parameters: literals, or Password variables (`{ type: password, key }`). */
-    parameters: z.record(z.string(), VariableValueSchema).optional(),
-    /** Test error mode: after a failed step, skip the rest, continue, or inherit the run's. */
-    onError: TestErrorModeSchema.optional(),
-    /** Reusable test: called from other tests by Call Test. */
-    reusable: z.boolean().optional(),
-    /** Reusable test inputs (set in the call's `reusable` scope). */
-    inputs: z.record(VariableNameSchema, TestInputSchema).optional(),
-    /** Reusable test outputs: variables read when the test ends. */
-    outputs: z.array(VariableNameSchema).optional(),
-    /** Data source: run once per row. */
-    data: TestDataSchema.optional(),
-    /** Setup tests run before the steps, teardown tests after them (always). */
-    setup: z.array(TestPathSchema).optional(),
-    teardown: z.array(TestPathSchema).optional(),
-    /** Cleanup: delete records registered during the run when it ends (default `auto`). */
-    cleanup: z.enum(['auto', 'off']).optional(),
+    ...testSettingsShape,
     steps: z.array(StepSchema).default([]),
   })
   .superRefine((test, ctx) => {

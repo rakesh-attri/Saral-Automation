@@ -13,7 +13,9 @@ import type { NavProposal } from '@saral/recorder/navigation';
 import { NewTestDialog } from '../components/NewTestDialog';
 import { VariablesPanel } from '../components/VariablesPanel';
 import { ValidateProjectResults } from '../components/ValidateProject';
-import type { ProjectProblem } from '@saral/model';
+import type { FileKind, ProjectProblem, Usage } from '@saral/model';
+import { DataFileViewer } from '../components/DataFileViewer';
+import { UsageList } from '../components/MetadataExplorer';
 
 interface Props {
   project: ProjectSnapshot;
@@ -48,6 +50,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [proposals, setProposals] = useState<NavProposal[]>([]);
   const [offers, setOffers] = useState<SaveOffer[]>([]);
+  /** Find Usages of a Reusable test or a data file (project explorer). */
+  const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
+  const dataFiles = project.files.filter((f) => f.kind === 'data').map((f) => f.path);
   const kind = project.files.find((f) => f.path === selected)?.kind;
   const stepId = selection.focus;
 
@@ -159,6 +164,21 @@ export function Workspace({ project, onClose, onReload }: Props) {
     if (builder && path && project.files.find((f) => f.path === path)?.kind === 'test')
       void window.saral.builderSetTest(path).then(setBuilder);
   };
+  const findFileUsages = (path: string, k: FileKind) => {
+    setUsages({ title: path, list: null });
+    window.saral
+      .findUsages(
+        project.root,
+        k === 'data' ? { kind: 'dataFile', path } : { kind: 'reusableTest', path },
+      )
+      .then(
+        (list) => setUsages({ title: path, list }),
+        (e: unknown) => {
+          setUsages(null);
+          setMessage({ text: String(e), error: true });
+        },
+      );
+  };
   /** Find Usages: open the file, with the step selected in a test. */
   const openStep = (path: string, stepId: string | null) => {
     if (path !== selected) selectFile(path);
@@ -215,6 +235,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
           onSelect={selectFile}
           dirty={dirty}
           recovered={new Set(recovered)}
+          onFindUsages={findFileUsages}
         />
       </aside>
       <section className="editor">
@@ -266,10 +287,18 @@ export function Workspace({ project, onClose, onReload }: Props) {
             onSelection={select}
             onDraftResolved={() => void refreshRecovered()}
             onOpenStep={openStep}
+            dataFiles={dataFiles}
             onRerunStep={(x) => {
               setRerun(x);
               setDraftSeq((n) => n + 1);
             }}
+          />
+        ) : selected && kind === 'data' ? (
+          <DataFileViewer
+            key={selected}
+            root={project.root}
+            path={selected}
+            onFindUsages={() => findFileUsages(selected, 'data')}
           />
         ) : selected ? (
           <p className="muted">
@@ -296,6 +325,14 @@ export function Workspace({ project, onClose, onReload }: Props) {
               </div>
             </div>
           </div>
+        )}
+        {usages && (
+          <UsageList
+            title={usages.title}
+            list={usages.list}
+            onClose={() => setUsages(null)}
+            onOpen={openStep}
+          />
         )}
         {validating && (
           <ValidateProjectResults

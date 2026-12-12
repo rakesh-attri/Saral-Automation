@@ -32,6 +32,7 @@ export async function validateProjectFiles(
       environments: project.environments,
       schemaErrors: project.errors.map((e) => ({ file: e.file, issues: e.issues })),
       rawTests,
+      dataFiles: project.files.filter((f) => f.kind === 'data').map((f) => f.path),
       fieldsOf: (object) => {
         const key = object.toLowerCase();
         if (!seen.has(key)) {

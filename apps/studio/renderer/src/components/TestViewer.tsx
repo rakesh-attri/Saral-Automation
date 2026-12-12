@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  callDropStep,
   contextAt,
   defaultStep,
+  describeType,
+  objectDropStep,
+  storedVariables,
+  withDroppedField,
   findStep,
   flatten,
   isContainer,
@@ -12,12 +17,15 @@ import {
   type DropTarget,
   type StepType,
   type TreeOp,
+  type Usage,
+  type UsageQuery,
 } from '@saral/model';
 import type { DocStateDto, DraftInfoDto, ModelErrorDto } from '../../../shared/ipc';
 import { collapsibleIds, useCollapsed, visibleSteps } from '../uiState';
 import type { ExistingStep } from './BuilderPanel';
 import { ErrorList } from './ErrorList';
-import { MetadataExplorer } from './MetadataExplorer';
+import { MetadataExplorer, UsageList } from './MetadataExplorer';
+import { TestSettings } from './TestSettings';
 import { fieldDropStep } from '@saral/steps/builder';
 import { PropertiesPanel } from './properties/PropertiesPanel';
 import { StepPalette } from './StepPalette';
@@ -38,6 +46,8 @@ interface ViewerProps {
   onRerunStep?: (e: ExistingStep) => void;
   /** Find Usages result clicked: open that test with the step selected. */
   onOpenStep?: (path: string, stepId: string | null) => void;
+  /** Files under `data/` (Test settings offers them for the Data source). */
+  dataFiles?: readonly string[];
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -53,7 +63,12 @@ export function TestViewer({
   onDraftResolved,
   onRerunStep,
   onOpenStep,
+  dataFiles = [],
 }: ViewerProps) {
+  /** Test settings form shown above the tree. */
+  const [settings, setSettings] = useState(false);
+  /** Find Usages from the step menu (step type, variable). */
+  const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
   /** Metadata Explorer docked beside the tree, for Field drops. */
   const [explorer, setExplorer] = useState(false);
   const [draft, setDraft] = useState<DraftInfoDto | null>(null);
@@ -179,6 +194,27 @@ export function TestViewer({
     const step = defaultStep(type, { id: newStepId(test), ...ctx });
     await apply({ kind: 'insert', step, to: palette.to });
     // Placeholder values: fill them in the properties form right away.
+    setYaml(false);
+    setFocusForm((n) => (n ?? 0) + 1);
+  };
+  const findUsages = (title: string, q: UsageQuery) => {
+    setMenu(null);
+    setUsages({ title, list: null });
+    void flushed()
+      .then(() => window.saral.findUsages(root, q))
+      .then(
+        (list) => setUsages({ title, list }),
+        (e: unknown) => {
+          setUsages(null);
+          fail(e);
+        },
+      );
+  };
+  /** Call by drag: the called test's inputs and outputs become the Call Test's. */
+  const dropTest = async (testPath: string, to: DropTarget) => {
+    const r = await window.saral.readTest(root, testPath).catch(() => null);
+    const step = callDropStep(testPath, r?.ok ? r.test : null, newStepId(test));
+    await apply({ kind: 'insert', step, to });
     setYaml(false);
     setFocusForm((n) => (n ?? 0) + 1);
   };
@@ -441,10 +477,13 @@ export function TestViewer({
         {(['expandAll', 'collapseAll'] as const).map(button)}
         <button
           aria-pressed={explorer}
-          title="Drag fields from the Metadata Explorer onto a UI Page Context"
+          title="Drag fields onto a UI Page Context or an API step, objects onto the tree"
           onClick={() => setExplorer((x) => !x)}
         >
           Metadata Explorer
+        </button>
+        <button aria-pressed={settings} onClick={() => setSettings((x) => !x)}>
+          Test settings
         </button>
         <span className="sep" />
         {(['undo', 'redo', 'save'] as const).map(button)}
@@ -475,6 +514,22 @@ export function TestViewer({
       {test.steps.length === 0 && (
         <p className="muted">No steps yet — Add step or record with the Saral Recorder.</p>
       )}
+      {settings && (
+        <TestSettings
+          test={test}
+          dataFiles={dataFiles}
+          onApply={send}
+          onClose={() => setSettings(false)}
+        />
+      )}
+      {usages && (
+        <UsageList
+          title={usages.title}
+          list={usages.list}
+          onClose={() => setUsages(null)}
+          onOpen={onOpenStep}
+        />
+      )}
       <div className="editor-split">
         <StepTree
           test={test}
@@ -487,13 +542,32 @@ export function TestViewer({
           onContextMenu={(_id, x, y) => setMenu({ x, y })}
           collapsed={collapsed}
           onToggle={toggle}
-          onFieldDrop={(d, to) =>
-            void apply({
-              kind: 'insert',
-              step: UiActionStepSchema.parse(fieldDropStep(d, newStepId(test))),
-              to,
-            })
-          }
+          onFieldDrop={(d, action) => {
+            if ('insert' in action) {
+              void apply({
+                kind: 'insert',
+                step: UiActionStepSchema.parse(fieldDropStep(d, newStepId(test))),
+                to: action.insert,
+              });
+              return;
+            }
+            const target = locate(test.steps, action.addField)?.step;
+            if (target)
+              void apply({
+                kind: 'replace',
+                id: target.id,
+                step: withDroppedField(target, d.field),
+                field: d.field,
+              });
+          }}
+          onObjectDrop={(object, to) => {
+            const r = objectDropStep(test, object, to, newStepId(test));
+            if ('step' in r)
+              void apply({ kind: 'insert', step: r.step, to }).then(() =>
+                setFocusForm((n) => (n ?? 0) + 1),
+              );
+          }}
+          onTestDrop={(testPath, to) => void dropTest(testPath, to)}
         />
         {explorer && <MetadataExplorer root={root} docked onOpenStep={onOpenStep} />}
         <PropertiesPanel
@@ -559,6 +633,38 @@ export function TestViewer({
                   {actions[key].keys && <span className="muted"> {actions[key].keys}</span>}
                 </li>
               ),
+            )}
+            {one && <li role="separator" />}
+            {one && (
+              <li
+                role="menuitem"
+                onClick={() =>
+                  findUsages(`${describeType(one.type)} steps`, {
+                    kind: 'stepType',
+                    type: one.type,
+                  })
+                }
+              >
+                Find Usages of {describeType(one.type)} steps
+              </li>
+            )}
+            {one &&
+              [...new Set(storedVariables(one))].map((v) => (
+                <li
+                  key={`var:${v}`}
+                  role="menuitem"
+                  onClick={() => findUsages(`variable ${v}`, { kind: 'variable', name: v })}
+                >
+                  Find Usages of variable {v}
+                </li>
+              ))}
+            {one?.type === 'callTest' && (
+              <li
+                role="menuitem"
+                onClick={() => findUsages(one.test, { kind: 'reusableTest', path: one.test })}
+              >
+                Find Usages of {one.test}
+              </li>
             )}
           </ul>
         </div>

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { StepSchema, type Step } from './schemas/step';
 import { TestCaseSchema, type TestCase } from './schemas/testCase';
-import { applyOp, canMove, controlFlowProblem, defaultStep, placementProblem } from './tree';
+import {
+  applyOp,
+  callDropStep,
+  canMove,
+  controlFlowProblem,
+  defaultStep,
+  fieldDropAction,
+  objectDropStep,
+  placementProblem,
+  withDroppedField,
+} from './tree';
 import { STEP_TYPES } from './schemas/step';
 import { findUsages, readsVariable } from './usages';
 import { validateProject } from './validate';
@@ -225,5 +235,53 @@ describe('variablesInScope (M8)', () => {
       'NewId',
       'RecordId',
     ]);
+  });
+});
+
+describe('drops (M8)', () => {
+  const create = s({
+    id: 's_c',
+    type: 'sf.create',
+    connection: 'C',
+    object: 'Lead',
+    fields: { LastName: 'x' },
+  });
+  const read = s({ id: 's_r', type: 'sf.read', connection: 'C', object: 'Lead', recordId: '{id}' });
+  const t = test([create, read]);
+  it('a field dropped on an API step joins its fields', () => {
+    expect(fieldDropAction(t, 'Lead', 'Company', { refId: 's_c', position: 'after' })).toEqual({
+      addField: 's_c',
+    });
+    expect(fieldDropAction(t, 'Lead', 'lastname', { refId: 's_c', position: 'inside' })).toEqual({
+      problem: 'Salesforce Create already has lastname',
+    });
+    expect(fieldDropAction(t, 'Account', 'Name', { refId: 's_r', position: 'after' })).toEqual({
+      problem: 'This Salesforce Read is for Lead, not Account',
+    });
+    expect(withDroppedField(read, 'Status')).toMatchObject({ fields: ['Status'] });
+    expect(withDroppedField(create, 'Company')).toMatchObject({
+      fields: { LastName: 'x', Company: '' },
+    });
+  });
+  it('an object drop adds a Salesforce Create; a test drop a Call Test with its inputs', () => {
+    const r = objectDropStep(t, 'Account', { refId: 's_r', position: 'after' }, 's_n');
+    expect(r).toMatchObject({ step: { type: 'sf.create', object: 'Account', connection: 'C' } });
+    const called = test([], { inputs: { A: {}, B: { required: true } }, outputs: ['Out'] });
+    expect(callDropStep('tests/R.test.yaml', called, 's_k')).toMatchObject({
+      type: 'callTest',
+      test: 'tests/R.test.yaml',
+      inputs: { A: '', B: '' },
+      outputs: { Out: 'Out' },
+    });
+  });
+  it('Test settings: one undo entry per field, id and steps kept', () => {
+    const base = test([sleep('s_a')], { tags: ['x'] });
+    const r = applyOp(base, {
+      kind: 'settings',
+      settings: { tags: [], data: { file: 'data/a.csv', session: 'shared' }, cleanup: 'off' },
+    });
+    expect(r.test).toMatchObject({ id: 't_1', name: 'T', cleanup: 'off', tags: [] });
+    expect(r.test.steps).toHaveLength(1);
+    expect(r.label).toBe('Edit test settings');
   });
 });

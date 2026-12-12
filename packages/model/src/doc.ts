@@ -50,11 +50,13 @@ export class TestDocument {
     if (r.test === before) return r;
     const text = typeof label === 'string' ? label : label(r);
     const top = this.undoStack[this.undoStack.length - 1];
-    const key = op?.kind === 'replace' ? op.coalesce : undefined;
+    const key = op?.kind === 'replace' || op?.kind === 'settings' ? op.coalesce : undefined;
+    const topKey =
+      top?.op?.kind === 'replace' || top?.op?.kind === 'settings' ? top.op.coalesce : undefined;
     if (
       key &&
-      top?.op?.kind === 'replace' &&
-      top.op.coalesce === key &&
+      top &&
+      topKey === key &&
       top.after === before &&
       before !== this.saved &&
       this.redoStack.length === 0

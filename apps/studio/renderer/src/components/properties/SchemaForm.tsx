@@ -10,7 +10,23 @@ import {
 import { Check, FieldError, ValueEditor } from '../sections/common';
 
 /** Expression-valued text fields get the function picker. */
-const EXPRESSION_KEYS = new Set(['expr', 'actual', 'expected', 'recordId', 'ids', 'value']);
+const EXPRESSION_KEYS = new Set([
+  'expr',
+  'actual',
+  'expected',
+  'recordId',
+  'ids',
+  'value',
+  'condition',
+  'message',
+  'rows',
+  'records',
+  'leadId',
+  'filter',
+  'where',
+  'row',
+  'source',
+]);
 
 export interface SchemaFormProps {
   node: FormNode;

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
+  callDropStep,
   canMove,
   describeType,
-  fieldDropTarget,
+  fieldDropAction,
   flatten,
+  objectDropStep,
+  placementProblem,
   isContainer,
   isDisabled,
   type DropTarget,
@@ -15,7 +18,7 @@ import {
 } from '@saral/model';
 import { describeNavigateTarget } from '@saral/steps/ui';
 import type { FieldDrop } from '@saral/steps/builder';
-import { activeFieldDrag, endFieldDrag } from '../fieldDrag';
+import { activeExternalDrag, endExternalDrag, type ExternalDrag } from '../fieldDrag';
 
 const MODE_LABEL = { new: 'New', edit: 'Edit', view: 'View', clone: 'Clone' } as const;
 
@@ -74,6 +77,45 @@ export function describeStep(s: Step): string {
       return `Handle dialog: ${s.response}${s.expectedMessage !== undefined ? ` "${s.expectedMessage}"` : ''}`;
     case 'waitUntil':
       return `Wait until ${s.condition} (${s.attempts} × ${s.intervalMs} ms)`;
+    case 'if':
+      return `If ${s.condition}`;
+    case 'elseIf':
+      return `Else if ${s.condition}`;
+    case 'forEach': {
+      const o = s.over;
+      const what = o.kind === 'list' ? o.expr : o.kind === 'query' ? o.soql : o.file;
+      return `For Each ${s.as} in ${what}`;
+    }
+    case 'while':
+      return `While ${s.condition}`;
+    case 'switch':
+      return `Switch ${s.value}`;
+    case 'case':
+      return `Case ${s.values.map((v) => `"${v}"`).join(', ')}`;
+    case 'fail':
+      return `Fail: ${s.message}`;
+    case 'callTest':
+      return `Call ${s.test}${s.session === 'new' ? ' (new session)' : ''}`;
+    case 'sf.read':
+      return `Read ${s.object} ${s.recordId}`;
+    case 'sf.update':
+      return `Update ${s.object} ${s.recordId} (${Object.keys(s.fields).join(', ')})`;
+    case 'sf.bulk':
+      return `Bulk ${s.operation} ${s.object} ${s.records}`;
+    case 'sf.convertLead':
+      return `Convert Lead ${s.leadId}`;
+    case 'sf.approval':
+      return `Approval: ${s.action} ${s.recordId}`;
+    case 'sf.registerCleanup':
+      return `Register cleanup: ${s.ids}`;
+    case 'ui.fillFields':
+      return `Fill fields from ${s.row}`;
+    case 'writeExcel':
+      return `Write Excel ${s.file} [${s.sheet}] (${s.mode})`;
+    case 'readFile':
+      return `Read file ${s.source}`;
+    case 'listCompare':
+      return `List Compare ${s.actual} with ${s.expected}`;
     default:
       // A step type added without a case here still gets a readable row.
       return describeType((s as Step).type);
@@ -153,11 +195,40 @@ export interface StepTreeProps {
   collapsed?: ReadonlySet<string> | undefined;
   /** Collapse / expand one container (chevron, arrow keys, drag hover). */
   onToggle?: ((id: string, expand: boolean) => void) | undefined;
-  /** Field drop from the Metadata Explorer, at a place `fieldDropTarget` accepted. */
-  onFieldDrop?: ((d: FieldDrop, to: DropTarget) => void) | undefined;
+  /**
+   * Field drop from the Metadata Explorer: a new UI step at a place `fieldDropAction` accepted
+   * (`insert`), or the field added to a Salesforce Create / Update / Read step (`addField`).
+   */
+  onFieldDrop?:
+    ((d: FieldDrop, action: { insert: DropTarget } | { addField: string }) => void) | undefined;
+  /** Object drop from the Metadata Explorer: a Salesforce Create at `to`. */
+  onObjectDrop?: ((object: string, to: DropTarget) => void) | undefined;
+  /** Call by drag: a test dragged from the project explorer, as a Call Test at `to`. */
+  onTestDrop?: ((path: string, to: DropTarget) => void) | undefined;
+}
+
+/** Where an outside drag dropped at `to` goes (or why it cannot). */
+function externalAction(
+  test: TestCase,
+  d: ExternalDrag,
+  to: DropTarget,
+): { problem: string } | { insert: DropTarget } | { addField: string } {
+  switch (d.kind) {
+    case 'field':
+      return fieldDropAction(test, d.field.object, d.field.field, to);
+    case 'object': {
+      const r = objectDropStep(test, d.object, to, 's_drop');
+      return 'problem' in r ? r : { insert: to };
+    }
+    case 'test': {
+      const problem = placementProblem(test, [callDropStep(d.path, null, 's_drop')], to);
+      return problem ? { problem } : { insert: to };
+    }
+  }
 }
 
 const DRAG_TYPE = 'application/x-saral-steps';
+const END: DropTarget = { refId: null, position: 'after' };
 /** How long a drag must hover over a collapsed container before it opens. */
 export const DRAG_EXPAND_MS = 700;
 
@@ -193,22 +264,41 @@ export function StepTree(p: StepTreeProps) {
     e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids));
   };
 
-  /** Where a Field drop on `step` would go, or why it cannot. */
-  const fieldTarget = (d: FieldDrop, step: Step, position: DropTarget['position']) => {
-    const r = fieldDropTarget(p.test, d.object, { refId: step.id, position });
-    return 'problem' in r ? { to: null, problem: r.problem } : { to: r.to, problem: null };
+  /** The outside drag this tree accepts, if one is on. */
+  const external = (dt: DataTransfer): ExternalDrag | null => {
+    if (dragging.current || p.readOnly) return null;
+    const d = activeExternalDrag(dt);
+    if (!d) return null;
+    const handled =
+      d.kind === 'field' ? p.onFieldDrop : d.kind === 'object' ? p.onObjectDrop : p.onTestDrop;
+    return handled ? d : null;
+  };
+
+  /** Runs an accepted outside drop. */
+  const dropExternal = (d: ExternalDrag, to: DropTarget) => {
+    const a = externalAction(p.test, d, to);
+    if ('problem' in a) return;
+    if (d.kind === 'field') p.onFieldDrop?.(d.field, a);
+    else if ('insert' in a) {
+      if (d.kind === 'object') p.onObjectDrop?.(d.object, a.insert);
+      else p.onTestDrop?.(d.path, a.insert);
+    }
   };
 
   const dragOver = (e: DragEvent<HTMLDivElement>, step: Step) => {
     const ids = dragging.current;
-    const field = ids || p.readOnly || !p.onFieldDrop ? null : activeFieldDrag(e.dataTransfer);
+    const field = ids ? null : external(e.dataTransfer);
     if (!ids && !field) return;
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
     const position = dropPosition(e.clientY - rect.top, rect.height, isContainer(step));
-    const problem = field
-      ? fieldTarget(field, step, position).problem
-      : canMove(p.test, ids ?? [], { refId: step.id, position });
+    const to: DropTarget = { refId: step.id, position };
+    const action = field ? externalAction(p.test, field, to) : null;
+    const problem = action
+      ? 'problem' in action
+        ? action.problem
+        : null
+      : canMove(p.test, ids ?? [], to);
     // Hovering a collapsed container with a drag opens it after a moment.
     if (position === 'inside' && isCollapsed(step)) {
       if (hover.current?.id !== step.id) {
@@ -233,11 +323,10 @@ export function StepTree(p: StepTreeProps) {
     clearHover();
     dragging.current = null;
     setGuide(null);
-    const field = ids ? null : activeFieldDrag(e.dataTransfer);
-    endFieldDrag();
-    if (field && p.onFieldDrop && g?.id === step.id && !g.problem) {
-      const t = fieldTarget(field, step, g.position);
-      if (t.to) p.onFieldDrop(field, t.to);
+    const field = ids ? null : external(e.dataTransfer);
+    endExternalDrag();
+    if (field && g?.id === step.id && !g.problem) {
+      dropExternal(field, { refId: step.id, position: g.position });
       return;
     }
     if (!ids || !g || g.id !== step.id || g.problem) return;
@@ -354,6 +443,25 @@ export function StepTree(p: StepTreeProps) {
       aria-multiselectable="true"
       className="tree steps"
       onClick={() => p.onSelection(EMPTY_SELECTION)}
+      // Outside drags dropped below the last step go to the end of the test.
+      onDragOver={(e) => {
+        const d = external(e.dataTransfer);
+        if (!d) return;
+        const a = externalAction(p.test, d, END);
+        if ('problem' in a) {
+          e.dataTransfer.dropEffect = 'none';
+          return;
+        }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={(e) => {
+        const d = external(e.dataTransfer);
+        endExternalDrag();
+        if (!d) return;
+        e.preventDefault();
+        dropExternal(d, END);
+      }}
     >
       {p.test.steps.map(node)}
     </ul>

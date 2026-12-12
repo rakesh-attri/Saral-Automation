@@ -36,10 +36,18 @@ export interface IpcContract {
   'project:pickAndOpen': { args: []; result: ProjectSnapshot | null };
   'project:open': { args: [root: string]; result: ProjectSnapshot };
   'project:pickAndCreate': { args: [name: string]; result: ProjectSnapshot | null };
-  /** Find Usages: steps (and connection / environment files) that reference a field or connection. */
   /** Validate Project: schema and reference problems in every project file. */
   'project:validate': { args: [root: string]; result: ProjectProblem[] };
+  /**
+   * Find Usages: steps (and test settings, connection / environment files) that reference a
+   * field, connection, step type, variable, Reusable test or data file.
+   */
   'project:findUsages': { args: [root: string, query: UsageQuery]; result: Usage[] };
+  /** Data file viewer: sheets, columns and the first rows of a file under `data/`. */
+  'data:preview': {
+    args: [root: string, relPath: string, sheet: string | null];
+    result: DataPreviewDto;
+  };
   'project:readTest': { args: [root: string, relPath: string]; result: ReadTestResult };
   'connection:list': { args: [root: string]; result: ConnectionDto[] };
   'connection:save': { args: [root: string, input: SaveConnectionInput]; result: ConnectionDto };
@@ -58,7 +66,7 @@ export interface IpcContract {
     args: [root: string, envPath: string, connection: string, override: unknown];
     result: EnvironmentDto;
   };
-  /** Metadata channels take (root, connection name, �); the metadata cache opens on first use. */
+  /** Metadata channels take (root, connection name, …); the metadata cache opens on first use. */
   'metadata:status': { args: [root: string, conn: string]; result: MetadataStatusDto };
   'metadata:objects': { args: [root: string, conn: string]; result: ObjectSummary[] };
   'metadata:object': { args: [root: string, conn: string, object: string]; result: ObjectMeta };
@@ -349,6 +357,15 @@ export interface ProjectSnapshot {
   errors: ModelErrorDto[];
 }
 
+/** Data file viewer content (first rows only; `total` counts all). */
+export interface DataPreviewDto {
+  sheets: string[];
+  sheet: string | null;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  total: number;
+}
+
 export type ReadTestResult = { ok: true; test: TestCase } | { ok: false; error: ModelErrorDto };
 
 export type IpcChannel = keyof IpcContract;
@@ -370,6 +387,7 @@ export const bridgeChannels = {
   readTest: 'project:readTest',
   findUsages: 'project:findUsages',
   validateProject: 'project:validate',
+  dataPreview: 'data:preview',
   listConnections: 'connection:list',
   saveConnection: 'connection:save',
   deleteConnection: 'connection:delete',

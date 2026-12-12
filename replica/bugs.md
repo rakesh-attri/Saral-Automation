@@ -12,6 +12,7 @@ workaround, or visibly wrong · S4 cosmetic.
 | --- | --- | ----------------------------------------------------------------- | ------------------- |
 | K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
 | K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
+| K03 | S3  | Edge: Studio flow F02-H1 captures Last Name as Lead Source        | open                |
 
 ## Fixed
 
@@ -75,6 +76,13 @@ cross-browser run. A network failure, not a browser difference; passed on the re
 
 `m7.5-recorder` on Edge: `FrameNotFoundError: Frame /setup/ui/listCustomSettings.apexp is not on the page
 (frames: /)` after 60 s in the 2026-12-10 run; passed on the rerun. No cause found yet.
+
+### K03 · S3 · open · Edge: right-click on Last Name captured as Lead Source
+
+Studio flow F02-H1 on Edge, twice in a row on 2026-12-12: the right-click on Last Name in the New Lead
+modal drafts a step for `LeadSource`. Chromium passes, and Chrome passed on its rerun. Likely the same
+modal scroll between aiming and clicking as the Company/Industry case below, but slower to settle on Edge.
+The recorder is unchanged in M8; Studio flows ran on Edge for the first time in M8.
 
 ## To check (not reproduced as a product bug)
 

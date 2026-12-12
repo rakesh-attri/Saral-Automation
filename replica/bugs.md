@@ -8,10 +8,12 @@ workaround, or visibly wrong · S4 cosmetic.
 
 ## Open
 
-| ID  | Sev | Title                                                             | Status              |
-| --- | --- | ----------------------------------------------------------------- | ------------------- |
-| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
-| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
+| ID  | Sev | Title                                                             | Status               |
+| --- | --- | ----------------------------------------------------------------- | -------------------- |
+| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch  |
+| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch  |
+| B05 | S3  | Studio selection jumped to another file during a debug run        | seen once — watch    |
+| B06 | S3  | Record ids missing in reports for ids like `00Qg…`                | fixed in `m9-runner` |
 
 ## Fixed
 
@@ -105,3 +107,16 @@ The recorder is unchanged in M8; Studio flows ran on Edge for the first time in 
   aims at what they see. The spec now waits for the modal to settle before aiming.
 - Over CDP the Saral Recorder page's cached URL missed Lightning's history update after Save; the page's
   own `location.href` was right. A test-harness detail only.
+
+### B05 · S3 · watch · Selection jumped to another file during a debug run
+
+Seen once in `M9 Debug` (Studio flows, chromium, 2026-12-12): after Debug started on
+`tests/m9/RunLeads.test.yaml`, the editor showed `connections/AdminDev.yaml` (opened as a new tab)
+while the run was paused, so the paused-step highlight was not visible. No code path that selects a
+file was found to run then; 2 later runs did not repeat it. The flow test logs `[B05]` and reselects
+the test if it happens again.
+
+### B06 · S3 · fixed · Record ids missing for ids whose 4th character is a letter
+
+The record-id check required a digit at position 4; this org's Lead ids start `00Qg…`, so reports
+listed no record ids. Found by the M9 Debug flow (per-row HTML report); fixed in `m9-runner`.

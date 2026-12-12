@@ -190,3 +190,24 @@
 - **Cause**: on Edge, the New Lead modal moved between aiming and the right-click, so the click landed on Lead Source while Last Name was highlighted. The recorder already captured the clicked element (the `contextmenu` event's composed path, not the last hover), so it recorded the wrong field faithfully.
 - **Aim guard** (`packages/recorder/src/aim.ts`): a pointer right-click is captured only if the highlighted field, the event target's field and the field under the pointer agree. Otherwise no menu opens, nothing is recorded, and a warning shows in the page and in the Saral Recorder status line (`__saralWarn` binding, `attachRecorder`'s new `onWarning`). Picking a menu item re-checks the right-clicked element: if it was redrawn or now belongs to another field, the pick is refused the same way. `recordViaMenu` re-aims after a refusal (up to 3 times).
 - Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test` (83 files, 409 tests) and `pnpm test:integration` (11 files, 71 tests) green. Studio flows (`e2e/studio/flows.spec.ts`, `SARAL_SF_CLI_ALIAS=saral-dev`): 12/12 on each of 3 runs on edge and 3 on chrome.
+
+## M9 — Run view, debugger, reports, session reuse (2026-12-12)
+
+- **Run view**: run a test, a folder, or tests picked with Ctrl+click in the Project Explorer. It shows a live step tree with status, duration and screenshots. Toolbar: Stop, Rerun failed, Open HTML report, Export CSV. Header selects for the Run target (environment and browser). The Explorer has a filter, Recent and Favourites. Editor tabs and a split editor.
+- **Debugger**: breakpoints, Run to here, Step over / Step into Reusable tests, Step back (re-runs the test and pauses one step earlier), Pause and Pause on failure, an editable Variables panel, and edit and continue for leaf steps that have not run yet. Debug uses the Saral Recorder's open browser when there is one.
+- **Reports** (`packages/reporter`): HTML, JUnit XML, JSON and CSV. The HTML covers summary, run information, per-test and per-step results, errors, screenshots, data-row results, record ids, recorder refusal counts, and trace and video links. Run history in Studio, Compare runs (fixed / broke / same / added / removed), and Consolidate reports.
+- **Engine**:
+  - Playwright trace on failure, optional video, and an element or full-page screenshot area.
+  - Folder and run variable scopes; `runTests` writes `results/runs/<id>/run.json`.
+  - Outcome functions TestOutcome(), TestErrors(), LastError() and BrowserName() (F127).
+  - Opening the browser no longer counts against the first step's timeout.
+- **Session reuse**: the browser session is saved per connection and browser, encrypted with AES-256-GCM, with its key in the OS keychain. An expired session falls back to a login. Measured on saral-dev: login 21.0 s, reuse 3.9 s. That is short of the ~2 s goal, because each run still starts a fresh browser profile.
+- **Recorder refusals**: each refusal (reason and field) goes to the Saral Recorder status history, to `.saral/recorder-log.jsonl` and to the e2e helper output (`[recorder refusal]`). The run report counts them per test.
+- **Bugs**: B06 fixed (record ids like `00Qg…` were not captured). B05 is being watched (the selected file once jumped during a debug run).
+- **e2e**: `m9-runner` (session reuse, trace, element screenshot, outcome functions, Stop). Studio flows M9 Run, M9 Debug (data-driven Lead test: breakpoint, LeadId in Variables, Continue, per-row HTML and JUnit results) and M9 Reports.
+- **Checks**: `pnpm lint` (with brand:check), `pnpm typecheck`, `pnpm test` (86 files, 430 tests) and `pnpm test:integration` (11 files, 71 tests) are green. Full e2e (`--workers=1`, `SARAL_SF_CLI_ALIAS=saral-dev`) plus robustness, once per browser:
+  - **chromium**: 38 passed, 2 skipped.
+  - **chrome**: 38 passed, 2 skipped.
+  - **edge**: 37 passed, 2 skipped. `m7-tree` failed once (a Save click timed out) and passed on rerun.
+  - **firefox**: 23 passed, 17 skipped (Studio flows skip on Firefox).
+  - **robustness**: 4 of 4 pass on every browser.

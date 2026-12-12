@@ -1,13 +1,19 @@
 // Runs inside the recorded page (every frame) via addInitScript. Must stay self-contained: it is
 // serialised with Function.prototype.toString, so it may not reference anything outside itself.
+// The aim guard comes in as a parameter (serialised the same way, see RECORDER_SCRIPT).
+import { aimMismatch, type AimCheck } from './aim';
 
 export interface RecorderMenuItem {
   action: string;
   label: string;
 }
 
-/** In-page recorder: hover highlight, right-click menu, capture → `window.__saralCapture`. */
-export function recorderMain(): void {
+/**
+ * In-page recorder: hover highlight, right-click menu, capture → `window.__saralCapture`.
+ * A right-click whose field does not match what was aimed at is refused with a warning
+ * (`window.__saralWarn` and an in-page notice) instead of being captured.
+ */
+export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   // Browser globals typed loosely on purpose: this file is compiled against Node types only.
   const g = globalThis as any; // eslint-disable-line @typescript-eslint/no-explicit-any -- DOM is not in lib
   const doc = g.document;
@@ -38,7 +44,13 @@ export function recorderMain(): void {
   let host: any = null;
   let box: any = null;
   let menu: any = null;
+  let warnEl: any = null;
+  let warnTimer: any = null;
   let menuTarget: any = null;
+  /** Field label of `menuTarget` when it was right-clicked, re-checked when a menu item is picked. */
+  let menuTargetField: string | null = null;
+  /** Element highlighted by the last hover: what the user (or a test) aimed at. */
+  let hovered: any = null;
 
   const parentOf = (el: any): any => {
     if (el.parentElement) return el.parentElement;
@@ -86,6 +98,24 @@ export function recorderMain(): void {
     }
   };
 
+  /** The enclosing layout item and its label: the field the element belongs to. */
+  const fieldOf = (el: any): { item: any; label: string | null } => {
+    const item = closest(el, LAYOUT);
+    if (!item) return { item: null, label: null };
+    const l = deepFind(item, '.test-id__field-label, span.slds-form-element__label, label, legend');
+    return { item, label: item.getAttribute('field-label') || clean(l && l.textContent) || null };
+  };
+  /** Element under a viewport point, through open shadow roots; our own UI is click-through. */
+  const deepAt = (x: number, y: number): any => {
+    let el = doc.elementFromPoint(x, y);
+    while (el && el.shadowRoot && el !== host) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el === host ? null : el;
+  };
+
   const capture = (el: any, action: string) => {
     const path = ancestors(el);
     let selectionName: string | null = null;
@@ -97,19 +127,12 @@ export function recorderMain(): void {
       fieldName = fieldName || e.getAttribute('field-name') || e.getAttribute('data-field-name');
       subField = subField || e.getAttribute('data-field');
     }
-    const item = closest(el, LAYOUT);
+    const { item, label: fieldLabel } = fieldOf(el);
     if (item && !(selectionName && selectionName.startsWith('sfdc:RecordField.'))) {
       const m = deepFind(item, '[data-target-selection-name^="sfdc:RecordField."]');
       if (m) selectionName = m.getAttribute('data-target-selection-name');
     }
-    let label: string | null = null;
-    if (item) {
-      const l = deepFind(
-        item,
-        '.test-id__field-label, span.slds-form-element__label, label, legend',
-      );
-      label = item.getAttribute('field-label') || clean(l && l.textContent) || null;
-    }
+    let label: string | null = fieldLabel;
     if (!label) label = el.getAttribute('aria-label') || null;
 
     let button: unknown = null;
@@ -176,6 +199,24 @@ export function recorderMain(): void {
   const hideMenu = () => {
     if (menu) menu.style.display = 'none';
     menuTarget = null;
+    menuTargetField = null;
+  };
+  /** Refuses a capture: tells the host and shows a notice near the pointer for a few seconds. */
+  const warn = (message: string, x: number, y: number) => {
+    ensureUi();
+    if (typeof g.__saralWarn === 'function') g.__saralWarn(message);
+    if (!warnEl) return;
+    warnEl.textContent = message;
+    warnEl.style.display = 'block';
+    warnEl.style.left = `${Math.max(0, Math.min(x, g.innerWidth - 320))}px`;
+    warnEl.style.top = `${Math.max(0, Math.min(y, g.innerHeight - 80))}px`;
+    if (warnTimer) g.clearTimeout(warnTimer);
+    warnTimer = g.setTimeout(() => {
+      if (warnEl) warnEl.style.display = 'none';
+    }, 5000);
+  };
+  const hideWarn = () => {
+    if (warnEl) warnEl.style.display = 'none';
   };
   const ensureUi = () => {
     if (host || !doc.documentElement) return;
@@ -188,9 +229,11 @@ export function recorderMain(): void {
       .menu{position:fixed;display:none;pointer-events:auto;background:#fff;border:1px solid #c9c9c9;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.2);font:13px system-ui,sans-serif;min-width:160px;padding:4px 0}
       .menu button{all:unset;display:block;width:100%;box-sizing:border-box;padding:6px 12px;cursor:pointer;color:#181818}
       .menu button:hover{background:#e6f2f1}
-    </style><div class="box"></div><div class="menu" role="menu"></div>`;
+      .warn{position:fixed;display:none;pointer-events:none;max-width:300px;background:#fef1ee;border:1px solid #ba0517;color:#3e3e3c;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.2);font:13px system-ui,sans-serif;padding:8px 10px}
+    </style><div class="box"></div><div class="menu" role="menu"></div><div class="warn" role="alert"></div>`;
     box = root.querySelector('.box');
     menu = root.querySelector('.menu');
+    warnEl = root.querySelector('.warn');
     for (const m of MENU) {
       const b = doc.createElement('button');
       b.textContent = m.label;
@@ -198,8 +241,20 @@ export function recorderMain(): void {
       b.addEventListener('click', (e: any) => {
         e.stopPropagation();
         const t = menuTarget;
+        const aimed = menuTargetField;
         hideMenu();
         if (!t) return;
+        // Lightning may have re-rendered the form since the right-click: never capture a node
+        // that left the page or now belongs to another field.
+        const now = t.isConnected ? fieldOf(t).label : null;
+        const stale = !t.isConnected
+          ? 'The element you right-clicked was redrawn by the page. Nothing was recorded; right-click again.'
+          : checkAim({ aimed, target: now });
+        if (stale) {
+          const r = menu.getBoundingClientRect();
+          warn(stale, r.left, r.top);
+          return;
+        }
         const c = capture(t, m.action);
         if (m.action === 'inspect') g.console.log('[saral] capture', c);
       });
@@ -220,6 +275,7 @@ export function recorderMain(): void {
       ensureUi();
       const t = deepTarget(e);
       if (!t || !box) return;
+      hovered = t;
       const r = t.getBoundingClientRect();
       Object.assign(box.style, {
         display: 'block',
@@ -240,7 +296,26 @@ export function recorderMain(): void {
       e.preventDefault();
       e.stopPropagation();
       ensureUi();
+      hideMenu();
+      hideWarn();
+      const field = fieldOf(t).label;
+      // A pointer right-click (not the keyboard menu key): the target must be the field that was
+      // highlighted, and still the one under the pointer now. Otherwise the form moved in between.
+      const byPointer = e.button === 2;
+      const problem = byPointer
+        ? checkAim({
+            aimed: hovered && hovered.isConnected ? fieldOf(hovered).label : undefined,
+            target: field,
+            underPointer: fieldOf(deepAt(e.clientX, e.clientY) || t).label,
+          })
+        : null;
+      if (problem) {
+        hovered = null; // the next mousemove re-aims
+        warn(problem, e.clientX, e.clientY);
+        return;
+      }
       menuTarget = t;
+      menuTargetField = field;
       menu.style.display = 'block';
       menu.style.left = `${Math.max(0, Math.min(e.clientX, g.innerWidth - 180))}px`;
       menu.style.top = `${Math.max(0, Math.min(e.clientY, g.innerHeight - 150))}px`;
@@ -294,4 +369,4 @@ export function recorderMain(): void {
 }
 
 /** The recorder as a script string for `addInitScript` / `evaluate`. */
-export const RECORDER_SCRIPT = `(${recorderMain.toString()})();`;
+export const RECORDER_SCRIPT = `(${recorderMain.toString()})(${aimMismatch.toString()});`;

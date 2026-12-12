@@ -93,6 +93,7 @@ let browser: Browser;
 let context: BrowserContext;
 let page: Page;
 let captures: RawCapture[];
+let warnings: string[];
 let recorder: AttachedRecorder;
 
 beforeAll(async () => {
@@ -106,9 +107,15 @@ beforeEach(async () => {
   context = await browser.newContext();
   await context.route(`${ORIGIN}/**`, (r) => r.fulfill({ contentType: 'text/html', body: HTML }));
   captures = [];
-  recorder = await attachRecorder(context, (c) => {
-    captures.push(c);
-  });
+  warnings = [];
+  recorder = await attachRecorder(
+    context,
+    (c) => {
+      captures.push(c);
+    },
+    undefined,
+    (m) => warnings.push(m),
+  );
   page = await context.newPage();
   await page.goto(`${ORIGIN}/lightning/o/Lead/list?filterName=Recent`);
 });
@@ -155,6 +162,68 @@ describe('recorder in the page', () => {
     const a = await next();
     expect(a.action).toBe('addAssertion');
     expect(a.selectionName).toBe('sfdc:RecordField.Lead.Status');
+  });
+
+  // K03: the form moves between aiming (hover highlight) and the right-click.
+  describe('aim guard', () => {
+    const center = async (sel: string) => {
+      const b = await page.locator(sel).boundingBox();
+      if (!b) throw new Error(`no box for ${sel}`);
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    /** A pointer contextmenu event delivered to `sel` at the given point, as the browser would. */
+    const rightClickEvent = (sel: string, at: { x: number; y: number }) =>
+      page.locator(sel).evaluate(
+        (el, p) =>
+          el.dispatchEvent(
+            new MouseEvent('contextmenu', {
+              bubbles: true,
+              composed: true,
+              cancelable: true,
+              button: 2,
+              clientX: p.x,
+              clientY: p.y,
+            }),
+          ),
+        at,
+      );
+    const ui = () => page.locator('saral-recorder');
+
+    it('refuses a right-click that reached another field than the highlighted one', async () => {
+      await page.locator('#ln').hover(); // highlight: Name
+      // The form scrolled under a still pointer: the click now reaches Company.
+      await rightClickEvent('#co', await center('#co'));
+      await expect.poll(() => ui().getByRole('alert').isVisible()).toBe(true);
+      expect(await ui().getByRole('menu').isVisible()).toBe(false);
+      await expect.poll(() => warnings.length).toBe(1);
+      expect(warnings[0]).toMatch(/"Name" was highlighted but the click reached "Company"/);
+      expect(captures).toHaveLength(0);
+    });
+
+    it('refuses when the element under the pointer is not the event target', async () => {
+      await page.locator('#co').hover();
+      // Event on Company, but at Lead Status's position: the target is stale.
+      await rightClickEvent('#co', await center('#st'));
+      await expect.poll(() => warnings.length).toBe(1);
+      expect(warnings[0]).toMatch(/reached "Company" but the pointer is now on "Lead Status"/);
+      expect(await ui().getByRole('menu').isVisible()).toBe(false);
+    });
+
+    it('refuses the menu pick when the right-clicked field was redrawn', async () => {
+      await page.locator('#co').click({ button: 'right' });
+      await expect.poll(() => ui().getByRole('menu').isVisible()).toBe(true);
+      await page.locator('#co').evaluate((el) => el.remove()); // Lightning re-render
+      await ui().getByRole('menuitem', { name: 'Add to test' }).click();
+      await expect.poll(() => warnings.length).toBe(1);
+      expect(warnings[0]).toMatch(/redrawn/);
+      expect(captures).toHaveLength(0);
+    });
+
+    it('a normal aim-and-right-click still records the field, with no warning', async () => {
+      await recordViaMenu(page.locator('#co'));
+      expect((await next()).selectionName).toBe('sfdc:RecordField.Lead.Company');
+      expect(warnings).toEqual([]);
+    });
   });
 
   it('survives navigation (init script) and can be disabled', async () => {

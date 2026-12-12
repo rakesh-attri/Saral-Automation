@@ -210,6 +210,8 @@ export class BuilderSession {
         }
       },
       (e) => opts.onError?.(e.message),
+      // A refused right-click: shown in the panel's status line, nothing is drafted.
+      (message) => opts.onError?.(message),
     );
     self = new BuilderSession(opts, browser, recorder, ctx);
     await self.watchNavigation();

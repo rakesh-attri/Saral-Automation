@@ -21,6 +21,30 @@ import {
   UiNavigateStepSchema,
   UiPageContextStepSchema,
   type StepType,
+  IfStepSchema,
+  ElseIfStepSchema,
+  ElseStepSchema,
+  ForEachStepSchema,
+  WhileStepSchema,
+  SwitchStepSchema,
+  CaseStepSchema,
+  DefaultCaseStepSchema,
+  FinallyStepSchema,
+  BreakStepSchema,
+  FailStepSchema,
+  CallTestStepSchema,
+  SfReadStepSchema,
+  SfUpdateStepSchema,
+  SfApexExecuteStepSchema,
+  SfBulkStepSchema,
+  SfConvertLeadStepSchema,
+  SfApprovalStepSchema,
+  SfRegisterCleanupStepSchema,
+  UiFillFieldsStepSchema,
+  WriteExcelStepSchema,
+  ReadFileStepSchema,
+  ListCompareStepSchema,
+  TestSettingsSchema,
 } from '@saral/model';
 import type { z } from 'zod';
 
@@ -340,6 +364,29 @@ export const STEP_SCHEMAS: Record<StepType, z.ZodType> = {
   'ui.pageMessage': UiPageMessageStepSchema,
   'ui.window': UiWindowStepSchema,
   'ui.closeTabs': UiCloseTabsStepSchema,
+  if: IfStepSchema as unknown as z.ZodType,
+  elseIf: ElseIfStepSchema as unknown as z.ZodType,
+  else: ElseStepSchema as unknown as z.ZodType,
+  forEach: ForEachStepSchema as unknown as z.ZodType,
+  while: WhileStepSchema as unknown as z.ZodType,
+  switch: SwitchStepSchema as unknown as z.ZodType,
+  case: CaseStepSchema as unknown as z.ZodType,
+  defaultCase: DefaultCaseStepSchema as unknown as z.ZodType,
+  finally: FinallyStepSchema as unknown as z.ZodType,
+  break: BreakStepSchema,
+  fail: FailStepSchema,
+  callTest: CallTestStepSchema,
+  'sf.read': SfReadStepSchema,
+  'sf.update': SfUpdateStepSchema,
+  'sf.apexExecute': SfApexExecuteStepSchema,
+  'sf.bulk': SfBulkStepSchema,
+  'sf.convertLead': SfConvertLeadStepSchema,
+  'sf.approval': SfApprovalStepSchema,
+  'sf.registerCleanup': SfRegisterCleanupStepSchema,
+  'ui.fillFields': UiFillFieldsStepSchema,
+  writeExcel: WriteExcelStepSchema,
+  readFile: ReadFileStepSchema,
+  listCompare: ListCompareStepSchema,
 };
 
 /** The form for one step type, without `id`, `type` and `steps`. */
@@ -355,6 +402,38 @@ export function stepForm(
 /** Field errors for a whole step (validated against its own type's schema). */
 export const validateStep = (type: StepType, step: unknown): Record<string, string> =>
   validate(STEP_SCHEMAS[type], step);
+
+/** Test-level fields the Test settings form edits, in form order. */
+export const TEST_SETTINGS_KEYS = [
+  'description',
+  'tags',
+  'parameters',
+  'onError',
+  'reusable',
+  'inputs',
+  'outputs',
+  'data',
+  'setup',
+  'teardown',
+  'cleanup',
+] as const;
+
+/** The Test settings form (every test-level field except id, name and steps). */
+export function testSettingsForm(): FormNode & { kind: 'object' } {
+  const node = formOf(TestSettingsSchema, '', new Set());
+  if (node.kind !== 'object') throw new Error('Test settings schema is not an object');
+  return node;
+}
+
+/** The Test settings part of a test. */
+export function settingsOf(test: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of TEST_SETTINGS_KEYS) if (test[k] !== undefined) out[k] = test[k];
+  return out;
+}
+
+export const validateTestSettings = (value: unknown): Record<string, string> =>
+  validate(TestSettingsSchema, value);
 
 /** The node at a path inside an object form (array items and record values included). */
 export function nodeAt(root: FormNode, path: Path): FormNode | null {

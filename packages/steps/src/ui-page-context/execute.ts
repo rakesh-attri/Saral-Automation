@@ -186,8 +186,8 @@ export const uiPageContext: StepExecutor<UiPageContextStep> = {
     const prev = ctx.pageContext;
     ctx.pageContext = step.page;
     try {
-      const { results, failed } = await ctx.runSteps(step.steps);
-      return { children: results, failed };
+      const { results, failed, control } = await ctx.runSteps(step.steps);
+      return { children: results, failed, ...(control ? { control } : {}) };
     } finally {
       ctx.pageContext = prev;
     }

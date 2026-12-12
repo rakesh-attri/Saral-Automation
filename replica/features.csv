@@ -14,7 +14,7 @@ F012,Git merge-conflict resolution view,projects,could,yes,no,,M13
 F013,Explorer filters (recent / favourites / search),projects,could,yes,no,,M9
 F014,Editor tabs and side-by-side split editors,projects,should,yes,no,M7.1 has one editor + properties panel,M9
 F015,Project validation / recompile (lint all files),projects,should,yes,yes,"M7.5 Validate Project (Studio header; project:validate): schema errors, connection names (steps, Run as user), fields against every Metadata Cache, legacy ids in files; results open the step. `saral lint` (CLI) in M11",M7.5
-F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,partial,"M7.5 Find Usages for fields (Metadata Explorer right-click) and connections (Connections panel): ui.action targets, sf.create fields, sf.query SOQL, Run as user, environments; unsaved edits count. Reusable tests (M8) and page objects (M10) when they exist",M7.5
+F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,partial,"M8 Find Usages also for step types and variables (step menu), Reusable tests (Call Test, setup / teardown) and data files (data source, For Each, Write Excel, Read File) from the explorer; M7.5 fields and connections. Page objects come with M10",M10
 F017,Rename or move a page object updates every reference,projects,should,yes,no,,M10
 F018,Dark theme,projects,could,yes,no,,M12
 F019,Salesforce OAuth web-server flow connection,connections,must,yes,yes,M2 PKCE + loopback,done
@@ -29,7 +29,7 @@ F027,Legacy customer-portal user connection,connections,could,yes,no,,M10
 F028,Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13
 F029,Per-environment connection overrides,connections,must,yes,yes,M7.5 environments/<env>.yaml overrides: { <connection>: {…} } applied when the engine resolves a connection; Studio Connections → Per environment editor; renames/deletes keep overrides in sync,M7.5
 F030,Classic UI vs Lightning UI mode per connection,connections,should,yes,no,locators are Lightning-only; classic *layout* in Lightning works,M10
-F031,Reuse one browser session across called tests,connections,should,yes,no,,M8
+F031,Reuse one browser session across called tests,connections,should,yes,yes,M8 Call Test session: shared (default) reuses the caller's logged-in browsers and API sessions through a shared session pool; new opens and closes its own. Data rows share one browser too (e2e m8-flow-data: one browser for 5 rows and 5 calls),M8
 F032,Generic non-Salesforce web UI connection,connections,should,yes,no,,M10
 F033,Database connection (Oracle PostgreSQL MySQL SQL Server DB2),connections,should,yes,no,,M13
 F034,Email connection Gmail (OAuth or app password),connections,should,yes,no,,M13
@@ -49,7 +49,7 @@ F047,Password-type variables masked in expressions logs and reports,secrets,shou
 F048,Org metadata cache,metadata,must,yes,yes,M3 SQLite per org,done
 F049,Reload cache: reconnect / refresh changed / reload all,metadata,must,yes,yes,M3,done
 F050,Metadata Explorer (objects fields record types layouts actions),metadata,must,yes,yes,M3,done
-F051,Drag an object or field from the Metadata Explorer into a test,metadata,should,yes,partial,"M7.5 Field drop: drag a field from the Metadata Explorer (docked in the test editor) onto a UI Page Context for its object → ui.action set with an sfField target, no selector. API-step variants and dragging objects wait for M8",M7.5
+F051,Drag an object or field from the Metadata Explorer into a test,metadata,should,yes,yes,"M7.5 field drop onto a UI Page Context; M8 a field dropped on Salesforce Create / Update / Read joins its fields, an object dropped on the tree adds a Salesforce Create",M8
 F052,Record data explorer (browse records → API step),metadata,could,yes,no,,M13
 F053,Extra metadata downloads (reports etc.),metadata,could,yes,no,,M13
 F054,Non-English org labels (one test across locales),metadata,should,yes,yes,M7.5 the Metadata Cache records the user language and refetches labels when it changes; e2e m7.5-language: English Lead test passes with the Dev org user in German,M7.5
@@ -85,7 +85,7 @@ F083,Download a file into a variable (parsed PDF / text / raw),ui steps,should,y
 F084,Assert field state (visible enabled read-only required),ui steps,must,yes,yes,M5 assert state,done
 F085,Assert field validation message / picklist options / focused / in view,ui steps,should,yes,yes,"M7.5 Assert state / Read attribute: focused, inView, validationMessage, picklistOptions (vs the Metadata Cache unless expected given); e2e m7.5-ui-steps",M7.5
 F086,Assert page messages (toasts / page errors),ui steps,should,yes,yes,"M7.5 type: ui.pageMessage (Page Message): toast (recorded in the page, so a closed toast still counts) or page error, assert operators, dismiss; e2e m7.5-ui-steps",M7.5
-F087,Fill many fields from a data row or list,ui steps,should,yes,no,,M8
+F087,Fill many fields from a data row or list,ui steps,should,yes,yes,"M8 type: ui.fillFields (Fill Fields): sets every field whose API name or label matches a column of a row (default {DataRow}) or the mapped columns, as ui.action sets; e2e m8-flow-data",M8
 F088,Handle browser alert / confirm by expected message,ui steps,should,yes,yes,"M7.5 type: ui.dialog (Handle Dialog): accept / dismiss the next native dialog, expectedMessage check fails the raising step with both texts, promptText",M7.5
 F089,Row Scope on list views and related lists (row number or where-condition + auto-paginate),ui steps,must,yes,no,spec M10,M10
 F090,Assert table column values / visibility / heading,ui steps,should,yes,no,,M10
@@ -96,47 +96,47 @@ F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui step
 F095,Tooltip text assert (hover then read),ui steps,could,yes,partial,hover + read attribute works; no tooltip target,M10
 F096,Screenshot area choice (field area vs full page),ui steps,could,yes,partial,we have never/failure/always/before-after,M9
 F097,Group step,control flow,must,yes,yes,M1/M7,done
-F098,If / Else,control flow,must,yes,no,,M8
-F099,For Each over a list,control flow,must,yes,no,,M8
-F100,While loop with counter,control flow,should,yes,no,,M8
-F101,Switch / case / default,control flow,should,yes,no,,M8
-F102,Break,control flow,should,yes,no,,M8
-F103,Fail test with message,control flow,should,yes,no,,M8
-F104,Finally (always-run cleanup block),control flow,must,yes,no,,M8
+F098,If / Else,control flow,must,yes,yes,"M8 If / Else if / Else containers (siblings), one branch per chain; e2e m8-flow-data",M8
+F099,For Each over a list,control flow,must,yes,yes,"M8 For Each over a list expression, a SOQL query or data file rows (item and index variables, a result per iteration); e2e over a SOQL result",M8
+F100,While loop with counter,control flow,should,yes,yes,M8 While with Max iterations guard (default 100),M8
+F101,Switch / case / default,control flow,should,yes,yes,M8 Switch with Case / Default case containers,M8
+F102,Break,control flow,should,yes,yes,"M8 Break ends the innermost For Each / While, through groups and branches",M8
+F103,Fail test with message,control flow,should,yes,yes,M8 Fail step with an expression message,M8
+F104,Finally (always-run cleanup block),control flow,must,yes,yes,"M8 Finally runs at the end of its list after a failure, Fail or Break; e2e Finally deletes every Lead",M8
 F105,Sleep step,control flow,should,yes,yes,M7.5 type: sleep (ms) step in the Step Library (Control flow),M7.5
 F106,Wait For condition (poll attempts + interval),control flow,should,yes,yes,"M7.5 type: waitUntil (Wait until): condition expression, attempts, intervalMs; fails naming the condition and last value",M7.5
 F107,Assert step,control flow,must,yes,yes,M5 equals contains matches not empty,done
 F108,Assert numeric less-than / greater-than and regex/case modifiers,control flow,should,yes,yes,"M7.5 lessThan/lessOrEqual/greaterThan/greaterOrEqual with locale numbers (locale, default en-US) and ignoreCase on Assert steps and ui.action asserts; Ignore case / Number locale in the Saral Recorder Action section",M7.5
 F109,Set Values with scopes,control flow,must,yes,yes,M5 test/reusable/plan/env,done
-F110,Result scope per step (run / folder / test / group / step),control flow,should,yes,partial,M7.5 Result scope: step and group frames plus test / reusable / plan / env; options.saveScope and Set Values scope. Run and folder scopes wait for the runner (M9/M11),M7.5
-F111,reusable tests with input / output parameters,control flow,must,yes,no,,M8
-F112,Call step created by dragging a reusable test,control flow,should,yes,no,,M8
+F110,Result scope per step (run / folder / test / group / step),control flow,should,yes,partial,"M7.5 step / group frames; M8 reusable scope = the Call Test (isolated from caller frames), test = the whole run including calls; labelled Result scope choices. Run and folder scopes wait for the runner (M9/M11)",M9
+F111,reusable tests with input / output parameters,control flow,must,yes,yes,"M8 Reusable test (reusable, inputs with default / required, outputs) and Call Test (inputs, output → variable); e2e Create Lead called per data row",M8
+F112,Call step created by dragging a reusable test,control flow,should,yes,yes,M8 Call by drag: a test dragged from the project explorer onto the step tree becomes a Call Test with its inputs and outputs; Studio flow F-data,M8
 F113,Test-level error mode (skip test / continue / inherit),control flow,should,yes,yes,M7.5 test onError: inherit | skip | continue (RunOptions.onError is the inherited value; default skip),M7.5
 F114,Setup and teardown tests per folder,control flow,should,yes,no,,M11
 F115,BDD Given / When / Then grouping steps,control flow,could,yes,no,spec M13+,M13
 F116,Disable a step,control flow,must,yes,yes,M7,done
-F117,Excel data source on a test or group,data,must,yes,no,,M8
-F118,CSV data source,data,must,yes,no,,M8
-F119,JSON data source,data,should,yes,no,,M8
-F120,Run a whole test once per data row,data,must,yes,no,M8 done-when: 5-row Lead test,M8
-F121,Row filter on a data source,data,should,yes,no,,M8
-F122,Write results to Excel (replace / append / update by condition),data,should,yes,no,,M8
-F123,Read a text file or URL into a variable,data,could,yes,no,,M8
+F117,Excel data source on a test or group,data,must,yes,yes,"M8 test data: { file: data/*.xlsx, sheet, range } (exceljs); For Each kind data",M8
+F118,CSV data source,data,must,yes,yes,"M8 CSV data source (csv-parse), same sheet range",M8
+F119,JSON data source,data,should,yes,yes,"M8 JSON data source (a list, or a named list via sheet)",M8
+F120,Run a whole test once per data row,data,must,yes,yes,"M8 run once per row, columns as variables plus DataRow / DataRowNumber, a result per row; e2e m8-flow-data 5-row Lead test passed",M8
+F121,Row filter on a data source,data,should,yes,yes,M8 row filter expression on a data source,M8
+F122,Write results to Excel (replace / append / update by condition),data,should,yes,yes,M8 type: writeExcel replace / append / update where,M8
+F123,Read a text file or URL into a variable,data,could,yes,yes,M8 type: readFile (project file or http(s) URL),M8
 F124,String steps: regex match / replace / split,data,should,yes,yes,M7.5 RegexMatch (match + groups) and StringSplit functions; StringReplace existed,M7.5
-F125,List Compare (match / compare / ignore columns),data,should,yes,no,,M8
+F125,List Compare (match / compare / ignore columns),data,should,yes,yes,"M8 type: listCompare match (any order, key columns) / compare (in order), ignore columns and case",M8
 F126,Expression functions (Count DateAdd DateFormat DateParse NumberFormat Round String* UniqueId IsSorted Not GetEnvironmentVariable TestCaseName),data,must,yes,yes,M5 chevrotain parser,done
 F127,Run-introspection functions (selected env / test path / outcome / errors),data,should,yes,partial,M7.5 EnvironmentName() and TestPath(); outcome and errors functions wait for the runner,M9
 F128,Expression editor with content assist,data,should,yes,yes,"M7.5 Content assist in expression fields: variables in scope, functions, TODAY/NOW, cached field names; inline parse errors before save",M7.5
 F129,API create record,sf api,must,yes,yes,M5 sf.create,done
-F130,API read record by id (+ assert fields),sf api,should,yes,no,,M8
-F131,API update record,sf api,must,yes,no,,M8
+F130,API read record by id (+ assert fields),sf api,should,yes,yes,M8 type: sf.read by id with expect field values,M8
+F131,API update record,sf api,must,yes,yes,M8 type: sf.update; e2e m8-flow-data and m8-api,M8
 F132,API delete record,sf api,must,yes,yes,M5 sf.delete,done
 F133,SOQL query into a list,sf api,must,yes,yes,M5 sf.query,done
-F134,Anonymous Apex execute with output filter,sf api,should,yes,no,,M8
-F135,Bulk API load from a data variable,sf api,should,yes,no,,M8
-F136,Convert Lead step,sf api,could,yes,no,announced upstream,M8
-F137,Submit for approval / approve work item,sf api,could,yes,no,announced upstream,M8
-F138,Register records for automatic cleanup after the test,sf api,should,yes,no,announced upstream; e2e-cleanup script exists outside engine,M8
+F134,Anonymous Apex execute with output filter,sf api,should,yes,yes,"M8 type: sf.apexExecute; debug log captured through a short-lived trace flag, USER_DEBUG / all / regex filter; e2e m8-api",M8
+F135,Bulk API load from a data variable,sf api,should,yes,yes,M8 type: sf.bulk (Bulk API 2.0) insert / update / upsert / delete from a list variable; e2e m8-api,M8
+F136,Convert Lead step,sf api,could,yes,yes,M8 type: sf.convertLead; new records registered for cleanup; e2e m8-api,M8
+F137,Submit for approval / approve work item,sf api,could,yes,partial,M8 type: sf.approval submit / approve / reject (REST process/approvals). Unit-tested; not run against an org: the Dev org has no approval process,M8
+F138,Register records for automatic cleanup after the test,sf api,should,yes,yes,"M8 cleanup registry: Salesforce Create, Bulk Load insert, Convert Lead and Register Cleanup records deleted in reverse order when the test or row ends (cleanup: off to keep); e2e m8-api",M8
 F139,Extract an object's layout + field permissions to a spreadsheet,sf api,could,yes,no,,M13
 F140,Assert live layout against a saved spreadsheet,sf api,could,yes,no,,M13
 F141,Generate starter tests + data template per object,sf api,could,yes,no,,M13

@@ -23,7 +23,9 @@ test('the English Lead test passes with the org user in German', async () => {
   const { conn: api } = await connect(admin, secrets);
   const me = (await api.identity()).user_id;
   const user = (await api.sobject('User').retrieve(me)) as { LanguageLocaleKey: string };
-  const original = user.LanguageLocaleKey;
+  // 'de' here means an earlier run was interrupted before it restored the language: go back to
+  // English then, or every later run (and spec) would keep the org user in German.
+  const original = user.LanguageLocaleKey === 'de' ? 'en_US' : user.LanguageLocaleKey;
   const root = await mkdtemp(join(tmpdir(), 'saral-lang-'));
   await cp('fixtures/sample-project', root, { recursive: true });
   const test_ = join(root, 'tests/lead/CreateLead.test.yaml');

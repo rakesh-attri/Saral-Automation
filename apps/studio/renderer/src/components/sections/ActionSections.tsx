@@ -6,7 +6,6 @@
 import { useState, type ReactNode } from 'react';
 import {
   COMPARE_OPS,
-  VariableScopeSchema,
   type VariableScope,
   type AssertOp,
   type CustomWait,
@@ -585,6 +584,32 @@ export function WaitsSection({
 
 // ⑤ Options ----------------------------------------------------------------------------------
 
+/** Result scope choices, innermost first, with their labels (glossary: Result scope). */
+export const RESULT_SCOPES: readonly VariableScope[] = [
+  'step',
+  'group',
+  'reusable',
+  'test',
+  'plan',
+  'env',
+];
+export const SCOPE_LABELS: Record<VariableScope, string> = {
+  step: 'Step',
+  group: 'Group',
+  reusable: 'Reusable test (this call)',
+  test: 'Test',
+  plan: 'Plan',
+  env: 'Environment',
+};
+const SCOPE_HELP: Record<VariableScope, string> = {
+  step: 'While this step runs',
+  group: 'While the enclosing group, branch or loop iteration runs',
+  reusable: 'While the current Call Test runs (the test scope outside a call)',
+  test: 'For the whole test run, including the tests it calls',
+  plan: 'For the test plan run',
+  env: 'For the environment',
+};
+
 export function OptionsSection({
   options,
   onChange,
@@ -676,9 +701,9 @@ export function OptionsSection({
               onChange(v === 'test' ? rest : { ...rest, saveScope: v });
             }}
           >
-            {VariableScopeSchema.options.map((sc) => (
-              <option key={sc} value={sc}>
-                {sc}
+            {RESULT_SCOPES.map((sc) => (
+              <option key={sc} value={sc} title={SCOPE_HELP[sc]}>
+                {SCOPE_LABELS[sc]}
               </option>
             ))}
           </select>

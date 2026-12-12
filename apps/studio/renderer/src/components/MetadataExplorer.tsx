@@ -10,7 +10,7 @@ import type {
 import type { MetadataStatusDto, ReloadResultDto, SearchHitDto } from '../../../shared/ipc';
 import type { Usage } from '@saral/model';
 import { valueTypeOfField, type FieldDrop } from '@saral/steps/builder';
-import { endFieldDrag, startFieldDrag } from '../fieldDrag';
+import { endFieldDrag, startFieldDrag, startObjectDrag } from '../fieldDrag';
 import { ElementInfo } from './ElementInfo';
 import { ReloadCacheDialog } from './ReloadCacheDialog';
 
@@ -42,10 +42,13 @@ function Branch({
   label,
   load,
   defaultOpen = false,
+  dragObject,
 }: {
   label: string;
   load: () => Promise<ReactNode>;
   defaultOpen?: boolean;
+  /** Object drop: the object this branch drags onto the step tree. */
+  dragObject?: string;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [body, setBody] = useState<ReactNode>(null);
@@ -67,6 +70,10 @@ function Branch({
       <button
         className="node"
         aria-expanded={open}
+        draggable={!!dragObject}
+        title={dragObject ? 'Drag onto the step tree to add a Salesforce Create' : undefined}
+        onDragStart={dragObject ? (e) => startObjectDrag(e.dataTransfer, dragObject) : undefined}
+        onDragEnd={dragObject ? () => endFieldDrag() : undefined}
         onClick={() => {
           if (!open && !started.current) {
             setLoading(true);
@@ -236,6 +243,7 @@ export function MetadataExplorer({ root, docked = false, onOpenStep }: Props) {
     <Branch
       key={`${generation}:${o.apiName}`}
       label={`${o.label} (${o.apiName})`}
+      dragObject={o.apiName}
       load={async () => {
         const meta = await window.saral.metadataObject(root, c, o.apiName);
         return (

@@ -11,6 +11,10 @@ import {
   switchVariant,
   unionOption,
   validateStep,
+  settingsOf,
+  testSettingsForm,
+  validateTestSettings,
+  TEST_SETTINGS_KEYS,
   type FormNode,
 } from './form';
 
@@ -153,6 +157,26 @@ describe('values and validation', () => {
     expect(emptyValue(must(nodeAt(q, ['waits'])))).toMatchObject({ before: 'none' });
     expect(emptyValue(stepForm('setValues'))).toMatchObject({
       values: [{ name: '', expr: '', scope: 'test' }],
+    });
+  });
+
+  it('builds the Test settings form with no unsupported fields', () => {
+    const node = testSettingsForm();
+    const bad: string[] = [];
+    const walk = (n: FormNode, path: string) => {
+      if (n.kind === 'unsupported') bad.push(path);
+      if (n.kind === 'object') for (const f of n.fields) walk(f, `${path}.${f.key}`);
+      if (n.kind === 'array') walk(n.item, `${path}[]`);
+      if (n.kind === 'record') walk(n.value, `${path}{}`);
+      if (n.kind === 'variant') for (const o of n.variants) walk(o.node, `${path}|`);
+      if (n.kind === 'union') for (const o of n.options) walk(o, `${path}|`);
+    };
+    walk(node, 'test');
+    expect(bad).toEqual([]);
+    expect(node.fields.map((f) => f.key)).toEqual([...TEST_SETTINGS_KEYS]);
+    expect(validateTestSettings({ data: { file: 'x.csv' } })).toHaveProperty('data.file');
+    expect(settingsOf({ id: 't_1', name: 'x', steps: [], cleanup: 'off' })).toEqual({
+      cleanup: 'off',
     });
   });
 });

@@ -27,6 +27,7 @@ import { launchAsUser, resolveRunAsUser, sessionFromBrowser } from './runAs';
 import { evaluate, evaluateText, type ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
+import type { StepsOutcome } from './runner';
 import { VariableStore } from './variables';
 import { trackLightning } from './waits';
 
@@ -74,11 +75,23 @@ export interface ContextInit {
   browser?: { connection: string; browser: LoggedInBrowser };
   /** Override metadata loading (tests, Builder sharing an open cache). */
   openMetadata?: (connection: string) => Promise<MetadataService>;
+  /** Override API sessions (unit tests with a fake connection). */
+  openApi?: (connection: string) => Promise<Connected>;
   /** Runs a list of child steps; provided by the runner. */
-  runSteps?: (
-    steps: Step[],
-    ctx: RunContext,
-  ) => Promise<{ results: StepResult[]; failed: boolean }>;
+  runSteps?: (steps: Step[], ctx: RunContext) => Promise<StepsOutcome>;
+  /**
+   * Logged-in browsers and API sessions to use (shared by the rows of a data-driven run or by a
+   * caller and its Call Tests). Default: a new pool, closed with the context.
+   */
+  pool?: SessionPool;
+  /** Records to delete when the run ends (shared with Call Tests). Default: a new registry. */
+  cleanup?: CleanupRegistry;
+  /** Log lines (shared with Call Tests so the call step shows them). */
+  logs?: string[];
+  /** Secret values to mask (shared with Call Tests). */
+  secretValues?: Set<string>;
+  /** Call Test nesting depth (guard against a test calling itself). */
+  callDepth?: number;
 }
 
 interface ConnState {
@@ -86,6 +99,80 @@ interface ConnState {
   metadata?: Promise<MetadataService> | undefined;
   browser?: Promise<LoggedInBrowser> | undefined;
   ownsBrowser: boolean;
+}
+
+/**
+ * Logged-in browsers, API sessions and metadata caches per connection name. One pool can serve
+ * several run contexts: the rows of a data-driven run and Call Tests with `session: shared`.
+ */
+export class SessionPool {
+  readonly conns = new Map<string, ConnState>();
+  /** Browser launches so far (reports and tests check reuse). */
+  launches = 0;
+
+  /** Closes the browsers it launched and, unless the caller owns them, the metadata caches. */
+  async close(closeMetadata = true): Promise<void> {
+    for (const s of this.conns.values()) {
+      if (!s.ownsBrowser || !s.browser) continue;
+      const b = await s.browser.catch(() => null);
+      await b?.context.close().catch(() => undefined);
+    }
+    if (closeMetadata)
+      for (const s of this.conns.values()) {
+        const m = await s.metadata?.catch(() => null);
+        m?.cache.close();
+      }
+    this.conns.clear();
+  }
+}
+
+/** A record to delete when the test (or data row) ends. */
+export interface CleanupEntry {
+  connection: string;
+  id: string;
+}
+
+/** Records registered for cleanup (Salesforce Create, Bulk Load insert, Register Cleanup…). */
+export class CleanupRegistry {
+  readonly entries: CleanupEntry[] = [];
+
+  register(connection: string, ids: readonly string[]): void {
+    for (const id of ids) if (id) this.entries.push({ connection, id });
+  }
+
+  /**
+   * Deletes the registered records in reverse order (children before parents), in batches of
+   * up to 200 per connection run. A failed delete is logged, never thrown.
+   */
+  async run(ctx: RunContext): Promise<void> {
+    const todo = this.entries.splice(0).reverse();
+    let i = 0;
+    while (i < todo.length) {
+      const conn = todo[i]?.connection ?? '';
+      const batch: string[] = [];
+      while (i < todo.length && todo[i]?.connection === conn && batch.length < 200)
+        batch.push(todo[i++]?.id ?? '');
+      try {
+        const api = (await ctx.api(conn)).conn;
+        const res = await api.request<
+          { id?: string; success: boolean; errors?: { message?: string }[] }[]
+        >({
+          method: 'DELETE',
+          url: `/services/data/v${api.version}/composite/sobjects?ids=${batch.join(',')}&allOrNone=false`,
+        });
+        const rows = Array.isArray(res) ? res : [];
+        const ok = rows.filter((r) => r.success).length;
+        ctx.log(`cleanup: deleted ${ok} of ${batch.length} record(s) through ${conn}`);
+        for (const r of rows)
+          if (!r.success)
+            ctx.log(
+              `cleanup: ${r.id ?? '?'} not deleted: ${(r.errors ?? []).map((e) => e.message).join('; ')}`,
+            );
+      } catch (e) {
+        ctx.log(`cleanup through ${conn} failed: ${(e as Error).message}`);
+      }
+    }
+  }
 }
 
 /** Everything a step executor can use. One per test run. */
@@ -100,16 +187,27 @@ export class RunContext {
   pageContext: PageContext | null = null;
   /** Connection of the active page. */
   activeConnection: string | null = null;
-  private readonly conns = new Map<string, ConnState>();
-  private readonly secretValues = new Set<string>();
+  readonly pool: SessionPool;
+  private readonly ownsPool: boolean;
+  private readonly conns: Map<string, ConnState>;
+  private readonly secretValues: Set<string>;
   private readonly init: ContextInit;
+  readonly cleanup: CleanupRegistry;
+  readonly callDepth: number;
   /** Failure from a Handle Dialog answer, reported by the step that raised the dialog. */
   private dialogError: Error | null = null;
-  logs: string[] = [];
+  logs: string[];
 
   constructor(init: ContextInit) {
     this.init = init;
     this.test = init.test;
+    this.pool = init.pool ?? new SessionPool();
+    this.ownsPool = !init.pool;
+    this.conns = this.pool.conns;
+    this.secretValues = init.secretValues ?? new Set<string>();
+    this.cleanup = init.cleanup ?? new CleanupRegistry();
+    this.logs = init.logs ?? [];
+    this.callDepth = init.callDepth ?? 0;
     this.vars = init.variables ?? new VariableStore();
     this.registry = init.registry;
     // Every secret the run reads (keychain or SARAL_SECRET_* env var) is masked in logs and results.
@@ -118,7 +216,11 @@ export class RunContext {
     this.settings = init.settings;
     if (init.browser) {
       const name = this.connectionName(init.browser.connection);
-      this.conns.set(name, { browser: Promise.resolve(init.browser.browser), ownsBrowser: false });
+      if (!this.conns.get(name)?.browser)
+        this.conns.set(name, {
+          browser: Promise.resolve(init.browser.browser),
+          ownsBrowser: false,
+        });
       this.activeConnection = name;
       trackLightning(init.browser.browser.page);
     }
@@ -227,6 +329,7 @@ export class RunContext {
   api(alias: string): Promise<Connected> {
     const s = this.state(alias);
     s.connected ??= (async () => {
+      if (this.init.openApi) return this.init.openApi(this.connectionName(alias));
       const c = await this.connection(alias);
       if (c.auth === 'runAs') {
         // Run as user: the user's own session, taken from their signed-in browser.
@@ -280,6 +383,8 @@ export class RunContext {
         ...(this.settings.browser ? { browser: this.settings.browser } : {}),
       };
       let b: LoggedInBrowser;
+      this.pool.launches++;
+      this.log(`open browser for ${this.connectionName(alias)}`);
       if (c.auth === 'runAs') {
         const admin = await this.api(c.runAs.via);
         const target = await resolveRunAsUser(admin.conn, c.runAs);
@@ -372,23 +477,41 @@ export class RunContext {
 
   // ---- children ----------------------------------------------------------------------------
 
-  runSteps(steps: Step[]): Promise<{ results: StepResult[]; failed: boolean }> {
+  runSteps(steps: Step[]): Promise<StepsOutcome> {
     if (!this.init.runSteps) throw new Error('Context has no runner');
     return this.init.runSteps(steps, this);
   }
 
-  /** Closes browsers this context launched. */
+  /**
+   * Context for a called test: same variables, logs, secrets and cleanup registry; the caller's
+   * pool (`shared`) or a new one (`new`, closed with the child).
+   */
+  child(test: TestCase, opts: { testPath: string | null; session: 'shared' | 'new' }): RunContext {
+    const init: ContextInit = { ...this.init };
+    delete init.pool;
+    const c = new RunContext({
+      ...init,
+      test,
+      testPath: opts.testPath,
+      variables: this.vars,
+      logs: this.logs,
+      secretValues: this.secretValues,
+      cleanup: this.cleanup,
+      callDepth: this.callDepth + 1,
+      ...(opts.session === 'shared' ? { pool: this.pool } : {}),
+    });
+    if (opts.session === 'shared') {
+      c.activeConnection = this.activeConnection;
+      c.pageContext = this.pageContext;
+    }
+    return c;
+  }
+
+  /** Closes browsers this context launched (when it owns its pool). */
   async close(): Promise<void> {
-    for (const s of this.conns.values()) {
-      if (!s.ownsBrowser || !s.browser) continue;
-      const b = await s.browser.catch(() => null);
-      await b?.context.close().catch(() => undefined);
-    }
-    if (this.init.openMetadata) return; // caller owns those caches
-    for (const s of this.conns.values()) {
-      const m = await s.metadata?.catch(() => null);
-      m?.cache.close();
-    }
+    if (!this.ownsPool) return;
+    // With openMetadata the caller owns those caches.
+    await this.pool.close(!this.init.openMetadata);
   }
 }
 

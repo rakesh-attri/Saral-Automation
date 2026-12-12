@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TestDocument } from './doc';
-import type { Step } from './schemas/step';
+import type { SetValuesStep, Step } from './schemas/step';
 import { StepSchema } from './schemas/step';
 import { TestCaseSchema, type TestCase } from './schemas/testCase';
 import {
@@ -111,7 +111,7 @@ describe('move', () => {
     expect(canMove(t, ['s_c1'], { refId: 's_a1', position: 'after' })).toMatch(/cannot go inside/);
     expect(canMove(t, ['s_o1'], { refId: 's_a1', position: 'before' })).toMatch(/inside itself/);
     expect(canMove(t, ['s_v1'], { refId: 's_a1', position: 'inside' })).toMatch(
-      /Group or Page Context/,
+      /inside a container step/,
     );
     expect(canMove(t, ['s_v1'], { refId: 's_a1', position: 'after' })).toBeNull();
     expect(() =>
@@ -270,7 +270,10 @@ describe('TestDocument', () => {
   it('coalesces consecutive form edits of the same field into one undo entry', () => {
     const doc = new TestDocument(base());
     const edit = (expr: string, coalesce = 's_v1:values.0.expr') => {
-      const step = { ...sv('s_v1'), values: [{ name: 'v', expr, scope: 'test' as const }] };
+      const step = {
+        ...(sv('s_v1') as SetValuesStep),
+        values: [{ name: 'v', expr, scope: 'test' as const }],
+      };
       doc.applyOp({ kind: 'replace', id: 's_v1', step, coalesce, field: 'Value' });
     };
     edit('1a');

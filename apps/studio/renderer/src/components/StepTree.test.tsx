@@ -141,8 +141,20 @@ describe('selection and drop position (pure)', () => {
     expect(filterPalette(PALETTE, 'soql').map((e) => e.type)).toEqual(['sf.query']);
     expect(filterPalette(PALETTE, 'salesforce api').map((e) => e.type)).toEqual([
       'sf.create',
+      'sf.read',
+      'sf.update',
       'sf.query',
       'sf.delete',
+      'sf.bulk',
+      'sf.apexExecute',
+      'sf.convertLead',
+      'sf.approval',
+      'sf.registerCleanup',
+    ]);
+    expect(filterPalette(PALETTE, 'loop').map((e) => e.type)).toEqual([
+      'forEach',
+      'while',
+      'break',
     ]);
     expect(filterPalette(PALETTE, 'group')[0]?.type).toBe('group');
     expect(filterPalette(PALETTE, 'zzz')).toEqual([]);
@@ -293,7 +305,7 @@ describe('TestViewer tree editing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add step after' }));
     const palette = screen.getByRole('dialog', { name: 'Step palette' });
     const search = within(palette).getByRole('searchbox', { name: 'Search steps' });
-    fireEvent.change(search, { target: { value: 'query' } });
+    fireEvent.change(search, { target: { value: 'soql' } });
     expect(
       within(palette)
         .getAllByRole('option')

@@ -14,6 +14,7 @@ import {
   type FieldMeta,
   type PageContext,
   type PicklistMeta,
+  type CallTestStep,
   type Step,
   type TestCase,
   type TreeOp,
@@ -237,7 +238,7 @@ export function PropertiesPanel({
                 onChange={(s, path, field) => change(s, path, field)}
               />
             ) : (
-              <GenericForm step={shown} errors={errors} onChange={change} />
+              <GenericForm root={root} step={shown} errors={errors} onChange={change} />
             )}
             {errors[''] && <p className="error">{errors['']}</p>}
           </div>
@@ -249,10 +250,12 @@ export function PropertiesPanel({
 
 /** Any step but `ui.action`: schema form, plus the shared Waits / Options sections for leaves. */
 function GenericForm({
+  root,
   step,
   errors,
   onChange,
 }: {
+  root: string;
   step: Step;
   errors: Record<string, string>;
   onChange: (s: Step, path: Path, field: string) => void;
@@ -271,6 +274,7 @@ function GenericForm({
           errors={errors}
           onChange={(path, v, field) => onChange(setAt(step, path, v), path, field)}
         />
+        {step.type === 'callTest' && <CallTestInputs root={root} step={step} onChange={onChange} />}
       </Section>
       {leaf && (
         <>
@@ -287,6 +291,55 @@ function GenericForm({
         </>
       )}
     </>
+  );
+}
+
+/**
+ * Call Test: fills the inputs (and output mapping) from the called test's declared inputs and
+ * outputs, keeping the expressions already entered.
+ */
+function CallTestInputs({
+  root,
+  step,
+  onChange,
+}: {
+  root: string;
+  step: CallTestStep;
+  onChange: (s: Step, path: Path, field: string) => void;
+}) {
+  const [note, setNote] = useState<string | null>(null);
+  const load = async () => {
+    let r;
+    try {
+      r = await window.saral.readTest(root, step.test);
+    } catch (e) {
+      setNote(`Cannot read ${step.test}: ${String((e as Error).message ?? e)}`);
+      return;
+    }
+    if (!r.ok) {
+      setNote(`Cannot read ${step.test}: ${r.error.issues[0]?.message ?? 'invalid test'}`);
+      return;
+    }
+    const declared = r.test.inputs ?? {};
+    const inputs = Object.fromEntries(Object.keys(declared).map((k) => [k, step.inputs[k] ?? '']));
+    const outputs = Object.fromEntries(
+      (r.test.outputs ?? []).map((k) => [k, step.outputs[k] ?? k]),
+    );
+    const required = Object.entries(declared)
+      .filter(([, i]) => i.required)
+      .map(([k]) => k);
+    setNote(
+      `${Object.keys(inputs).length} input(s)${required.length ? ` (required: ${required.join(', ')})` : ''}, ${Object.keys(outputs).length} output(s)`,
+    );
+    onChange({ ...step, inputs, outputs }, ['inputs'], 'Inputs');
+  };
+  return (
+    <p>
+      <button type="button" onClick={() => void load()}>
+        Load inputs from the test
+      </button>
+      {note && <span className="muted small"> {note}</span>}
+    </p>
   );
 }
 

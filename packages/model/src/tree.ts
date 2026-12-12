@@ -4,11 +4,12 @@ import {
   StepOptionsSchema,
   StepSchema,
   isContainer,
+  isLoop,
   type PageContext,
   type Step,
   type StepType,
 } from './schemas/step';
-import { TestCaseSchema, type TestCase } from './schemas/testCase';
+import { TestCaseSchema, TestSettingsSchema, type TestCase } from './schemas/testCase';
 import { stepIds } from './edit';
 
 /** Where a step goes, relative to an existing step (`refId: null` = end of the test). */
@@ -42,6 +43,13 @@ export const TreeOpSchema = z.discriminatedUnion('kind', [
     field: z.string().optional(),
   }),
   z.strictObject({ kind: z.literal('rename'), id: StepIdSchema, name: z.string() }),
+  /** Test settings form: replaces every test-level field except id, name and steps. */
+  z.strictObject({
+    kind: z.literal('settings'),
+    settings: TestSettingsSchema,
+    coalesce: z.string().optional(),
+    field: z.string().optional(),
+  }),
 ]);
 export type TreeOp = z.infer<typeof TreeOpSchema>;
 
@@ -126,8 +134,9 @@ export function withDisabled(step: Step, disabled: boolean): Step {
 
 /** Whether the subtree holds a UI action that is not already under its own Page Context. */
 function needsPage(step: Step): boolean {
-  if (step.type === 'ui.action') return true;
-  if (step.type === 'group') return step.steps.some(needsPage);
+  if (step.type === 'ui.action' || step.type === 'ui.fillFields') return true;
+  if (step.type === 'ui.pageContext') return false;
+  if (isContainer(step)) return step.steps.some(needsPage);
   return false;
 }
 
@@ -141,8 +150,55 @@ function changesPage(step: Step): boolean {
     step.type === 'ui.closeTabs'
   )
     return true;
-  if (step.type === 'group') return step.steps.some(changesPage);
+  if (isContainer(step)) return step.steps.some(changesPage);
   return false;
+}
+
+const BRANCH_TYPES = new Set<string>(['elseIf', 'else']);
+const CASE_TYPES = new Set<string>(['case', 'defaultCase']);
+
+/** Title of a step type for messages ("Else if"). */
+const title = (type: string) => TYPE_TITLES[type as StepType] ?? type;
+
+/**
+ * Control-flow placement in one step list: Else if / Else directly after If / Else if; Case and
+ * Default case only inside a Switch, which holds nothing else; at most one Default case, last;
+ * Finally last and only once. Returns an error message or null.
+ */
+export function listProblem(list: readonly Step[], parent: Step | null): string | null {
+  const inSwitch = parent?.type === 'switch';
+  for (const [i, s] of list.entries()) {
+    const prev = list[i - 1];
+    if (BRANCH_TYPES.has(s.type) && (!prev || (prev.type !== 'if' && prev.type !== 'elseIf')))
+      return `${title(s.type)} must directly follow an If or Else if step`;
+    if (inSwitch && !CASE_TYPES.has(s.type))
+      return 'A Switch step holds only Case and Default case steps';
+    if (!inSwitch && CASE_TYPES.has(s.type))
+      return `${title(s.type)} steps go inside a Switch step`;
+    if (s.type === 'defaultCase' && i !== list.length - 1)
+      return 'Default case must be the last step of its Switch';
+    if (s.type === 'finally' && i !== list.length - 1)
+      return 'Finally must be the last step in its list';
+  }
+  return null;
+}
+
+/** `listProblem` for every list in the test (top level and every container). */
+export function controlFlowProblem(
+  steps: readonly Step[],
+  parent: Step | null = null,
+): { stepId: string | null; message: string } | null {
+  const own = listProblem(steps, parent);
+  if (own) {
+    const bad = steps.find((s, i) => listProblem(steps.slice(0, i + 1), parent) !== null) ?? null;
+    return { stepId: bad?.id ?? parent?.id ?? null, message: own };
+  }
+  for (const s of steps)
+    if (isContainer(s)) {
+      const inner = controlFlowProblem(s.steps, s);
+      if (inner) return inner;
+    }
+  return null;
 }
 
 /** Placement rules for steps whose new ancestors are `ancestors`; returns an error message or null. */
@@ -151,7 +207,16 @@ function placementError(steps: Step[], ancestors: Step[]): string | null {
   if (!inPage && steps.some(needsPage)) return 'UI actions must stay inside a Page Context step';
   if (inPage && steps.some(changesPage))
     return 'Page Context, Navigate, Connect and Window steps cannot go inside a Page Context step';
+  if (steps.some((s) => flatten([s]).some((x) => x.type === 'break' && !breakHasLoop(s, x)))) {
+    if (!ancestors.some(isLoop)) return 'Break only goes inside a For Each or While step';
+  }
   return null;
+}
+
+/** Whether `brk` (inside `root`) already has a loop between it and `root` (inclusive). */
+function breakHasLoop(root: Step, brk: Step): boolean {
+  const hit = locate([root], brk.id);
+  return !!hit && hit.ancestors.some(isLoop);
 }
 
 /** Ancestors a step placed at `to` would have (throws when the reference is unknown). */
@@ -160,7 +225,9 @@ function ancestorsAt(test: TestCase, to: DropTarget): Step[] {
   const ref = need(test, to.refId);
   if (to.position === 'inside') {
     if (!isContainer(ref.step))
-      throw new Error('Steps can only go inside a Group or Page Context step');
+      throw new Error(
+        'Steps can only go inside a container step (Group, Page Context, If, For Each…)',
+      );
     return [...ref.ancestors, ref.step];
   }
   return ref.ancestors;
@@ -180,14 +247,50 @@ export function placementProblem(
     const ref = locate(test.steps, to.refId);
     if (!ref) return `Step ${to.refId} not found`;
     if (to.position === 'inside' && !isContainer(ref.step))
-      return 'Steps can only go inside a Group or Page Context step';
+      return 'Steps can only go inside a container step (Group, Page Context, If, For Each…)';
     if (moving) {
       const ids = new Set(steps.map((s) => s.id));
       const chain = to.position === 'inside' ? [...ref.ancestors, ref.step] : ref.ancestors;
       if (chain.some((a) => ids.has(a.id))) return 'A step cannot go inside itself';
     }
   }
-  return placementError([...steps], ancestorsAt(test, to));
+  const err = placementError([...steps], ancestorsAt(test, to));
+  if (err) return err;
+  return listProblemAfter(test, steps, to, moving);
+}
+
+/** Control-flow order of the target list once `steps` are placed at `to`. */
+function listProblemAfter(
+  test: TestCase,
+  steps: readonly Step[],
+  to: DropTarget,
+  moving: boolean,
+): string | null {
+  const ids = new Set(steps.map((s) => s.id));
+  const keep = (list: Step[]) => (moving ? list.filter((s) => !ids.has(s.id)) : [...list]);
+  let parent: Step | null = null;
+  let list: Step[];
+  let at: number;
+  if (to.refId === null) {
+    list = keep(test.steps);
+    at = list.length;
+  } else {
+    const ref = locate(test.steps, to.refId);
+    if (!ref) return null;
+    if (to.position === 'inside') {
+      parent = ref.step;
+      list = keep((ref.step as { steps: Step[] }).steps);
+      at = list.length;
+    } else {
+      parent = ref.ancestors[ref.ancestors.length - 1] ?? null;
+      list = keep(ref.siblings);
+      const i = list.findIndex((s) => s.id === to.refId);
+      if (i < 0) return null;
+      at = to.position === 'before' ? i : i + 1;
+    }
+  }
+  list.splice(at, 0, ...steps);
+  return listProblem(list, parent);
 }
 
 /** Convenience for the tree: can the steps with `ids` be dropped at `to`? */
@@ -390,6 +493,17 @@ export function applyOp(test: TestCase, op: TreeOp, rand: () => number = Math.ra
         label: `Edit ${describeType(step.type)}${op.field ? ` · ${op.field}` : ''}`,
       };
     }
+    case 'settings': {
+      const kept = { id: next.id, name: next.name, steps: next.steps };
+      const updated = TestCaseSchema.parse({ ...op.settings, ...kept });
+      if (JSON.stringify(updated) === JSON.stringify(test))
+        return { test, selection: [], label: 'Edit test settings' };
+      return {
+        test: updated,
+        selection: [],
+        label: `Edit test settings${op.field ? ` · ${op.field}` : ''}`,
+      };
+    }
     case 'rename': {
       const at = need(next, op.id);
       const name = op.name.trim();
@@ -423,6 +537,29 @@ const TYPE_TITLES: Record<StepType, string> = {
   'ui.pageMessage': 'Page Message',
   'ui.window': 'UI Window',
   'ui.closeTabs': 'Close Console Tabs',
+  if: 'If',
+  elseIf: 'Else if',
+  else: 'Else',
+  forEach: 'For Each',
+  while: 'While',
+  switch: 'Switch',
+  case: 'Case',
+  defaultCase: 'Default case',
+  finally: 'Finally',
+  break: 'Break',
+  fail: 'Fail',
+  callTest: 'Call Test',
+  'sf.read': 'Salesforce Read',
+  'sf.update': 'Salesforce Update',
+  'sf.apexExecute': 'Apex Execute',
+  'sf.bulk': 'Bulk Load',
+  'sf.convertLead': 'Convert Lead',
+  'sf.approval': 'Approval',
+  'sf.registerCleanup': 'Register Cleanup',
+  'ui.fillFields': 'Fill Fields',
+  writeExcel: 'Write Excel',
+  readFile: 'Read File',
+  listCompare: 'List Compare',
 };
 
 export function describeType(type: StepType): string {
@@ -451,6 +588,64 @@ export function fieldDropTarget(
     return { problem: `${want} (this one is for ${pc.page.object ?? pc.page.kind})` };
   if (pc === ref.step) return { to: { refId: pc.id, position: 'inside' } };
   return { to };
+}
+
+/** API steps a dropped field joins (their `fields`). */
+const FIELD_STEPS = new Set(['sf.create', 'sf.update', 'sf.read']);
+
+/**
+ * Field drop, any step: a drop on a Salesforce Create / Update / Read step for the same object
+ * adds the field to it (`addField`); otherwise it is a UI step drop (`fieldDropTarget`).
+ */
+export function fieldDropAction(
+  test: TestCase,
+  object: string,
+  field: string,
+  to: DropTarget,
+): { insert: DropTarget } | { addField: string } | { problem: string } {
+  const ref = to.refId === null ? null : locate(test.steps, to.refId);
+  const s = ref?.step;
+  if (s && FIELD_STEPS.has(s.type) && 'object' in s) {
+    if (s.object.toLowerCase() !== object.toLowerCase())
+      return { problem: `This ${describeType(s.type)} is for ${s.object}, not ${object}` };
+    const has =
+      s.type === 'sf.read'
+        ? s.fields.some((f) => f.toLowerCase() === field.toLowerCase())
+        : 'fields' in s &&
+          Object.keys(s.fields).some((f) => f.toLowerCase() === field.toLowerCase());
+    if (has) return { problem: `${describeType(s.type)} already has ${field}` };
+    return { addField: s.id };
+  }
+  const r = fieldDropTarget(test, object, to);
+  return 'problem' in r ? r : { insert: r.to };
+}
+
+/** The step with a dropped field added (empty value for Create / Update). */
+export function withDroppedField(step: Step, field: string): Step {
+  if (step.type === 'sf.read') return { ...step, fields: [...step.fields, field] };
+  if (step.type === 'sf.create' || step.type === 'sf.update')
+    return { ...step, fields: { ...step.fields, [field]: '' } };
+  return step;
+}
+
+/** Object drop: a Salesforce Create for the object, at `to` (or why it cannot go there). */
+export function objectDropStep(
+  test: TestCase,
+  object: string,
+  to: DropTarget,
+  id: string,
+): { step: Step } | { problem: string } {
+  const { connection } = contextAt(test, to);
+  const step = StepSchema.parse({ id, type: 'sf.create', connection, object, fields: {} });
+  const problem = placementProblem(test, [step], to);
+  return problem ? { problem } : { step };
+}
+
+/** Call by drag: a Call Test for `path` with the called test's inputs (empty expressions). */
+export function callDropStep(path: string, called: TestCase | null, id: string): Step {
+  const inputs = Object.fromEntries(Object.keys(called?.inputs ?? {}).map((k) => [k, '']));
+  const outputs = Object.fromEntries((called?.outputs ?? []).map((k) => [k, k]));
+  return StepSchema.parse({ id, type: 'callTest', test: path, inputs, outputs });
 }
 
 /** Connection and page around an insertion point, for palette defaults. */
@@ -513,6 +708,34 @@ export function defaultStep(
     'ui.pageMessage': { source: 'toast', op: 'contains', expected: 'was created' },
     'ui.window': { action: 'newest' },
     'ui.closeTabs': { connection, scope: 'all' },
+    if: { condition: '{myVariable}', steps: [] },
+    elseIf: { condition: '{myVariable}', steps: [] },
+    else: { steps: [] },
+    forEach: { over: { kind: 'list', expr: '{rows}' }, as: 'Item', steps: [] },
+    while: { condition: '{myVariable}', maxIterations: 100, steps: [] },
+    switch: { value: '{myVariable}', steps: [] },
+    case: { values: ['value'], steps: [] },
+    defaultCase: { steps: [] },
+    finally: { steps: [] },
+    break: {},
+    fail: { message: 'Failed: {myVariable}' },
+    callTest: { test: 'tests/reusable/MyReusable.test.yaml', inputs: {}, outputs: {} },
+    'sf.read': { connection, object: 'Account', recordId: '{LastRecordId}', fields: ['Name'] },
+    'sf.update': {
+      connection,
+      object: 'Account',
+      recordId: '{LastRecordId}',
+      fields: { Name: '' },
+    },
+    'sf.apexExecute': { connection, code: "System.debug('hello');" },
+    'sf.bulk': { connection, object: 'Account', operation: 'insert', records: '{rows}' },
+    'sf.convertLead': { connection, leadId: '{LastRecordId}' },
+    'sf.approval': { connection, action: 'submit', recordId: '{LastRecordId}' },
+    'sf.registerCleanup': { connection, ids: '{RecordId}' },
+    'ui.fillFields': { row: '{DataRow}' },
+    writeExcel: { file: 'results/output.xlsx', sheet: 'Sheet1', rows: '{rows}', mode: 'append' },
+    readFile: { source: 'data/notes.txt', options: { saveTo: 'text' } },
+    listCompare: { expected: '{expectedRows}', actual: '{rows}', mode: 'match' },
   };
   return StepSchema.parse({ id, type, ...input[type] });
 }

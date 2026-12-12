@@ -1,5 +1,5 @@
 import { MemorySecretStore, MetadataCache } from '@saral/metadata';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -125,6 +125,25 @@ describe('IPC handlers', () => {
     await expect(
       h['project:findUsages'](SAMPLE, { kind: 'field', object: '', field: 'x' } as never),
     ).rejects.toThrow();
+  });
+
+  it('previews a data file and refuses paths outside the project', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'saral-data-'));
+    temps.push(root);
+    await mkdir(join(root, 'data'), { recursive: true });
+    await writeFile(join(root, 'data', 'leads.csv'), 'LastName,Company\nAda,M8 A\nBob,M8 B\n');
+    const h = createHandlers({ getAppInfo: () => info });
+    expect(await h['data:preview'](root, 'data/leads.csv', null)).toEqual({
+      sheets: [],
+      sheet: null,
+      columns: ['LastName', 'Company'],
+      rows: [
+        { LastName: 'Ada', Company: 'M8 A' },
+        { LastName: 'Bob', Company: 'M8 B' },
+      ],
+      total: 2,
+    });
+    await expect(h['data:preview'](root, '../x.csv', null)).rejects.toThrow(/outside the project/);
   });
 
   it('refuses to read outside the project or non-test files', async () => {

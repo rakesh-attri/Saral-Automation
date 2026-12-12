@@ -356,6 +356,24 @@ button {
   background: #e5e7eb;
   margin: 0 4px;
 }
+.tree.steps {
+  /* Room to drop a test, object or field below the last step (or into an empty test). */
+  min-height: 3em;
+  padding-bottom: 1.5em;
+}
+.data-table {
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.data-table th,
+.data-table td {
+  border: 1px solid #e5e7eb;
+  padding: 2px 6px;
+  text-align: left;
+}
+.test-settings {
+  margin-bottom: 8px;
+}
 .tree.steps .row {
   display: block;
   padding: 2px 4px;

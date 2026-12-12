@@ -423,6 +423,216 @@ export const UiCloseTabsStepSchema = z.strictObject({
 });
 export type UiCloseTabsStep = z.infer<typeof UiCloseTabsStepSchema>;
 
+// ---- M8: control flow, Reusable tests, data, Salesforce API -----------------------------------
+
+/** Variable name written by a step (`as`, output mapping): letters, digits and _. */
+export const VariableNameSchema = z
+  .string()
+  .regex(/^[A-Za-z_][\w]*$/, 'Variable names are letters, digits and _');
+
+/** A file under `data/` with an optional sheet, A1 range and row filter. */
+export const DataSourceSchema = z.strictObject({
+  /** Project-relative path, e.g. `data/leads.xlsx`. */
+  file: z
+    .string()
+    .regex(/^data\/.+\.(xlsx|csv|json)$/i, 'A file under data/ (.xlsx, .csv or .json)')
+    .meta({ title: 'Data file', placeholder: 'data/leads.xlsx' }),
+  /** xlsx: sheet name (default the first sheet). */
+  sheet: z.string().min(1).meta({ title: 'Sheet' }).optional(),
+  /** xlsx / CSV: A1 range whose first row is the header, e.g. `A1:C6`. */
+  range: z
+    .string()
+    .regex(/^[A-Za-z]+\d+:[A-Za-z]+\d+$/, 'A1 range such as A1:C6')
+    .meta({ title: 'Range', placeholder: 'A1:C6' })
+    .optional(),
+  /** Expression on the row's columns; rows where it is false are left out. */
+  filter: z
+    .string()
+    .min(1)
+    .meta({ title: 'Row filter', placeholder: '{Status = "Open"}' })
+    .optional(),
+});
+export type DataSource = z.infer<typeof DataSourceSchema>;
+
+export const FailStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('fail'),
+  message: z.string().min(1).meta({ title: 'Message' }),
+  ...common,
+});
+export type FailStep = z.infer<typeof FailStepSchema>;
+
+export const BreakStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('break'),
+  ...common,
+});
+export type BreakStep = z.infer<typeof BreakStepSchema>;
+
+export const CallTestStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('callTest'),
+  /** Project-relative path of the Reusable test. */
+  test: z
+    .string()
+    .regex(/^tests\/.+\.test\.yaml$/, 'A test file under tests/')
+    .meta({ title: 'Reusable test', placeholder: 'tests/reusable/CreateLead.test.yaml' }),
+  /** Input name → expression. */
+  inputs: z.record(z.string(), z.string()).default({}),
+  /** Output name → variable in the caller (stored at `options.saveScope`, default test). */
+  outputs: z.record(z.string(), VariableNameSchema).default({}),
+  /** `shared`: reuse the caller's browsers and API sessions; `new`: own ones, closed afterwards. */
+  session: z.enum(['shared', 'new']).default('shared'),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 3_600_000 }),
+});
+export type CallTestStep = z.infer<typeof CallTestStepSchema>;
+
+export const SfReadStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.read'),
+  connection: NameSchema,
+  object: ApiNameSchema,
+  recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
+  /** Fields to read (default: all). */
+  fields: z.array(ApiNameSchema).default([]),
+  /** Field API name → expected value expression (equals). */
+  expect: z.record(z.string(), z.string()).default({}),
+  ...common,
+});
+export type SfReadStep = z.infer<typeof SfReadStepSchema>;
+
+export const SfUpdateStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.update'),
+  connection: NameSchema,
+  object: ApiNameSchema,
+  recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
+  /** Field API name → expression. */
+  fields: z.record(z.string(), z.string()),
+  ...common,
+});
+export type SfUpdateStep = z.infer<typeof SfUpdateStepSchema>;
+
+export const SfApexExecuteStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.apexExecute'),
+  connection: NameSchema,
+  code: z
+    .string()
+    .min(1)
+    .meta({ title: 'Apex code', multiline: true, placeholder: "System.debug('hello');" }),
+  /** Read the debug log back into the output. */
+  captureLog: z.boolean().default(true),
+  /** `userDebug`: USER_DEBUG lines; `all`: the whole log; anything else: a regular expression. */
+  logFilter: z.string().min(1).meta({ title: 'Log filter' }).default('userDebug'),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 120_000 }),
+});
+export type SfApexExecuteStep = z.infer<typeof SfApexExecuteStepSchema>;
+
+export const SfBulkStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.bulk'),
+  connection: NameSchema,
+  object: ApiNameSchema,
+  operation: z.enum(['insert', 'update', 'upsert', 'delete']),
+  /** Expression yielding a list of records (delete: records with Id, or ids). */
+  records: z.string().min(1).meta({ title: 'Records', placeholder: '{rows}' }),
+  externalIdField: ApiNameSchema.meta({ title: 'External ID field (upsert)' }).optional(),
+  /** Pass even when some records fail (their errors are in the output). */
+  allowPartial: z.boolean().default(false),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 600_000 }),
+});
+export type SfBulkStep = z.infer<typeof SfBulkStepSchema>;
+
+export const SfConvertLeadStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.convertLead'),
+  connection: NameSchema,
+  leadId: z.string().min(1).meta({ title: 'Lead ID', placeholder: '{LastRecordId}' }),
+  /** A converted Lead status (default: the org's first converted status). */
+  convertedStatus: z.string().min(1).meta({ title: 'Converted status' }).optional(),
+  createOpportunity: z.boolean().default(true),
+  ...common,
+});
+export type SfConvertLeadStep = z.infer<typeof SfConvertLeadStepSchema>;
+
+export const SfApprovalStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.approval'),
+  connection: NameSchema,
+  action: z.enum(['submit', 'approve', 'reject']),
+  recordId: z.string().min(1).meta({ title: 'Record ID', placeholder: '{LastRecordId}' }),
+  comment: z.string().meta({ title: 'Comment' }).optional(),
+  ...common,
+});
+export type SfApprovalStep = z.infer<typeof SfApprovalStepSchema>;
+
+export const SfRegisterCleanupStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('sf.registerCleanup'),
+  connection: NameSchema,
+  /** Expression yielding one id, a list, or records with Id. */
+  ids: z.string().min(1).meta({ title: 'Record IDs', placeholder: '{RecordId}' }),
+  ...common,
+});
+export type SfRegisterCleanupStep = z.infer<typeof SfRegisterCleanupStepSchema>;
+
+export const UiFillFieldsStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.fillFields'),
+  /** Expression yielding a record (column → value). */
+  row: z.string().min(1).meta({ title: 'Row', placeholder: '{DataRow}' }).default('{DataRow}'),
+  /** Column → field API name; empty: columns that match a field API name or label. */
+  fields: z.record(z.string(), ApiNameSchema).default({}),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 300_000 }),
+});
+export type UiFillFieldsStep = z.infer<typeof UiFillFieldsStepSchema>;
+
+export const WriteExcelStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('writeExcel'),
+  file: z
+    .string()
+    .regex(/^[^\\]+\.xlsx$/i, 'A project-relative .xlsx path with /')
+    .meta({ title: 'Excel file', placeholder: 'results/leads.xlsx' }),
+  sheet: z.string().min(1).meta({ title: 'Sheet' }).default('Sheet1'),
+  /** Expression yielding a list of records (or one record). */
+  rows: z.string().min(1).meta({ title: 'Rows', placeholder: '{rows}' }),
+  mode: z.enum(['replace', 'append', 'update']).default('append'),
+  /** update: expression on each existing row's columns; matching rows get the first record's values. */
+  where: z.string().min(1).meta({ title: 'Update where' }).optional(),
+  ...common,
+});
+export type WriteExcelStep = z.infer<typeof WriteExcelStepSchema>;
+
+export const ReadFileStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('readFile'),
+  /** Project-relative path or http(s) URL (expression). */
+  source: z.string().min(1).meta({ title: 'File or URL', placeholder: 'data/notes.txt' }),
+  ...common,
+});
+export type ReadFileStep = z.infer<typeof ReadFileStepSchema>;
+
+export const ListCompareStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('listCompare'),
+  expected: z.string().min(1).meta({ title: 'Expected list', placeholder: '{expectedRows}' }),
+  actual: z.string().min(1).meta({ title: 'Actual list', placeholder: '{rows}' }),
+  /** `match`: same rows in any order; `compare`: same rows in the same order. */
+  mode: z.enum(['match', 'compare']).default('match'),
+  /** Columns that identify a row (match mode); default: all compared columns. */
+  keyColumns: z.array(z.string()).default([]),
+  ignoreColumns: z.array(z.string()).default([]),
+  ignoreCase: z.boolean().optional(),
+  ...common,
+});
+export type ListCompareStep = z.infer<typeof ListCompareStepSchema>;
+
 export type LeafStep =
   | UiActionStep
   | UiConnectStep
@@ -437,7 +647,21 @@ export type LeafStep =
   | WaitUntilStep
   | UiPageMessageStep
   | UiWindowStep
-  | UiCloseTabsStep;
+  | UiCloseTabsStep
+  | FailStep
+  | BreakStep
+  | CallTestStep
+  | SfReadStep
+  | SfUpdateStep
+  | SfApexExecuteStep
+  | SfBulkStep
+  | SfConvertLeadStep
+  | SfApprovalStep
+  | SfRegisterCleanupStep
+  | UiFillFieldsStep
+  | WriteExcelStep
+  | ReadFileStep
+  | ListCompareStep;
 
 /** Page Context navigate: open the page first never, always, or only when the URL differs. */
 export const PageNavigateSchema = z.enum(['never', 'always', 'ifUrlDiffers']);
@@ -463,7 +687,65 @@ export interface GroupStep {
   disabled?: boolean | undefined;
   steps: Step[];
 }
-export type Step = UiPageContextStep | GroupStep | LeafStep;
+interface ContainerBase {
+  id: string;
+  label?: string | undefined;
+  /** Skips the whole container when true (leaves use `options.disabled`). */
+  disabled?: boolean | undefined;
+  steps: Step[];
+}
+export interface IfStep extends ContainerBase {
+  type: 'if';
+  condition: string;
+}
+export interface ElseIfStep extends ContainerBase {
+  type: 'elseIf';
+  condition: string;
+}
+export interface ElseStep extends ContainerBase {
+  type: 'else';
+}
+export type ForEachSource =
+  | { kind: 'list'; expr: string }
+  | { kind: 'query'; connection: string; soql: string }
+  | ({ kind: 'data' } & DataSource);
+export interface ForEachStep extends ContainerBase {
+  type: 'forEach';
+  over: ForEachSource;
+  as: string;
+  indexAs?: string | undefined;
+}
+export interface WhileStep extends ContainerBase {
+  type: 'while';
+  condition: string;
+  maxIterations: number;
+}
+export interface SwitchStep extends ContainerBase {
+  type: 'switch';
+  value: string;
+}
+export interface CaseStep extends ContainerBase {
+  type: 'case';
+  values: string[];
+}
+export interface DefaultCaseStep extends ContainerBase {
+  type: 'defaultCase';
+}
+export interface FinallyStep extends ContainerBase {
+  type: 'finally';
+}
+export type ControlStep =
+  | IfStep
+  | ElseIfStep
+  | ElseStep
+  | ForEachStep
+  | WhileStep
+  | SwitchStep
+  | CaseStep
+  | DefaultCaseStep
+  | FinallyStep;
+export type ContainerStep = UiPageContextStep | GroupStep | ControlStep;
+export type Step = ContainerStep | LeafStep;
 
 type StepArray = z.ZodDefault<z.ZodArray<z.ZodType<Step, unknown>>>;
 
@@ -489,6 +771,77 @@ const GroupObject = z.strictObject({
   },
 });
 
+/** A container step of `type` with extra fields; children in `steps`. */
+function containerObject<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
+  return z.strictObject({
+    ...stepBase,
+    type: z.literal(type),
+    ...shape,
+    disabled: z.boolean().optional(),
+    get steps(): StepArray {
+      return z.array(StepSchema).default([]);
+    },
+  });
+}
+
+const condition = z.string().min(1).meta({ title: 'Condition', placeholder: '{Status = "Open"}' });
+
+export const ForEachSourceSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('list'),
+    /** Expression yielding a list (Salesforce Query rows, StringSplit, a data column…). */
+    expr: z.string().min(1).meta({ title: 'List', placeholder: '{rows}' }),
+  }),
+  z.strictObject({
+    kind: z.literal('query'),
+    connection: NameSchema,
+    soql: z.string().min(1).meta({ title: 'SOQL', multiline: true }),
+  }),
+  DataSourceSchema.extend({ kind: z.literal('data') }),
+]);
+
+const IfObject = containerObject('if', { condition });
+const ElseIfObject = containerObject('elseIf', { condition });
+const ElseObject = containerObject('else', {});
+const ForEachObject = containerObject('forEach', {
+  over: ForEachSourceSchema,
+  as: VariableNameSchema.meta({ title: 'Item variable' }).default('Item'),
+  indexAs: VariableNameSchema.meta({ title: 'Index variable' }).optional(),
+});
+const WhileObject = containerObject('while', {
+  condition,
+  maxIterations: z
+    .number()
+    .int()
+    .min(1)
+    .max(100_000)
+    .meta({ title: 'Max iterations' })
+    .default(100),
+});
+const SwitchObject = containerObject('switch', {
+  value: z.string().min(1).meta({ title: 'Value', placeholder: '{Status}' }),
+});
+const CaseObject = containerObject('case', {
+  values: z.array(z.string()).min(1).meta({ title: 'Values' }),
+});
+const DefaultCaseObject = containerObject('defaultCase', {});
+const FinallyObject = containerObject('finally', {});
+
+/** Container types: every step with child `steps`. */
+export const CONTAINER_TYPES = [
+  'ui.pageContext',
+  'group',
+  'if',
+  'elseIf',
+  'else',
+  'forEach',
+  'while',
+  'switch',
+  'case',
+  'defaultCase',
+  'finally',
+] as const;
+
 /** Discriminated on `type` so errors point inside the matching step instead of at the whole step. */
 const StepUnion = z.discriminatedUnion('type', [
   UiPageContextObject,
@@ -507,6 +860,29 @@ const StepUnion = z.discriminatedUnion('type', [
   UiPageMessageStepSchema,
   UiWindowStepSchema,
   UiCloseTabsStepSchema,
+  IfObject,
+  ElseIfObject,
+  ElseObject,
+  ForEachObject,
+  WhileObject,
+  SwitchObject,
+  CaseObject,
+  DefaultCaseObject,
+  FinallyObject,
+  FailStepSchema,
+  BreakStepSchema,
+  CallTestStepSchema,
+  SfReadStepSchema,
+  SfUpdateStepSchema,
+  SfApexExecuteStepSchema,
+  SfBulkStepSchema,
+  SfConvertLeadStepSchema,
+  SfApprovalStepSchema,
+  SfRegisterCleanupStepSchema,
+  UiFillFieldsStepSchema,
+  WriteExcelStepSchema,
+  ReadFileStepSchema,
+  ListCompareStepSchema,
 ]);
 
 export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodType<
@@ -514,6 +890,18 @@ export const UiPageContextStepSchema = UiPageContextObject as unknown as z.ZodTy
   unknown
 >;
 export const GroupStepSchema = GroupObject as unknown as z.ZodType<GroupStep, unknown>;
+export const IfStepSchema = IfObject as unknown as z.ZodType<IfStep, unknown>;
+export const ElseIfStepSchema = ElseIfObject as unknown as z.ZodType<ElseIfStep, unknown>;
+export const ElseStepSchema = ElseObject as unknown as z.ZodType<ElseStep, unknown>;
+export const ForEachStepSchema = ForEachObject as unknown as z.ZodType<ForEachStep, unknown>;
+export const WhileStepSchema = WhileObject as unknown as z.ZodType<WhileStep, unknown>;
+export const SwitchStepSchema = SwitchObject as unknown as z.ZodType<SwitchStep, unknown>;
+export const CaseStepSchema = CaseObject as unknown as z.ZodType<CaseStep, unknown>;
+export const DefaultCaseStepSchema = DefaultCaseObject as unknown as z.ZodType<
+  DefaultCaseStep,
+  unknown
+>;
+export const FinallyStepSchema = FinallyObject as unknown as z.ZodType<FinallyStep, unknown>;
 // Cast: recursive input/output types differ because of defaults; the output is exactly `Step`.
 // Legacy ids (pre-rename files) are mapped first, so loading then saving rewrites them.
 export const StepSchema: z.ZodType<Step, unknown> = z.preprocess(
@@ -538,9 +926,37 @@ export const STEP_TYPES = [
   'ui.pageMessage',
   'ui.window',
   'ui.closeTabs',
+  'if',
+  'elseIf',
+  'else',
+  'forEach',
+  'while',
+  'switch',
+  'case',
+  'defaultCase',
+  'finally',
+  'break',
+  'fail',
+  'callTest',
+  'sf.read',
+  'sf.update',
+  'sf.apexExecute',
+  'sf.bulk',
+  'sf.convertLead',
+  'sf.approval',
+  'sf.registerCleanup',
+  'ui.fillFields',
+  'writeExcel',
+  'readFile',
+  'listCompare',
 ] as const;
 export type StepType = (typeof STEP_TYPES)[number];
 
-export function isContainer(step: Step): step is UiPageContextStep | GroupStep {
+export function isContainer(step: Step): step is ContainerStep {
   return 'steps' in step;
+}
+
+/** Loops: the steps a Break ends. */
+export function isLoop(step: Step): step is ForEachStep | WhileStep {
+  return step.type === 'forEach' || step.type === 'while';
 }

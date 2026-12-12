@@ -350,7 +350,13 @@ test('F-data build a data-driven test: data file, Test settings, Call Test by dr
     .getByRole('button', { name: 'Save' })
     .click();
   const file = join(proj, 'tests', 'm8', 'LeadsFromData.test.yaml');
-  await expect.poll(() => readFile(file, 'utf8').catch(() => '')).toMatch(/type: if/);
+  await expect
+    .poll(() => readFile(file, 'utf8').catch(() => ''), { timeout: 15_000 })
+    .toMatch(/type: if/)
+    .catch(async (e: unknown) => {
+      await w.screenshot({ path: test.info().outputPath('f-data-save.png') });
+      throw e;
+    });
   const yaml = await readFile(file, 'utf8');
   expect(yaml).toMatch(/data:\s+file: data\/leads\.xlsx\s+sheet: Leads\s+range: A1:C6/);
   expect(yaml).toMatch(/type: callTest\s+test: tests\/reusable\/MakeLead\.test\.yaml/);

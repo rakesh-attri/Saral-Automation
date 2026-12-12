@@ -24,7 +24,7 @@ describe('assert', () => {
       ],
       { status: 'Open' },
     );
-    expect(bad.steps).toHaveLength(1);
+    expect(bad.steps.map((s) => s.status)).toEqual(['failed', 'skipped']);
     expect(bad.steps[0]?.error).toMatchObject({
       name: 'AssertionFailedError',
       message: 'Lead status: expected "Open" to equal "New"',

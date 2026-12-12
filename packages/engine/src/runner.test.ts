@@ -92,7 +92,8 @@ describe('runner', () => {
     };
     const stop = await run([sv('s_x1'), sv('s_b')], boom);
     expect(stop.result.status).toBe('failed');
-    expect(stop.result.steps).toHaveLength(1);
+    expect(stop.result.steps.map((s) => s.status)).toEqual(['failed', 'skipped']);
+    expect(stop.result.steps[1]?.note).toBe('Not run: an earlier step failed');
     expect(stop.result.steps[0]?.error?.message).toBe('bad s_x1');
     const cont = await run([sv('s_x1', { options: { continueOnFail: true } }), sv('s_b')], boom);
     expect(cont.result.steps.map((s) => s.status)).toEqual(['failed', 'passed']);
@@ -299,8 +300,8 @@ describe('test error mode', () => {
 
   it('skip stops at the failure; inherit takes the run setting (default skip)', async () => {
     for (const [onError, runSetting, expected] of [
-      ['skip', 'continue', ['passed', 'failed']],
-      ['inherit', undefined, ['passed', 'failed']],
+      ['skip', 'continue', ['passed', 'failed', 'skipped']],
+      ['inherit', undefined, ['passed', 'failed', 'skipped']],
       ['inherit', 'continue', ['passed', 'failed', 'passed']],
       [undefined, 'continue', ['passed', 'failed', 'passed']],
     ] as const) {

@@ -7,6 +7,80 @@ import { runWait } from './waits';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** Break signals of results, kept out of the serialized result. */
+const controls = new WeakMap<StepResult, 'break'>();
+
+/** The Break signal a step result carries, if any (Switch passes its Case's on). */
+export function controlOf(result: StepResult): 'break' | undefined {
+  return controls.get(result);
+}
+
+/** A step failure that keeps the results of the children that ran (loops, While guard). */
+export class StepFailure extends Error {
+  constructor(
+    message: string,
+    readonly children: StepResult[],
+    name = 'StepFailure',
+  ) {
+    super(message);
+    this.name = name;
+  }
+}
+
+/** Outcome of a list of steps. */
+export interface StepsOutcome {
+  results: StepResult[];
+  failed: boolean;
+  /** A Break ended the list; loops consume it. */
+  control?: 'break';
+}
+
+/** Result of a step that did not run. */
+export function skippedResult(step: Step, note: string, ctx: RunContext): StepResult {
+  return {
+    id: step.id,
+    type: step.type,
+    label: ctx.redact(label(step, ctx)),
+    status: 'skipped',
+    note,
+    startedAt: new Date().toISOString(),
+    durationMs: 0,
+    attempts: 0,
+    screenshots: [],
+    logs: [],
+    children: [],
+  };
+}
+
+/** Result grouping steps that are not one step (loop iteration, data row, setup test). */
+export function groupResult(
+  id: string,
+  type: string,
+  labelText: string,
+  startedAt: Date,
+  out: { results: StepResult[]; failed: boolean },
+  error?: StepError,
+): StepResult {
+  const failed = out.failed || !!error;
+  return {
+    id,
+    type,
+    label: labelText,
+    status: failed ? 'failed' : 'passed',
+    startedAt: startedAt.toISOString(),
+    durationMs: Date.now() - startedAt.getTime(),
+    attempts: 1,
+    screenshots: [],
+    logs: [],
+    children: out.results,
+    ...(error
+      ? { error }
+      : failed
+        ? { error: { name: 'ChildStepFailed', message: 'A child step failed' } }
+        : {}),
+  };
+}
+
 export class StepTimeoutError extends Error {
   constructor(ms: number) {
     super(`Step timed out after ${ms} ms`);
@@ -48,7 +122,7 @@ type Common = {
   };
 };
 
-function toError(e: unknown, ctx: RunContext): StepError {
+export function toError(e: unknown, ctx: RunContext): StepError {
   const err = e instanceof Error ? e : new Error(String(e));
   return {
     name: err.name,
@@ -149,6 +223,13 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
         const dialogError = isContainer ? null : ctx.takeDialogError();
         if (dialogError) throw dialogError;
         if (outcome.children) result.children = outcome.children;
+        if (outcome.control) controls.set(result, outcome.control);
+        if (outcome.skipped && !outcome.failed) {
+          result.status = 'skipped';
+          result.note = outcome.skipped;
+          delete result.error;
+          break;
+        }
         if (outcome.output !== undefined) {
           // Password variables never reach results; saveTo keeps the real value.
           result.output = ctx.redactValue(outcome.output);
@@ -165,6 +246,7 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
         delete result.error;
         break;
       } catch (e) {
+        if (e instanceof StepFailure) result.children = e.children;
         result.status = 'failed';
         result.error = toError((isContainer ? null : ctx.takeDialogError()) ?? e, ctx);
         if (attempt > retries) break;
@@ -187,22 +269,53 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
 }
 
 /**
- * Runs steps in order; stops at the first failure unless the step has `continueOnFail` or the
- * test's error mode is `continue` (the test still fails).
+ * Runs steps in order. After a failed step it stops unless the step has `continueOnFail` or the
+ * test's error mode is `continue` (the test still fails); a Break stops it too. Steps after the
+ * stop are reported as skipped, except a Finally, which always runs. If / Else if / Else chains:
+ * a branch runs only when no earlier branch of its chain ran.
  */
-export async function runSteps(
-  steps: Step[],
-  ctx: RunContext,
-): Promise<{ results: StepResult[]; failed: boolean }> {
+export async function runSteps(steps: Step[], ctx: RunContext): Promise<StepsOutcome> {
   const results: StepResult[] = [];
   let failed = false;
+  let control: 'break' | undefined;
+  let stopNote: string | null = null;
+  /** null: no open If chain; else whether a branch of it already ran. */
+  let chainRan: boolean | null = null;
   for (const step of steps) {
+    const branch = step.type === 'elseIf' || step.type === 'else';
+    if (stopNote !== null && step.type !== 'finally') {
+      results.push(skippedResult(step, stopNote, ctx));
+      continue;
+    }
+    if (branch && chainRan === null) {
+      const r = skippedResult(step, '', ctx);
+      r.status = 'failed';
+      delete r.note;
+      r.error = { name: 'ControlFlowError', message: 'Else if / Else must follow an If step' };
+      results.push(r);
+      failed = true;
+      stopNote = 'Not run: an earlier step failed';
+      continue;
+    }
+    if (branch && chainRan) {
+      results.push(skippedResult(step, 'An earlier branch ran', ctx));
+      continue;
+    }
     const r = await runStep(step, ctx);
     results.push(r);
+    if (step.type === 'if') chainRan = r.status !== 'skipped';
+    else if (step.type === 'elseIf') chainRan = (chainRan ?? false) || r.status !== 'skipped';
+    else chainRan = null;
     if (r.status === 'failed') {
       failed = true;
-      if (!(step as Step & Common).options?.continueOnFail && ctx.onError !== 'continue') break;
+      if (!(step as Step & Common).options?.continueOnFail && ctx.onError !== 'continue')
+        stopNote = 'Not run: an earlier step failed';
+    }
+    const c = controls.get(r);
+    if (c === 'break' && stopNote === null) {
+      control = 'break';
+      stopNote = 'Not run: Break';
     }
   }
-  return { results, failed };
+  return { results, failed, ...(control ? { control } : {}) };
 }

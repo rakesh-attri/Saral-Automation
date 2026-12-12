@@ -19,8 +19,22 @@ export interface StepResult {
   /** Absolute paths of screenshots taken for this step. */
   screenshots: string[];
   output?: unknown;
+  /** Why a step was skipped (branch not taken, an earlier step failed…). */
+  note?: string;
   logs: string[];
   children: StepResult[];
+}
+
+/** One row of a data-driven run. */
+export interface RowResult {
+  /** 1-based row number after the filter. */
+  index: number;
+  /** The row's columns (secrets masked). */
+  values: Record<string, unknown>;
+  status: 'passed' | 'failed';
+  durationMs: number;
+  error?: StepError;
+  variables: Record<string, unknown>;
 }
 
 export interface TestResult {
@@ -36,6 +50,8 @@ export interface TestResult {
   variables: Record<string, unknown>;
   error?: StepError;
   outDir: string;
+  /** Data-driven runs: one entry per row (`steps` then holds one result per row). */
+  rows?: RowResult[];
 }
 
 /** Depth-first list of all step results. */

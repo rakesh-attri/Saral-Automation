@@ -10,6 +10,10 @@ export interface StepOutcome {
   children?: StepResult[];
   /** A child failed (containers only). */
   failed?: boolean;
+  /** Break: end the innermost loop (passed up through non-loop containers). */
+  control?: 'break';
+  /** The step did not run its children (If with a false condition); shown as skipped. */
+  skipped?: string;
 }
 
 export interface StepExecutor<S extends Step = Step> {

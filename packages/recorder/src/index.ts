@@ -5,3 +5,4 @@ export * from './inject';
 export * from './host';
 export * from './interpret';
 export * from './navigation';
+export * from './candidates';

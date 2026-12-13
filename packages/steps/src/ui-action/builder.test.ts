@@ -22,6 +22,9 @@ const draft = (over: Partial<DraftStep> = {}): DraftStep => ({
   interaction: 'set',
   value: 'Open',
   locatorCandidates: [],
+  row: null,
+  poCandidates: [],
+  poName: '',
   ...over,
 });
 
@@ -119,5 +122,33 @@ describe('Field drop', () => {
     });
     expect(JSON.stringify(s)).not.toMatch(/xpath|css=|selector/i);
     expect(UiActionStepSchema.parse(fieldDropStep(d, 's_f2', false)).interaction).toBe('read');
+  });
+});
+
+describe('Row Scope drafts', () => {
+  it('writes row, menu item and table asserts', () => {
+    const d = draft({
+      target: { kind: 'sfListView', object: 'Lead' },
+      interaction: 'rowAction',
+      row: { where: [{ column: 'Name', op: 'equals', value: 'Ann' }], paginate: true },
+    });
+    const e = editsFromDraft(d);
+    if (!e) throw new Error('no edits');
+    expect(interactionsFor(d.target, 'text', false)).toContain('rowAction');
+    const step = UiActionStepSchema.parse(stepFromEdits({ ...e, menuItem: 'Edit' }));
+    expect(step.row?.where?.[0]?.value).toBe('Ann');
+    expect(step.menuItem).toBe('Edit');
+    const t = UiActionStepSchema.parse(
+      stepFromEdits({
+        ...e,
+        interaction: 'assertTable',
+        attribute: 'column',
+        column: 'Company',
+        expected: 'Acme',
+      }),
+    );
+    expect(t.row).toBeUndefined();
+    expect(t.column).toBe('Company');
+    expect(t.assertion).toEqual({ op: 'equals', expected: 'Acme' });
   });
 });

@@ -13,12 +13,15 @@ import type {
   Interaction,
   PageContext,
   PicklistMeta,
+  PoLocator,
+  RowScope,
   Target,
   UiActionStep,
 } from '@saral/model';
 import type { Page } from 'playwright';
 import type { CaptureAction, RawCapture } from './capture';
 import { parseUrl } from './url';
+import { poCandidates, poElementName, rowDraft } from './candidates';
 
 export { parseUrl };
 
@@ -42,6 +45,11 @@ export interface DraftStep {
   interaction: Interaction;
   value: string | null;
   locatorCandidates: LocatorCandidate[];
+  /** Row Scope when the element is in a list view / related list row. */
+  row: RowScope | null;
+  /** Unknown element: ranked page-object locator candidates and a suggested element name. */
+  poCandidates: PoLocator[];
+  poName: string;
 }
 
 /** Metadata the interpreter uses; `MetadataService` satisfies it. */
@@ -165,6 +173,17 @@ export interface InterpretOptions {
 export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Promise<DraftStep> {
   const pageContext = parseUrl(c.url, c.modal);
   let target = classify(c, pageContext);
+  // A click inside a table row (not on a field or a header button): Row Scope on that table.
+  let row: RowScope | null = null;
+  const inRow =
+    target.kind === 'unknown' ||
+    target.kind === 'sfRelatedList' ||
+    (target.kind === 'sfButton' && c.inTableRow);
+  const rd = inRow ? rowDraft(c, pageContext, c.url) : null;
+  if (rd) {
+    target = rd.target;
+    row = rd.row;
+  }
   const md = opts.metadata;
 
   // Button: prefer the action API name from metadata over the visible label.
@@ -193,7 +212,19 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     }
   }
 
-  const interaction = defaultInteraction(target, field, pageContext, c.action);
+  let interaction = defaultInteraction(target, field, pageContext, c.action);
+  if (row) {
+    const actionCell =
+      c.row && c.row.column >= 0 && /^action$/i.test(c.row.columns[c.row.column] ?? '');
+    interaction =
+      c.action === 'addAssertion'
+        ? 'assert'
+        : actionCell || c.button
+          ? 'rowAction'
+          : row.cell
+            ? 'read'
+            : 'click';
+  }
   const subContext: string[] = [];
   if (c.modal) subContext.push(`Modal: ${c.modal.title || '(untitled)'}`);
   if (c.relatedList) subContext.push(`Related list: ${c.relatedList.title}`);
@@ -224,5 +255,8 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     interaction,
     value,
     locatorCandidates,
+    row,
+    poCandidates: target.kind === 'unknown' ? poCandidates(c) : [],
+    poName: target.kind === 'unknown' ? poElementName(c) : '',
   };
 }

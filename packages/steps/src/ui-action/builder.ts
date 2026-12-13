@@ -1,4 +1,13 @@
-import type { AssertOp, FrameScope, Interaction, PageContext, Target } from '@saral/model';
+import type {
+  AssertOp,
+  FieldMeta,
+  FrameScope,
+  Interaction,
+  LayoutMeta,
+  PageContext,
+  RowScope,
+  Target,
+} from '@saral/model';
 import type { DraftStep, DraftTarget, ValueType } from '@saral/recorder';
 
 /** Interactions that take a value input. */
@@ -33,7 +42,30 @@ export function interactionsFor(
     case 'sfTab':
       return ['click', 'clickAndConfirm', 'clickAndCancel', 'doubleClick', 'rightClick', ...common];
     case 'sfRelatedList':
-      return ['click', 'read', 'assert', 'assertState', 'hover'];
+    case 'sfListView':
+      return [
+        'read',
+        'assert',
+        'click',
+        'rowAction',
+        'assertTable',
+        'hover',
+        'readAttribute',
+        'assertState',
+      ];
+    case 'poField':
+      return [
+        'set',
+        'clear',
+        ...common,
+        'click',
+        'doubleClick',
+        'rightClick',
+        'rowAction',
+        'assertTable',
+        'upload',
+        'dragTo',
+      ];
     default:
       return ['click', 'doubleClick', 'rightClick', 'hover', 'dragTo', 'upload', ...common];
   }
@@ -57,6 +89,10 @@ export interface BuilderEdits {
   target: Target;
   /** Frame scope the element was captured in; null = top page. */
   frame: FrameScope | null;
+  /** Row Scope on a table target; null = none. */
+  row: RowScope | null;
+  /** Table assert column. */
+  column: string;
   interaction: Interaction;
   valueType: ValueType;
   value: string;
@@ -89,7 +125,10 @@ export interface BuilderEdits {
   };
 }
 
-/** Initial edits for a fresh draft; `null` when the target is unknown (page objects come in M10). */
+/**
+ * Initial edits for a fresh draft; `null` when the target is unknown (the side panel then offers
+ * New page-object element, which turns it into a `poField` target).
+ */
 export function editsFromDraft(d: DraftStep): BuilderEdits | null {
   if (d.target.kind === 'unknown') return null;
   return {
@@ -97,6 +136,8 @@ export function editsFromDraft(d: DraftStep): BuilderEdits | null {
     wrap: false,
     target: d.target,
     frame: d.frame,
+    row: d.row ?? null,
+    column: '',
     interaction: d.interaction,
     valueType: d.valueType,
     value: d.interaction === 'assert' ? '' : (d.value ?? ''),
@@ -140,12 +181,14 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
     interaction: e.interaction,
   };
   if (e.frame) step['frame'] = e.frame;
+  if (e.row && e.interaction !== 'assertTable') step['row'] = e.row;
+  if (e.interaction === 'assertTable' && e.column.trim()) step['column'] = e.column.trim();
   if (VALUE_INTERACTIONS.includes(e.interaction))
     step['value'] = {
       type: e.interaction === 'selectByPosition' ? 'index' : e.valueType,
       expr: e.value,
     };
-  if (e.interaction === 'assert')
+  if (e.interaction === 'assert' || e.interaction === 'assertTable')
     step['assertion'] = {
       op: e.assertOp,
       ...(e.assertOp === 'empty' || e.assertOp === 'notEmpty' ? {} : { expected: e.expected }),
@@ -153,9 +196,14 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
       ...(e.assertIgnoreCase ? { ignoreCase: true } : {}),
       ...(e.assertLocale.trim() ? { locale: e.assertLocale.trim() } : {}),
     };
-  if (e.interaction === 'readAttribute' || e.interaction === 'assertState')
+  if (
+    e.interaction === 'readAttribute' ||
+    e.interaction === 'assertState' ||
+    e.interaction === 'assertTable'
+  )
     step['attribute'] = e.attribute;
-  if (e.interaction === 'rightClick' && e.menuItem) step['menuItem'] = e.menuItem;
+  if ((e.interaction === 'rightClick' || e.interaction === 'rowAction') && e.menuItem)
+    step['menuItem'] = e.menuItem;
   const f = e.flags;
   if (f.leaveField || f.pressEnter || f.typeSlowly || f.clearBeforeSet) step['flags'] = { ...f };
   const w = e.waits;
@@ -211,6 +259,33 @@ export function fieldDropStep(d: FieldDrop, id: string, editable = true): Record
       ? { interaction: 'set', value: { type: d.valueType, expr: '' } }
       : { interaction: 'read' }),
   };
+}
+
+/**
+ * Add required fields: the required, editable fields of the page's layout in layout order, minus
+ * `existing`. In a compound item (Name, Address) only the sub-fields that are required themselves.
+ */
+export function requiredFields(
+  layout: LayoutMeta,
+  fields: FieldMeta[],
+  existing: Iterable<string> = [],
+): FieldMeta[] {
+  const have = new Set([...existing].map((f) => f.toLowerCase()));
+  const byName = new Map(fields.map((f) => [f.apiName.toLowerCase(), f]));
+  const out: FieldMeta[] = [];
+  for (const s of layout.sections)
+    for (const row of s.rows)
+      for (const item of row) {
+        if (!item.required || !item.editable) continue;
+        for (const f of item.fields) {
+          const meta = byName.get(f.toLowerCase());
+          if (!meta || (item.fields.length > 1 && !meta.required)) continue;
+          if (meta.calculated || have.has(f.toLowerCase())) continue;
+          have.add(f.toLowerCase());
+          out.push(meta);
+        }
+      }
+  return out;
 }
 
 export { actionValueType, valueTypeOfField, withInteraction, withValueType } from './edit';

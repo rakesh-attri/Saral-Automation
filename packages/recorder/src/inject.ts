@@ -168,6 +168,41 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     }
     const rl = closest(el, RELATED);
     const rlTitle = rl ? deepFind(rl, '.slds-card__header-title, h2') : null;
+    // Row Scope: the clicked row's column labels and cell texts (grid or related-list tile).
+    let row: unknown = null;
+    const tr = !item ? closest(el, 'tbody tr, tr[data-row-key-value]') : null;
+    const tileEl = !item ? closest(el, 'lst-related-preview-card') : null;
+    if (tr) {
+      const table = closest(tr, 'table');
+      const ths = table ? [...table.querySelectorAll('thead th')] : [];
+      const cells = [...tr.children];
+      const cell = closest(el, 'td, th');
+      const headLabel = (th: any) =>
+        th.getAttribute('aria-label') ||
+        clean(th.textContent)
+          .replace(/^Sort by:\s*/i, '')
+          .split(/\s{2,}|Sorted/)[0] ||
+        '';
+      row = {
+        columns: ths.map(headLabel),
+        cells: cells.map((c: any) => clean(c.innerText || c.textContent).split('\n')[0] || ''),
+        column: cell ? cells.indexOf(cell) : -1,
+        tiles: false,
+      };
+    } else if (tileEl) {
+      const dts = [...tileEl.querySelectorAll('dt')];
+      const dds = [...tileEl.querySelectorAll('dd')];
+      const title = tileEl.querySelector('.slds-tile__title');
+      const dd = closest(el, 'dd');
+      row = {
+        columns: ['Name', ...dts.map((d: any) => clean(d.textContent).replace(/:$/, ''))],
+        cells: [clean(title && title.textContent), ...dds.map((d: any) => clean(d.textContent))],
+        column: dd ? dds.indexOf(dd) + 1 : title && title.contains(el) ? 0 : -1,
+        tiles: true,
+      };
+    }
+    const rlLink = rl ? deepFind(rl, 'a[href*="/related/"]') : null;
+    const rlRel = rlLink ? /\/related\/(\w+)\/view/.exec(rlLink.getAttribute('href') || '') : null;
     const modalEl = closest(el, MODAL);
     const modalTitle = modalEl ? deepFind(modalEl, 'h2, .slds-modal__title') : null;
     const data = {
@@ -185,7 +220,10 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       subField,
       value: valueOf(el),
       button,
-      relatedList: rl ? { title: clean(rlTitle && rlTitle.textContent) } : null,
+      relatedList: rl
+        ? { title: clean(rlTitle && rlTitle.textContent), relationship: rlRel ? rlRel[1] : null }
+        : null,
+      row,
       modal: modalEl ? { title: clean(modalTitle && modalTitle.textContent) } : null,
       inTableRow: !item && !!closest(el, 'tr[data-row-key-value], tbody tr, [role="row"]'),
     };

@@ -19,6 +19,12 @@ export const UsageQuerySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('reusableTest'), path: NameSchema }),
   /** Data sources, For Each data rows, Write Excel and Read File naming a file. */
   z.strictObject({ kind: z.literal('dataFile'), path: NameSchema }),
+  /** A Page object, or one of its elements / tables (M10). */
+  z.strictObject({
+    kind: z.literal('pageObject'),
+    path: NameSchema,
+    element: z.string().min(1).optional(),
+  }),
 ]);
 export type UsageQuery = z.infer<typeof UsageQuerySchema>;
 
@@ -92,6 +98,18 @@ function stepRefs(step: Step, q: UsageQuery): string[] {
   }
   if (q.kind === 'reusableTest') {
     if (step.type === 'callTest' && samePath(step.test, q.path)) out.push(`Call Test ${step.test}`);
+    return out;
+  }
+  if (q.kind === 'pageObject') {
+    const hit = (r: { path: string; element?: string | undefined } | undefined) =>
+      !!r && samePath(r.path, q.path) && (q.element === undefined || r.element === q.element);
+    if (step.type === 'ui.pageContext' && hit(step.page.pageObject))
+      out.push('UI Page Context page object');
+    if (step.type === 'ui.action') {
+      for (const t of [step.target, step.dragTarget])
+        if (t?.kind === 'poField' && hit(t.pageObject))
+          out.push(`${step.row ? 'Row Scope on ' : ''}${t.pageObject.element ?? 'page object'}`);
+    }
     return out;
   }
   if (q.kind === 'dataFile') {

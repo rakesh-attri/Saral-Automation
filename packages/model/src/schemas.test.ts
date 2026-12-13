@@ -157,7 +157,8 @@ describe('schemas', () => {
     expect(kindOf('saral.project.yaml')).toBe('project');
     expect(kindOf('tests/lead/a.test.yaml')).toBe('test');
     expect(kindOf('plans/x.plan.yaml')).toBe('plan');
-    expect(kindOf('pageobjects/a/b.po.ts')).toBe('pageObject');
+    expect(kindOf('pageobjects/a/b.po.yaml')).toBe('pageObject');
+    expect(kindOf('pageobjects/a/b.po.ts')).toBeNull();
     expect(kindOf('README.md')).toBeNull();
   });
 });

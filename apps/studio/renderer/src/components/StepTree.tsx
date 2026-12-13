@@ -23,7 +23,12 @@ import { activeExternalDrag, endExternalDrag, type ExternalDrag } from '../field
 const MODE_LABEL = { new: 'New', edit: 'Edit', view: 'View', clone: 'Clone' } as const;
 
 export function describePage(p: PageContext): string {
-  const where = p.object ?? p.page ?? p.app ?? p.pageObject?.export ?? p.kind;
+  const where =
+    p.object ??
+    p.page ??
+    p.app ??
+    p.pageObject?.path.replace(/^pageobjects\//, '').replace(/\.po\.ya?ml$/, '') ??
+    p.kind;
   return [where, p.mode && MODE_LABEL[p.mode], p.recordType].filter(Boolean).join(' · ');
 }
 
@@ -38,7 +43,9 @@ function describeTarget(t: Target): string {
     case 'sfRelatedList':
       return `${t.relationship} related list`;
     case 'poField':
-      return `${t.pageObject.export}${t.pageObject.field ? `.${t.pageObject.field}` : ''}`;
+      return `${t.pageObject.path.replace(/^pageobjects\//, '').replace(/\.po\.ya?ml$/, '')}${t.pageObject.element ? `.${t.pageObject.element}` : ''}`;
+    case 'sfListView':
+      return `${t.object} list view`;
   }
 }
 

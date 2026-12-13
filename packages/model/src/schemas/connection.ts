@@ -11,6 +11,8 @@ const base = {
     .default('62.0'),
   /** Keychain lookup key; defaults to the connection name. */
   secretRef: z.string().optional(),
+  /** Classic mode: which Salesforce UI the browser opens. */
+  ui: z.enum(['lightning', 'classic']).default('lightning'),
 };
 
 /** `sf` CLI alias or username; restricted so it is safe to pass as a CLI argument. */
@@ -66,6 +68,12 @@ export const ConnectionSchema = z
     }),
     z.strictObject({
       ...base,
+      /** Web connection: a non-Salesforce site opened in a plain browser, no sign-in. */
+      auth: z.literal('web'),
+      url: z.url(),
+    }),
+    z.strictObject({
+      ...base,
       auth: z.literal('runAs'),
       /** Run as user: sign in as `user` through the session of the admin connection `via`. */
       runAs: RunAsSchema,
@@ -107,6 +115,7 @@ export interface ConnectionSecretsByAuth {
   oauthClientCredentials: { clientSecret?: string };
   sfCli: Record<never, string>;
   runAs: Record<never, string>;
+  web: Record<never, string>;
 }
 
 export const SECRET_KEYS_BY_AUTH = {
@@ -115,6 +124,7 @@ export const SECRET_KEYS_BY_AUTH = {
   oauthClientCredentials: ['clientSecret'],
   sfCli: [],
   runAs: [],
+  web: [],
 } as const satisfies { [A in ConnectionAuth]: readonly (keyof ConnectionSecretsByAuth[A])[] };
 
 export function secretRefOf(conn: Connection): string {

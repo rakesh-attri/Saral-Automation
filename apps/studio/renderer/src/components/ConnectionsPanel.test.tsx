@@ -13,6 +13,7 @@ const dto: ConnectionDto = {
     clientId: 'CID',
     username: 'admin@example.dev',
     certPath: 'certs/server.key',
+    ui: 'lightning',
   },
   storedSecrets: [],
 };

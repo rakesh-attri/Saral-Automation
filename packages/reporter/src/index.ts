@@ -1,1 +1,460 @@
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import type { RunReport, StepResult, TestResult } from '@saral/engine';
+
 export const PACKAGE_NAME = '@saral/reporter';
+
+export type ReportFormat = 'html' | 'junit' | 'json' | 'csv';
+export const ALL_FORMATS: readonly ReportFormat[] = ['html', 'junit', 'json', 'csv'];
+export const REPORT_FILES: Record<ReportFormat, string> = {
+  html: 'report.html',
+  junit: 'junit.xml',
+  json: 'report.json',
+  csv: 'results.csv',
+};
+
+const esc = (s: unknown) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+/** Status of a test as reports show it. */
+export function testStatus(t: TestResult): 'passed' | 'failed' | 'not run' | 'stopped' {
+  if (t.stopped) return t.steps.length === 0 && !t.rows?.length ? 'not run' : 'stopped';
+  return t.status;
+}
+
+function countSteps(steps: StepResult[]): { passed: number; failed: number; skipped: number } {
+  const c = { passed: 0, failed: 0, skipped: 0 };
+  const walk = (list: StepResult[]) => {
+    for (const s of list) {
+      c[s.status]++;
+      walk(s.children);
+    }
+  };
+  walk(steps);
+  return c;
+}
+
+// ---- HTML ------------------------------------------------------------------------------------
+
+const CSS = `
+body{font:14px/1.45 system-ui,sans-serif;margin:0;color:#1d2433;background:#f6f7f9}
+header{background:#203a5c;color:#fff;padding:16px 24px}header h1{margin:0 0 4px;font-size:20px}
+main{padding:16px 24px;max-width:1200px}
+.cards{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.card{background:#fff;border:1px solid #dde2ea;border-radius:6px;padding:10px 14px;min-width:110px}
+.card b{display:block;font-size:22px}
+table{border-collapse:collapse;background:#fff;width:100%;margin:8px 0}th,td{border:1px solid #dde2ea;padding:4px 8px;text-align:left;vertical-align:top}
+.passed{color:#17703a}.failed,.stopped{color:#b3261e}.skipped,.notrun{color:#6b7280}
+details{background:#fff;border:1px solid #dde2ea;border-radius:6px;margin:8px 0;padding:6px 10px}
+summary{cursor:pointer;font-weight:600}
+ul.steps{list-style:none;padding-left:18px;margin:4px 0}ul.steps li{margin:2px 0}
+.err{background:#fdecea;border-left:3px solid #b3261e;padding:4px 8px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:12px}
+.shots img{max-width:320px;border:1px solid #ccc;margin:4px 4px 0 0}
+.muted{color:#6b7280}code{font-family:ui-monospace,monospace}
+`;
+
+function stepHtml(s: StepResult, base: string): string {
+  const shots = s.screenshots.length
+    ? `<div class="shots">${s.screenshots
+        .map((p) => {
+          const rel = relPath(base, p);
+          return `<a href="${esc(rel)}"><img alt="Screenshot of ${esc(s.label)}" src="${esc(rel)}"></a>`;
+        })
+        .join('')}</div>`
+    : '';
+  const err = s.error ? `<div class="err">${esc(s.error.name)}: ${esc(s.error.message)}</div>` : '';
+  const note = s.note ? ` <span class="muted">${esc(s.note)}</span>` : '';
+  const kids = s.children.length
+    ? `<ul class="steps">${s.children.map((c) => stepHtml(c, base)).join('')}</ul>`
+    : '';
+  return `<li data-step="${esc(s.id)}"><span class="${s.status}">${statusMark(s.status)}</span> ${esc(
+    s.label,
+  )} <span class="muted">${secs(s.durationMs)}${s.attempts > 1 ? ` · ${s.attempts} attempts` : ''}</span>${note}${err}${shots}${kids}</li>`;
+}
+
+const statusMark = (s: string) =>
+  s === 'passed' ? '✔ passed' : s === 'failed' ? '✖ failed' : '○ skipped';
+
+function relPath(base: string, p: string): string {
+  const r = relative(base, p).replace(/\\/g, '/');
+  return r.startsWith('..') && /^[a-zA-Z]:/.test(p) ? `file:///${p.replace(/\\/g, '/')}` : r;
+}
+
+function testHtml(t: TestResult, base: string, refusals: number): string {
+  const st = testStatus(t);
+  const c = countSteps(t.steps);
+  const rows = t.rows?.length
+    ? `<table aria-label="Data rows of ${esc(t.name)}"><thead><tr><th>Row</th><th>Values</th><th>Status</th><th>Time</th><th>Record ids</th><th>Error</th></tr></thead><tbody>${t.rows
+        .map(
+          (r) =>
+            `<tr data-row="${r.index}"><td>${r.index}</td><td>${esc(
+              Object.entries(r.values)
+                .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+                .join(', '),
+            )}</td><td class="${r.status}">${r.status}</td><td>${secs(r.durationMs)}</td><td>${esc(
+              (r.recordIds ?? []).join(', '),
+            )}</td><td>${r.error ? esc(r.error.message) : ''}</td></tr>`,
+        )
+        .join('')}</tbody></table>`
+    : '';
+  const ids = t.recordIds?.length
+    ? `<p>Record ids: ${t.recordIds.map((i) => `<code>${esc(i)}</code>`).join(', ')}</p>`
+    : '';
+  const extras = [
+    ...(t.traces ?? []).map((p) => `<a href="${esc(relPath(base, p))}">Playwright trace</a>`),
+    ...(t.videos ?? []).map((p) => `<a href="${esc(relPath(base, p))}">Video</a>`),
+  ];
+  return `<details class="test" ${st !== 'passed' || t.rows?.length ? 'open' : ''} data-test="${esc(t.testId)}">
+<summary><span class="${st.replace(' ', '')}">${esc(st)}</span> · ${esc(t.name)} <span class="muted">${esc(
+    t.file ? relPath(base, t.file) : '',
+  )} · ${secs(t.durationMs)} · steps ${c.passed} passed, ${c.failed} failed, ${c.skipped} skipped</span></summary>
+${t.error ? `<div class="err">${esc(t.error.name)}: ${esc(t.error.message)}</div>` : ''}
+${refusals ? `<p>Saral Recorder refusals while recording: <b>${refusals}</b></p>` : ''}
+${ids}${rows}${extras.length ? `<p>${extras.join(' · ')}</p>` : ''}
+<ul class="steps">${t.steps.map((s) => stepHtml(s, base)).join('')}</ul>
+</details>`;
+}
+
+/** Self-contained HTML report; screenshot paths are relative to `base` (the report folder). */
+export function renderHtml(report: RunReport, base = report.outDir): string {
+  const t = report.totals;
+  const refusals = report.recorderRefusals ?? {};
+  const totalRefusals = Object.values(refusals).reduce((a, b) => a + b, 0);
+  const relFile = (f: string | null) =>
+    f ? relative(report.projectRoot, f).replace(/\\/g, '/') : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SaralAutomation report · ${esc(
+    report.title,
+  )}</title><style>${CSS}</style></head><body>
+<header><h1>SaralAutomation run report</h1><div>${esc(report.title)} · ${esc(
+    new Date(report.startedAt).toLocaleString('en-GB'),
+  )}</div></header>
+<main>
+<section aria-label="Summary"><div class="cards">
+<div class="card">Status<b class="${report.status}">${esc(report.status)}</b></div>
+<div class="card">Tests<b>${t.tests}</b></div>
+<div class="card">Passed<b class="passed">${t.passed}</b></div>
+<div class="card">Failed<b class="failed">${t.failed}</b></div>
+<div class="card">Not run<b class="notrun">${t.notRun}</b></div>
+<div class="card">Duration<b>${secs(report.durationMs)}</b></div>
+<div class="card">Recorder refusals<b>${totalRefusals}</b></div>
+</div>
+<table aria-label="Run information"><tbody>
+<tr><th>Environment</th><td>${esc(report.environment ?? '(none)')}</td></tr>
+<tr><th>Browser</th><td>${esc(report.browser)}${report.headless ? ' (headless)' : ''}</td></tr>
+<tr><th>Machine</th><td>${esc(report.host.os)} · Node ${esc(report.host.node)}</td></tr>
+<tr><th>Run id</th><td><code>${esc(report.runId)}</code>${
+    report.mergedFrom?.length ? ` · consolidated from ${report.mergedFrom.map(esc).join(', ')}` : ''
+  }</td></tr>
+</tbody></table>
+<table aria-label="Tests"><thead><tr><th>Test</th><th>Status</th><th>Time</th><th>Rows</th><th>Recorder refusals</th></tr></thead><tbody>
+${report.tests
+  .map((x) => {
+    const st = testStatus(x);
+    const rf = refusals[relFile(x.file)] ?? 0;
+    const rows = x.rows
+      ? `${x.rows.filter((r) => r.status === 'passed').length}/${x.rows.length}`
+      : '';
+    return `<tr><td>${esc(x.name)} <span class="muted">${esc(relFile(x.file))}</span></td><td class="${st.replace(' ', '')}">${st}</td><td>${secs(x.durationMs)}</td><td>${rows}</td><td>${rf}</td></tr>`;
+  })
+  .join('')}
+</tbody></table></section>
+<section aria-label="Results">
+${report.tests.map((x) => testHtml(x, base, refusals[relFile(x.file)] ?? 0)).join('\n')}
+</section></main></body></html>`;
+}
+
+// ---- JUnit XML --------------------------------------------------------------------------------
+
+/** Characters XML 1.0 forbids (control characters other than tab, LF and CR). */
+const forbidden = (c: string) => {
+  const n = c.charCodeAt(0);
+  return n < 32 && n !== 9 && n !== 10 && n !== 13;
+};
+const xml = (s: unknown) =>
+  [...esc(s).replace(/'/g, '&apos;')].filter((c) => !forbidden(c)).join('');
+
+/** JUnit XML: one testsuite per run, one testcase per test (per data row for data-driven tests). */
+export function toJUnit(report: RunReport): string {
+  const cases: string[] = [];
+  let failures = 0;
+  let skipped = 0;
+  for (const t of report.tests) {
+    const cls = t.file
+      ? relative(report.projectRoot, t.file)
+          .replace(/\\/g, '/')
+          .replace(/\.test\.yaml$/, '')
+          .replace(/\//g, '.')
+      : t.testId;
+    const entries = t.rows?.length
+      ? t.rows.map((r) => ({
+          name: `${t.name} [row ${r.index}]`,
+          ms: r.durationMs,
+          status: r.status as string,
+          error: r.error,
+        }))
+      : [
+          {
+            name: t.name,
+            ms: t.durationMs,
+            status: testStatus(t) as string,
+            error: t.error ?? firstError(t.steps),
+          },
+        ];
+    for (const e of entries) {
+      let body = '';
+      if (e.status === 'failed' || e.status === 'stopped') {
+        failures++;
+        body = `<failure message="${xml(e.error?.message ?? 'failed')}" type="${xml(e.error?.name ?? 'Failure')}">${xml(
+          e.error?.message ?? '',
+        )}</failure>`;
+      } else if (e.status === 'not run') {
+        skipped++;
+        body = '<skipped message="not run: the run was stopped"/>';
+      }
+      cases.push(
+        `    <testcase classname="${xml(cls)}" name="${xml(e.name)}" time="${(e.ms / 1000).toFixed(3)}">${body}</testcase>`,
+      );
+    }
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="SaralAutomation" tests="${cases.length}" failures="${failures}" skipped="${skipped}" time="${(report.durationMs / 1000).toFixed(3)}">
+  <testsuite name="${xml(report.title)}" tests="${cases.length}" failures="${failures}" skipped="${skipped}" timestamp="${xml(report.startedAt)}" time="${(report.durationMs / 1000).toFixed(3)}">
+    <properties>
+      <property name="environment" value="${xml(report.environment ?? '')}"/>
+      <property name="browser" value="${xml(report.browser)}"/>
+    </properties>
+${cases.join('\n')}
+  </testsuite>
+</testsuites>
+`;
+}
+
+function firstError(steps: StepResult[]): StepResult['error'] {
+  for (const s of steps) {
+    const inner = firstError(s.children);
+    if (inner) return inner;
+    if (s.error && s.error.name !== 'ChildStepFailed') return s.error;
+  }
+  return undefined;
+}
+
+// ---- CSV --------------------------------------------------------------------------------------
+
+const csvCell = (v: unknown) => {
+  const s = String(v ?? '');
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** CSV results export: one line per test, or per data row. */
+export function toCsv(report: RunReport): string {
+  const head = [
+    'test',
+    'file',
+    'row',
+    'status',
+    'duration_s',
+    'environment',
+    'browser',
+    'record_ids',
+    'error',
+  ];
+  const lines = [head.join(',')];
+  for (const t of report.tests) {
+    const file = t.file ? relative(report.projectRoot, t.file).replace(/\\/g, '/') : '';
+    const base = (row: string, status: string, ms: number, ids: string[], err?: string) =>
+      [
+        t.name,
+        file,
+        row,
+        status,
+        (ms / 1000).toFixed(1),
+        report.environment ?? '',
+        t.browser ?? report.browser,
+        ids.join(' '),
+        err ?? '',
+      ]
+        .map(csvCell)
+        .join(',');
+    if (t.rows?.length)
+      for (const r of t.rows)
+        lines.push(
+          base(String(r.index), r.status, r.durationMs, r.recordIds ?? [], r.error?.message),
+        );
+    else
+      lines.push(
+        base(
+          '',
+          testStatus(t),
+          t.durationMs,
+          t.recordIds ?? [],
+          (t.error ?? firstError(t.steps))?.message,
+        ),
+      );
+  }
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+// ---- files, history, compare, consolidate -----------------------------------------------------
+
+/** Writes the chosen reports into the run folder; returns their paths by format. */
+export async function writeReports(
+  report: RunReport,
+  formats: readonly ReportFormat[] = ALL_FORMATS,
+): Promise<Partial<Record<ReportFormat, string>>> {
+  await mkdir(report.outDir, { recursive: true });
+  const out: Partial<Record<ReportFormat, string>> = {};
+  for (const f of formats) {
+    const path = join(report.outDir, REPORT_FILES[f]);
+    const body =
+      f === 'html'
+        ? renderHtml(report)
+        : f === 'junit'
+          ? toJUnit(report)
+          : f === 'csv'
+            ? toCsv(report)
+            : JSON.stringify(report, null, 2);
+    await writeFile(path, body, 'utf8');
+    out[f] = path;
+  }
+  await writeFile(join(report.outDir, 'run.json'), JSON.stringify(report, null, 2), 'utf8');
+  return out;
+}
+
+export async function loadReport(dir: string): Promise<RunReport> {
+  return JSON.parse(await readFile(join(dir, 'run.json'), 'utf8')) as RunReport;
+}
+
+/** One line of the run history. */
+export interface RunSummary {
+  runId: string;
+  title: string;
+  startedAt: string;
+  durationMs: number;
+  status: RunReport['status'];
+  totals: RunReport['totals'];
+  environment: string | null;
+  browser: string;
+  outDir: string;
+  consolidated: boolean;
+}
+
+/** Runs under `<project>/results/runs`, newest first (folders without a readable run.json are skipped). */
+export async function listRuns(projectRoot: string): Promise<RunSummary[]> {
+  const root = join(projectRoot, 'results', 'runs');
+  const dirs = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const out: RunSummary[] = [];
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    try {
+      const r = await loadReport(join(root, d.name));
+      out.push({
+        runId: r.runId,
+        title: r.title,
+        startedAt: r.startedAt,
+        durationMs: r.durationMs,
+        status: r.status,
+        totals: r.totals,
+        environment: r.environment,
+        browser: r.browser,
+        outDir: join(root, d.name),
+        consolidated: !!r.mergedFrom?.length,
+      });
+    } catch {
+      // not a run folder
+    }
+  }
+  return out.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+export type CompareChange = 'fixed' | 'broke' | 'same' | 'added' | 'removed';
+
+export interface CompareRow {
+  key: string;
+  name: string;
+  before: string | null;
+  after: string | null;
+  change: CompareChange;
+  durationDeltaMs: number | null;
+}
+
+const keyOf = (r: RunReport, t: TestResult) =>
+  t.file ? relative(r.projectRoot, t.file).replace(/\\/g, '/') : t.testId;
+
+/** Compare two runs test by test (by file): fixed, broke, same, added or removed. */
+export function compareRuns(before: RunReport, after: RunReport): CompareRow[] {
+  const a = new Map(before.tests.map((t) => [keyOf(before, t), t]));
+  const b = new Map(after.tests.map((t) => [keyOf(after, t), t]));
+  const keys = [...new Set([...a.keys(), ...b.keys()])];
+  return keys.map((key) => {
+    const x = a.get(key);
+    const y = b.get(key);
+    const sx = x ? testStatus(x) : null;
+    const sy = y ? testStatus(y) : null;
+    const change: CompareChange = !x
+      ? 'added'
+      : !y
+        ? 'removed'
+        : sx === sy
+          ? 'same'
+          : sy === 'passed'
+            ? 'fixed'
+            : sx === 'passed'
+              ? 'broke'
+              : 'same';
+    return {
+      key,
+      name: (y ?? x)?.name ?? key,
+      before: sx,
+      after: sy,
+      change,
+      durationDeltaMs: x && y ? y.durationMs - x.durationMs : null,
+    };
+  });
+}
+
+/**
+ * Consolidate reports: one report from several runs (e.g. a run and its Rerun failed). Per test
+ * file the newest result wins; the merged report lists the runs it came from.
+ */
+export function consolidate(reports: RunReport[], outDir: string, title?: string): RunReport {
+  if (reports.length === 0) throw new Error('Choose at least one run to consolidate');
+  const sorted = [...reports].sort((x, y) => x.startedAt.localeCompare(y.startedAt));
+  const byKey = new Map<string, TestResult>();
+  const refusals: Record<string, number> = {};
+  for (const r of sorted) {
+    for (const t of r.tests) byKey.set(keyOf(r, t), t);
+    Object.assign(refusals, r.recorderRefusals ?? {});
+  }
+  const tests = [...byKey.values()];
+  const passed = tests.filter((t) => testStatus(t) === 'passed').length;
+  const notRun = tests.filter((t) => testStatus(t) === 'not run').length;
+  const first = sorted[0] as RunReport;
+  const last = sorted[sorted.length - 1] as RunReport;
+  return {
+    ...last,
+    runId: `consolidated-${new Date().toISOString().replace(/[:.]/g, '-')}`,
+    title: title ?? `Consolidated: ${sorted.map((r) => r.title).join(' + ')}`,
+    startedAt: first.startedAt,
+    durationMs: sorted.reduce((n, r) => n + r.durationMs, 0),
+    environment: [...new Set(sorted.map((r) => r.environment ?? ''))].join(', ') || null,
+    browser: [...new Set(sorted.map((r) => r.browser))].join(', '),
+    status: passed === tests.length ? 'passed' : 'failed',
+    totals: { tests: tests.length, passed, failed: tests.length - passed - notRun, notRun },
+    tests,
+    recorderRefusals: refusals,
+    mergedFrom: sorted.map((r) => r.runId),
+    outDir,
+  };
+}
+
+/** Test files whose last result in the run did not pass (Rerun failed). */
+export function failedTests(report: RunReport): string[] {
+  return report.tests
+    .filter((t) => testStatus(t) !== 'passed' && t.file)
+    .map((t) => keyOf(report, t));
+}

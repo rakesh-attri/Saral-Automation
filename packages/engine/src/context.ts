@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Dialog, Page } from 'playwright';
+import type { Dialog, Locator, Page } from 'playwright';
 import {
   connect,
   connectedFromSession,
@@ -22,7 +22,9 @@ import {
   type TestCase,
   type VariableScope,
 } from '@saral/model';
-import { launchLoggedIn, profileName, type LoggedInBrowser } from './browser';
+import { launchLoggedIn, launchWithCookies, profileName, type LoggedInBrowser } from './browser';
+import type { RunControl } from './debug';
+import type { SessionStore } from './sessions';
 import { launchAsUser, resolveRunAsUser, sessionFromBrowser } from './runAs';
 import { evaluate, evaluateText, type ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
@@ -45,6 +47,12 @@ export interface RunSettings {
   actionTimeoutMs: number;
   /** After a failed step, for tests whose `onError` is `inherit` (or unset). Default `skip`. */
   onError?: 'skip' | 'continue';
+  /** Playwright trace: kept for failed tests (`onFailure`), every test, or never (default). */
+  trace?: 'off' | 'onFailure' | 'always';
+  /** Video of the browser: kept for failed tests, every test, or never (default). */
+  video?: 'off' | 'onFailure' | 'always';
+  /** Session reuse: saved browser sessions per connection. */
+  sessions?: SessionStore;
 }
 
 export interface RunEvent {
@@ -52,6 +60,8 @@ export interface RunEvent {
   stepId?: string;
   result?: StepResult;
   message?: string;
+  /** Call Test nesting of the step (0 = the test itself). */
+  callDepth?: number;
 }
 
 export interface ContextInit {
@@ -92,6 +102,12 @@ export interface ContextInit {
   secretValues?: Set<string>;
   /** Call Test nesting depth (guard against a test calling itself). */
   callDepth?: number;
+  /** Stop and debug control of the run. */
+  control?: RunControl;
+  /** Errors of failed steps so far (shared with Call Tests; `TestErrors()`). */
+  errors?: string[];
+  /** Salesforce record ids the run created or stored (shared with Call Tests; reports). */
+  recordIds?: Set<string>;
 }
 
 interface ConnState {
@@ -135,9 +151,15 @@ export interface CleanupEntry {
 /** Records registered for cleanup (Salesforce Create, Bulk Load insert, Register Cleanup…). */
 export class CleanupRegistry {
   readonly entries: CleanupEntry[] = [];
+  /** Every id ever registered (kept after the cleanup ran; reports list them). */
+  readonly seen: CleanupEntry[] = [];
 
   register(connection: string, ids: readonly string[]): void {
-    for (const id of ids) if (id) this.entries.push({ connection, id });
+    for (const id of ids)
+      if (id) {
+        this.entries.push({ connection, id });
+        this.seen.push({ connection, id });
+      }
   }
 
   /**
@@ -197,6 +219,13 @@ export class RunContext {
   /** Failure from a Handle Dialog answer, reported by the step that raised the dialog. */
   private dialogError: Error | null = null;
   logs: string[];
+  readonly control: RunControl | undefined;
+  /** Messages of the steps that failed so far (`TestErrors()`). */
+  readonly errors: string[];
+  readonly recordIds: Set<string>;
+  /** Element the last UI step acted on (screenshot area `element`). */
+  lastElement: Locator | null = null;
+  private unStop: (() => void) | null = null;
 
   constructor(init: ContextInit) {
     this.init = init;
@@ -208,6 +237,12 @@ export class RunContext {
     this.cleanup = init.cleanup ?? new CleanupRegistry();
     this.logs = init.logs ?? [];
     this.callDepth = init.callDepth ?? 0;
+    this.control = init.control;
+    this.errors = init.errors ?? [];
+    this.recordIds = init.recordIds ?? new Set<string>();
+    // Stop closes the browsers this context launched, so a running step ends quickly.
+    if (this.control && this.ownsPool)
+      this.unStop = this.control.onStop(() => this.pool.close(!init.openMetadata));
     this.vars = init.variables ?? new VariableStore();
     this.registry = init.registry;
     // Every secret the run reads (keychain or SARAL_SECRET_* env var) is masked in logs and results.
@@ -246,7 +281,23 @@ export class RunContext {
       testPath: this.init.testPath ?? null,
       now: () => new Date(),
       env: process.env,
+      errors: () => this.errors,
+      browser: this.settings.browser ?? 'chromium',
       ...(this.init.functions ? { functions: this.init.functions } : {}),
+    };
+  }
+
+  /** What the debugger reads and changes while this context is paused. */
+  pausedView() {
+    return {
+      testId: this.test.id,
+      callDepth: this.callDepth,
+      variables: () =>
+        this.vars
+          .entries()
+          .map((e) => ({ ...e, value: this.redactValue(e.value) }))
+          .map((e) => ({ ...e, value: e.value instanceof MissingPassword ? '***' : e.value })),
+      setVariable: (name: string, value: unknown) => this.setVar(name, value, 'test'),
     };
   }
 
@@ -261,6 +312,9 @@ export class RunContext {
 
   setVar(name: string, value: unknown, scope: VariableScope = 'test'): void {
     this.vars.set(name, value, scope);
+    // Record ids stored in variables (Save → LeadId, Salesforce Create) go to the report.
+    if (typeof value === 'string' && SF_ID.test(value) && /id$/i.test(name))
+      this.recordIds.add(value);
   }
 
   // ---- logging / redaction -----------------------------------------------------------------
@@ -377,22 +431,55 @@ export class RunContext {
           profileName(this.connectionName(alias), this.settings.browser),
         );
       await mkdir(dir, { recursive: true });
+      const video = this.settings.video ?? 'off';
       const launch = {
         userDataDir: dir,
         headless: this.settings.headless,
         ...(this.settings.browser ? { browser: this.settings.browser } : {}),
+        ...(video !== 'off' ? { videoDir: join(this.settings.outDir, 'videos') } : {}),
       };
-      let b: LoggedInBrowser;
+      let b: LoggedInBrowser | null = null;
       this.pool.launches++;
-      this.log(`open browser for ${this.connectionName(alias)}`);
-      if (c.auth === 'runAs') {
+      const name = this.connectionName(alias);
+      const browserName = this.settings.browser ?? 'chromium';
+      const sessions = c.auth === 'runAs' ? undefined : this.settings.sessions;
+      this.log(`open browser for ${name}`);
+      const t0 = Date.now();
+      if (sessions) {
+        const saved = await sessions.load(name, browserName);
+        if (saved) {
+          b = await launchWithCookies(
+            { instanceUrl: saved.instanceUrl, cookies: saved.state.cookies },
+            launch,
+          );
+          if (b) this.log(`reused the saved session for ${name} (${Date.now() - t0} ms)`);
+          else {
+            this.log(`saved session for ${name} expired: logging in again`);
+            await sessions.drop(name, browserName);
+          }
+        }
+      }
+      if (b) {
+        // reused
+      } else if (c.auth === 'runAs') {
         const admin = await this.api(c.runAs.via);
         const target = await resolveRunAsUser(admin.conn, c.runAs);
         this.log(`sign in as ${target.username} through ${c.runAs.via}`);
         b = await launchAsUser(admin, target, launch);
       } else {
-        b = await launchLoggedIn((await this.api(alias)).session, launch);
+        const session = (await this.api(alias)).session;
+        b = await launchLoggedIn(session, launch);
+        this.log(`logged in to ${name} (${Date.now() - t0} ms)`);
+        if (sessions)
+          await sessions
+            .save(name, browserName, session.instanceUrl, b.context)
+            .catch((e: unknown) => this.log(`session not saved: ${(e as Error).message}`));
       }
+      if ((this.settings.trace ?? 'off') !== 'off')
+        await b.context.tracing
+          .start({ screenshots: true, snapshots: true, sources: false })
+          .then(() => b?.context.tracing.startChunk())
+          .catch((e: unknown) => this.log(`trace not started: ${(e as Error).message}`));
       b.page.setDefaultTimeout(this.settings.actionTimeoutMs);
       trackLightning(b.page);
       return b;
@@ -497,6 +584,8 @@ export class RunContext {
       logs: this.logs,
       secretValues: this.secretValues,
       cleanup: this.cleanup,
+      errors: this.errors,
+      recordIds: this.recordIds,
       callDepth: this.callDepth + 1,
       ...(opts.session === 'shared' ? { pool: this.pool } : {}),
     });
@@ -507,13 +596,40 @@ export class RunContext {
     return c;
   }
 
+  /**
+   * Ends the trace of every browser this run uses: saved to `<outDir>/trace-<connection>.zip`
+   * when `keep`, dropped otherwise. A browser that stays open (data rows) starts a new chunk.
+   */
+  async finishTrace(keep: boolean, more: boolean): Promise<string[]> {
+    if ((this.settings.trace ?? 'off') === 'off') return [];
+    const out: string[] = [];
+    for (const [name, s] of this.conns) {
+      if (!s.ownsBrowser) continue;
+      const b = await s.browser?.catch(() => null);
+      if (!b) continue;
+      const path = join(this.settings.outDir, `trace-${name.replace(/[^\w.-]/g, '_')}.zip`);
+      try {
+        await b.context.tracing.stopChunk(keep ? { path } : {});
+        if (keep) out.push(path);
+        if (more) await b.context.tracing.startChunk();
+      } catch (e) {
+        this.log(`trace not saved: ${(e as Error).message}`);
+      }
+    }
+    return out;
+  }
+
   /** Closes browsers this context launched (when it owns its pool). */
   async close(): Promise<void> {
+    this.unStop?.();
     if (!this.ownsPool) return;
     // With openMetadata the caller owns those caches.
     await this.pool.close(!this.init.openMetadata);
   }
 }
+
+/** A Salesforce record id (15 or 18 characters). */
+const SF_ID = /^(?=.*\d)[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 
 /** Value of a Password variable with no keychain entry and no env var. */
 export class MissingPassword {

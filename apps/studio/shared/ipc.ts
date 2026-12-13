@@ -23,6 +23,8 @@ import type {
   UsageQuery,
 } from '@saral/model';
 import type { LocatorCandidate } from '@saral/locators';
+import type { PauseInfo, StepResult, TestResult } from '@saral/engine';
+import type { CompareRow, ReportFormat, RunSummary } from '@saral/reporter';
 import type { DraftStep, NavProposal } from '@saral/recorder';
 
 /**
@@ -142,7 +144,101 @@ export interface IpcContract {
   'builder:setCursor': { args: [stepId: string | null]; result: null };
   /** Variables panel: the session's variables and the last step's output (secrets masked). */
   'builder:variables': { args: []; result: BuilderVariablesDto };
+  /** Run view: starts a run of tests (Run, Run folder, Run selected, Debug). */
+  'run:start': { args: [root: string, input: RunStartInput]; result: RunInfoDto };
+  'run:stop': { args: [runId: string]; result: null };
+  /** Debugger commands; false when the run was not paused (continue / step / run to). */
+  'run:debug': { args: [runId: string, cmd: RunDebugCommand]; result: boolean };
+  /** Variables of the paused run (secrets masked); null when not paused. */
+  'run:variables': { args: [runId: string]; result: RunVariableDto[] | null };
+  'run:setVariable': {
+    args: [runId: string, name: string, value: string];
+    result: RunVariableDto[] | null;
+  };
+  /** Edit and continue: apply the open tests' edits to steps that have not run yet. */
+  'run:applyEdits': { args: [runId: string]; result: ApplyEditsDto };
+  'run:rerunFailed': { args: [runId: string]; result: RunInfoDto };
+  /** Step back: re-run the paused test from its start to the step before. */
+  'run:stepBack': { args: [runId: string]; result: RunInfoDto };
+  /** Project-relative test files in a folder (Run folder). */
+  'run:testsIn': { args: [root: string, folder: string]; result: string[] };
+  'run:screenshot': { args: [root: string, path: string]; result: string };
+  /** Run history: runs under results/runs, newest first. */
+  'reports:list': { args: [root: string]; result: RunSummaryDto[] };
+  'reports:compare': { args: [root: string, before: string, after: string]; result: CompareRow[] };
+  'reports:consolidate': { args: [root: string, dirs: string[]]; result: RunSummaryDto };
+  /** Opens a report of a run with the OS; returns its path. */
+  'reports:open': { args: [root: string, dir: string, format: ReportFormat]; result: string };
 }
+
+export type BrowserChoice = 'chromium' | 'chrome' | 'edge' | 'firefox';
+
+export interface RunStartInput {
+  /** Project-relative test files. */
+  tests: string[];
+  title: string;
+  environment: string | null;
+  /** Default: the project browser. */
+  browser?: BrowserChoice | undefined;
+  headless?: boolean | undefined;
+  debug: boolean;
+  breakpoints: string[];
+  pauseOnFailure: boolean;
+  trace?: 'off' | 'onFailure' | 'always' | undefined;
+  video?: 'off' | 'onFailure' | 'always' | undefined;
+}
+
+export interface RunInfoDto {
+  runId: string;
+  title: string;
+  tests: string[];
+  debug: boolean;
+  /** Debug inside the Saral Recorder: the connection whose open browser the run uses. */
+  inRecorder?: string;
+}
+
+export type RunDebugCommand =
+  | { kind: 'continue' }
+  | { kind: 'stepOver' }
+  | { kind: 'stepInto' }
+  | { kind: 'runTo'; stepId: string }
+  | { kind: 'pause' }
+  | { kind: 'breakpoints'; ids: string[] }
+  | { kind: 'pauseOnFailure'; on: boolean };
+
+export interface RunVariableDto {
+  name: string;
+  scope: string;
+  value: unknown;
+}
+
+export interface ApplyEditsDto {
+  applied: string[];
+  refused: { stepId: string; reason: string }[];
+}
+
+export type RunSummaryDto = RunSummary;
+export type { CompareRow, PauseInfo, ReportFormat, StepResult, TestResult };
+
+/** Pushed from main on `run:event`. */
+export type RunEventDto = { runId: string } & (
+  | { kind: 'testStart'; index: number; file: string }
+  | { kind: 'testEnd'; index: number; result: TestResult }
+  | {
+      kind: 'step';
+      index: number;
+      phase: 'start' | 'end';
+      stepId: string;
+      callDepth: number;
+      result?: StepResult;
+    }
+  | { kind: 'log'; index: number; message: string }
+  | { kind: 'paused'; info: PauseInfo | null }
+  | { kind: 'end'; summary: RunSummaryDto; reports: Partial<Record<ReportFormat, string>> }
+  | { kind: 'error'; message: string }
+);
+
+export const RUN_EVENT = 'run:event';
 
 export interface EnvironmentDto {
   /** Project-relative path, e.g. `environments/uat.yaml`. */
@@ -219,7 +315,13 @@ export interface LocatorTestDto {
 /** Pushed from main on `builder:event`. */
 export type BuilderEvent =
   | { kind: 'draft'; draft: DraftStep }
-  | { kind: 'status'; message: string; error?: boolean }
+  | {
+      kind: 'status';
+      message: string;
+      error?: boolean;
+      /** Set for a Recorder refusal (logged in `.saral/recorder-log.jsonl`). */
+      refusal?: { test: string; field?: string };
+    }
   | { kind: 'navigation'; proposal: NavProposal }
   /** A left-click on a button was recorded into the test. */
   | { kind: 'recorded'; relPath: string; stepId: string; status: string }
@@ -433,6 +535,20 @@ export const bridgeChannels = {
   builderSetRecordClicks: 'builder:setRecordClicks',
   builderSetCursor: 'builder:setCursor',
   builderVariables: 'builder:variables',
+  runStart: 'run:start',
+  runStop: 'run:stop',
+  runDebug: 'run:debug',
+  runVariables: 'run:variables',
+  runSetVariable: 'run:setVariable',
+  runApplyEdits: 'run:applyEdits',
+  rerunFailed: 'run:rerunFailed',
+  runStepBack: 'run:stepBack',
+  runTestsIn: 'run:testsIn',
+  runScreenshot: 'run:screenshot',
+  listRuns: 'reports:list',
+  compareRuns: 'reports:compare',
+  consolidateRuns: 'reports:consolidate',
+  openReport: 'reports:open',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;
@@ -449,6 +565,8 @@ export type SaralBridge = {
   onBuilderEvent: (cb: (e: BuilderEvent) => void) => () => void;
   /** Subscribes to test document changes; returns an unsubscribe function. */
   onDocEvent: (cb: (e: DocEvent) => void) => () => void;
+  /** Subscribes to run progress (Run view); returns an unsubscribe function. */
+  onRunEvent: (cb: (e: RunEventDto) => void) => () => void;
 };
 
 export type Subscribe = (channel: string, cb: (payload: unknown) => void) => () => void;
@@ -468,5 +586,7 @@ export function createBridge(
     subscribe(BUILDER_EVENT, (p) => cb(p as BuilderEvent));
   bridge['onDocEvent'] = (cb: (e: DocEvent) => void) =>
     subscribe(DOC_EVENT, (p) => cb(p as DocEvent));
+  bridge['onRunEvent'] = (cb: (e: RunEventDto) => void) =>
+    subscribe(RUN_EVENT, (p) => cb(p as RunEventDto));
   return bridge as SaralBridge;
 }

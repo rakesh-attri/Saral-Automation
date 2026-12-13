@@ -32,6 +32,21 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Test settings** | `TestSettings` | Form for the test-level fields: parameters, Test error mode, Reusable test inputs / outputs, Data source, Setup / teardown tests and Cleanup. Opened from the test editor toolbar (M8). |
 | **Data file viewer** | `DataFileViewer`, `data:preview` | Read-only table of a file under `data/` (xlsx sheets, CSV, JSON): columns and the first rows (M8). |
 | **Call by drag** | `application/x-saral-test`, `callDropStep` | Drag a test from the project explorer onto the step tree: adds a Call Test step with the called test's inputs (M8). |
+| **Run view** | `RunView`, `run:start` / `run:event` IPC, `RunSetEvent` | Studio panel with one tab per run: the progress tree of each test with per-step status, duration and screenshots, data-row results, Stop, Rerun failed and the report links. Started with *Run* (open test), *Run folder* (explorer, right-click) or *Run selected* (explorer multi-select), with the chosen environment and browser (M9). |
+| **Run target** | `RunTargetBar`, `runEnvironment`, `runBrowser` | The environment and browser pickers in the Studio header that every Run and Debug uses (M9). |
+| **Stop** | `run:stop`, `RunControl.stop` | Ends a run: the running step's browser closes, the remaining steps and tests are reported as not run (M9). |
+| **Rerun failed** | `run:rerunFailed`, `failedTests` | Starts a new run of the tests that failed or did not run in a finished run (M9). |
+| **Debugger** | `RunControl`, `run:debug` IPC, `DebugToolbar` | Debug a test from the Run view: *Breakpoints* (click the dot before a step in the tree), *Continue*, *Step over* (a container or Call Test runs as one step), *Step into* (the next step, also inside a Reusable test), *Run to here*, *Pause* and *Pause on failure* (stop after a failed step). The Variables panel shows the paused run's variables (M9). |
+| **Breakpoint** | test-editor gutter dot, `breakpoints` | A step where a debug run pauses before the step runs. Kept per test while Studio is open, not in the test file (M9). |
+| **Edit and continue** | `RunControl.patch`, `run:patchStep` | While paused, change a step that has not run yet in this run (no child steps, same type) and continue with the edited step. The edit also goes to the open test (unsaved) (M9). |
+| **Trace on failure** | run `trace: off \| onFailure \| always` | A Playwright trace of the browser kept for failed tests (`trace-<connection>.zip` in the test's result folder); open it with `npx playwright show-trace` (M9). |
+| **Video** | run `video: off \| onFailure \| always` | A video of the browser per test, kept for failed tests or always (M9). |
+| **Run report** | `packages/reporter`, `report.html`, `junit.xml`, `report.json`, `results.csv` | What a run writes into `results/runs/<run id>/`: an HTML report (summary, environment and browser, per-test and per-step results, errors, screenshots, data-row results, record ids, Recorder refusals), JUnit XML, JSON and a CSV results export (M9). |
+| **Run history** | `ReportsBrowser`, `reports:list` | Studio list of the runs in `results/runs`, newest first, with *Open report*, *Compare runs* (two runs, test by test: fixed, broke, same, added, removed) and *Consolidate reports* (several runs into one report; per test the newest result wins) (M9). |
+| **Session reuse** | `SessionStore`, `.saral/sessions/<connection>.<browser>.bin` | A run saves the browser's signed-in session per connection and browser, encrypted with a key kept in the OS keychain (`sessions/key`). The next run opens the org with it instead of logging in again, and logs in again when it expired (M9). |
+| **Recorder refusal** | `.saral/recorder-log.jsonl`, `RecorderRefusal` | A right-click the Saral Recorder did not record because the page moved between aiming and clicking. Each refusal (reason and field) is listed in the panel's *Status history* and counted per test in the Run report (M9). |
+| **Editor tabs** | `EditorTabs`, *Split right* | Open files as tabs above the editor; *Split right* shows a second tab beside the first (M9). |
+| **Explorer filter** | `ExplorerFilter`, *All* / *Recent* / *Favourites* | Filter the project explorer by name, to recently opened files, or to files starred as favourites (kept per project on this computer) (M9). |
 | **Object drop** | `application/x-saral-object`, `objectDropStep` | Drag an object from the Metadata Explorer onto the step tree: adds a Salesforce Create for it. A field dropped on a Salesforce Create / Update / Read step adds that field to the step (M8). |
 
 ## Saral Recorder side panel
@@ -61,7 +76,8 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Page Context navigate** | `navigate: never \| always \| ifUrlDiffers` on `ui.pageContext` | Whether a UI Page Context opens its page before checking it: never, always, or only when the current URL is a different page (M7.5). |
 | **Sleep** | `type: sleep` | Step that pauses for a fixed time (`ms`). The same pause as the `sleep` custom wait, as its own step (M7.5). |
 | **Wait until** | `type: waitUntil` | Step that polls an expression until it is true, with `attempts` and `intervalMs`, then fails with the condition in the message (M7.5). |
-| **Result scope** | `options.saveScope`, Set Values `scope`: `step \| group \| reusable \| test \| plan \| env` | Where a stored result or variable lives. `step` lasts while its step runs, `group` while its group (or loop iteration, or branch) runs, `reusable` while the current Call Test runs (outside a call it is the test scope), `test` for the whole test run including the tests it calls (default). Run and folder scopes come with the runner (M9/M11) (M7.5, M8). |
+| **Result scope** | `options.saveScope`, Set Values `scope`: `step \| group \| reusable \| test \| folder \| run \| plan \| env` | Where a stored result or variable lives. `step` lasts while its step runs, `group` while its group (or loop iteration, or branch) runs, `reusable` while the current Call Test runs (outside a call it is the test scope), `test` for the whole test run including the tests it calls (default), `folder` is shared by the tests of one folder in a run, `run` by every test of a run (M7.5, M8, M9). |
+| **Screenshot area** | `options.screenshotArea: viewport \| fullPage \| element` | What a step screenshot shows: the visible window (default), the whole page, or the element the step acted on (field area) (M9). |
 | **Handle Dialog** | `type: ui.dialog` (`response: accept \| dismiss`, `expectedMessage`, `promptText`) | Step that answers the next native browser dialog (alert, confirm, prompt) raised by a later step. A message that does not match fails the step that raised the dialog (M7.5). |
 | **Navigate history** | `ui.navigate` `to.kind: refresh \| back \| forward` | Reload the current page, or go back / forward in the browser history (M7.5). |
 | **UI Window** | `type: ui.window`, `action: main \| newest \| close \| maximize` | Step that switches UI steps to the main (first) or newest browser window, closes the current one and returns to main, or sizes the viewport to the screen. Goes between UI Page Contexts, like UI Navigate (M7.5). |
@@ -115,6 +131,10 @@ Added in M7.5 (the earlier ones are listed in the spec, section 7):
 | `StringSplit(text, separator)` | List of the parts; `Count` accepts it. |
 | `EnvironmentName()` | Name of the environment the run uses; empty when none. |
 | `TestPath()` | Path of the running test file, relative to the project root, with `/`. |
+| `TestOutcome()` | `passed` until a step of the test fails, then `failed`; read it in a Finally (M9). |
+| `TestErrors()` | List of the messages of the steps that failed so far, oldest first (M9). |
+| `LastError()` | Message of the last failed step; empty when none failed (M9). |
+| `BrowserName()` | Browser the run uses (`chromium`, `chrome`, `edge`, `firefox`) (M9). |
 
 ## Legacy ids
 

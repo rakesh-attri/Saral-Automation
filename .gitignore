@@ -12,3 +12,6 @@ playwright-report/
 
 # Run results (saral run / runTest default output)
 results/
+**/.saral/cache/
+**/.saral/sessions/
+**/.saral/recorder-log.jsonl

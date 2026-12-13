@@ -1,7 +1,16 @@
 import type { VariableScope } from '@saral/model';
 
-/** Fixed scopes, lookup order innermost (test) to outermost (env). */
-export const SCOPE_ORDER: readonly VariableScope[] = ['test', 'plan', 'env'];
+/**
+ * Fixed scopes, lookup order innermost (test) to outermost (env). `folder` is shared by the tests
+ * of one folder in a run, `run` by every test of the run.
+ */
+export const SCOPE_ORDER: readonly VariableScope[] = ['test', 'folder', 'run', 'plan', 'env'];
+
+/** Run and folder scopes a runner shares between the tests of one run. */
+export interface SharedScopes {
+  run?: Map<string, unknown>;
+  folder?: Map<string, unknown>;
+}
 
 /**
  * Scopes that live on a stack: one frame per running Call Test (`reusable`), group (or loop
@@ -30,7 +39,12 @@ export class VariableStore {
   );
   private readonly frames: Frame[] = [];
 
-  constructor(init: Partial<Record<VariableScope, Record<string, unknown>>> = {}) {
+  constructor(
+    init: Partial<Record<VariableScope, Record<string, unknown>>> = {},
+    shared: SharedScopes = {},
+  ) {
+    if (shared.run) this.scopes.set('run', shared.run);
+    if (shared.folder) this.scopes.set('folder', shared.folder);
     for (const s of [...SCOPE_ORDER, 'reusable'] as const)
       for (const [k, v] of Object.entries(init[s] ?? {})) this.set(k, v, s);
   }

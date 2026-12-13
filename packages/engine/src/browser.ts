@@ -13,6 +13,8 @@ export interface LaunchOptions {
   /** Wait for the Lightning shell after login. Default: when `startPath` is a Lightning path. */
   waitForLightning?: boolean;
   timeoutMs?: number;
+  /** Record a video of every page into this folder. */
+  videoDir?: string;
 }
 
 export interface LoggedInBrowser {
@@ -85,6 +87,7 @@ export async function launchPersistent(opts: {
   userDataDir: string;
   browser?: BrowserName | undefined;
   headless?: boolean | undefined;
+  videoDir?: string | undefined;
 }): Promise<BrowserContext> {
   const { type, channel } = browserEngine(opts.browser);
   try {
@@ -96,6 +99,9 @@ export async function launchPersistent(opts: {
       // 768 px breakpoint, where pages render differently (lazy sections, folded tabs).
       viewport: headless ? HEADLESS_VIEWPORT : null,
       ...(channel ? { channel } : {}),
+      ...(opts.videoDir
+        ? { recordVideo: { dir: opts.videoDir, size: { ...HEADLESS_VIEWPORT } } }
+        : {}),
       ...debugPortArgs(opts.browser),
     });
   } catch (e) {
@@ -138,5 +144,43 @@ export async function launchLoggedIn(
     throw new Error(
       `Browser login failed: ${redact(String((e as Error).message), [session.accessToken])}`,
     );
+  }
+}
+
+/** Cookies saved from an earlier login (Session reuse). */
+export interface SessionCookies {
+  instanceUrl: string;
+  cookies: Parameters<BrowserContext['addCookies']>[0];
+}
+
+/**
+ * Session reuse: opens the browser with cookies saved from an earlier login and checks that the
+ * Lightning shell loads. Returns null (browser closed) when the session expired or was logged
+ * out, so the caller logs in through frontdoor instead.
+ */
+export async function launchWithCookies(
+  saved: SessionCookies,
+  opts: LaunchOptions,
+): Promise<LoggedInBrowser | null> {
+  const timeout = Math.min(opts.timeoutMs ?? 20_000, 20_000);
+  const startPath = opts.startPath ?? LIGHTNING_HOME;
+  const context = await launchPersistent(opts);
+  try {
+    await context.addCookies(saved.cookies);
+    const page = context.pages()[0] ?? (await context.newPage());
+    await page.goto(new URL(startPath, saved.instanceUrl).toString(), {
+      timeout,
+      waitUntil: 'domcontentloaded',
+    });
+    if (opts.waitForLightning ?? startPath.startsWith('/lightning')) {
+      await page.waitForURL(/\/lightning\//, { timeout });
+      await page.locator('one-app-nav-bar, .slds-global-header').first().waitFor({ timeout });
+    }
+    if (/\/(login|secur\/login|\?startURL)/i.test(new URL(page.url()).pathname))
+      throw new Error('login');
+    return { context, page };
+  } catch {
+    await context.close().catch(() => undefined);
+    return null;
   }
 }

@@ -77,6 +77,9 @@ interface RecorderWindow {
   __saralRecorder?: { enable(on: boolean): void; setRecordClicks(on: boolean): void };
 }
 
+/** Recorder refusals `recordViaMenu` met in this process (e2e helper output and summaries). */
+export const refusals: { reason: string; field?: string }[] = [];
+
 /**
  * Drives the recorder the way a user does: right-click the element, then pick the menu item.
  * When the recorder refuses the right-click because the page moved under the pointer, it aims
@@ -105,6 +108,10 @@ export async function recordViaMenu(
       if (!(await refused.isVisible())) return;
     }
     const why = (await refused.textContent().catch(() => null)) ?? 'refused';
+    // Recorder refusal: in the helper output too, with the field it names (e2e logs).
+    const field = /"([^"]+)"/.exec(why)?.[1];
+    refusals.push({ reason: why, ...(field ? { field } : {}) });
+    console.log(`[recorder refusal] field=${field ?? '?'} reason=${why}`);
     if (attempt >= attempts)
       throw new Error(`Recorder refused the right-click ${attempts} times: ${why}`);
     await target.page().waitForTimeout(500); // let the page settle before aiming again

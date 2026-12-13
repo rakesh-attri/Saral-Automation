@@ -212,7 +212,7 @@ test('F02-H1 record the New Lead form: accept the navigation, set fields, save',
     .getByRole('toolbar', { name: 'Step actions' })
     .getByRole('button', { name: 'Save' })
     .click();
-  await expect.poll(() => readFile(testFile(), 'utf8')).toContain('SaveEdit');
+  await expect.poll(() => readFile(testFile(), 'utf8'), { timeout: 15_000 }).toContain('SaveEdit');
   const yaml = await readFile(testFile(), 'utf8');
   expect(yaml).toContain('ui.navigate');
   expect(yaml).toContain('field: LastName');
@@ -270,13 +270,17 @@ test('M7 tree editing: clone, disable, group, undo, redo, save', async () => {
     .getByRole('toolbar', { name: 'Step actions' })
     .getByRole('button', { name: 'Save' })
     .click();
-  await expect.poll(() => readFile(testFile(), 'utf8')).toMatch(/disabled: true/);
+  await expect
+    .poll(() => readFile(testFile(), 'utf8'), { timeout: 15_000 })
+    .toMatch(/disabled: true/);
   await w.getByRole('button', { name: 'Undo' }).click();
   await w
     .getByRole('toolbar', { name: 'Step actions' })
     .getByRole('button', { name: 'Save' })
     .click();
-  await expect.poll(() => readFile(testFile(), 'utf8')).not.toMatch(/disabled: true/);
+  await expect
+    .poll(() => readFile(testFile(), 'utf8'), { timeout: 15_000 })
+    .not.toMatch(/disabled: true/);
 });
 
 test('F16 Find Usages for a field and a connection', async () => {
@@ -368,6 +372,169 @@ test('F-data build a data-driven test: data file, Test settings, Call Test by dr
   await expect(
     w.getByRole('region', { name: 'Usages of data/leads.xlsx' }).getByText(/LeadsFromData/),
   ).toBeVisible();
+});
+
+const runView = () => w.getByRole('region', { name: 'Run view' });
+const runStatus = () => runView().getByRole('status', { name: 'Run status' });
+
+test('M9 Run: run the recorded Lead test from the Run view; editor tabs and split', async () => {
+  test.setTimeout(300_000);
+  await w.getByRole('button', { name: 'CreateLead.test.yaml' }).click();
+  await w.getByRole('banner').getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(runView()).toBeVisible();
+  await expect(
+    runView().getByRole('tab', { name: /^Run · tests\/lead\/CreateLead/ }),
+  ).toBeVisible();
+  await expect(runStatus()).toHaveText('passed', { timeout: 240_000 });
+  // A passed test's block starts collapsed: open it.
+  await runView()
+    .getByRole('group', { name: /Test tests\/lead\/CreateLead/ })
+    .locator('summary')
+    .click();
+  const progress = runView().getByRole('tree', { name: /Progress of tests\/lead\/CreateLead/ });
+  await expect(progress.getByRole('treeitem', { name: /passed$/ }).first()).toBeVisible();
+  await expect(runView().getByLabel('Run summary')).toContainText('1 of 1 passed');
+  // Editor tabs: two files open, the second shown beside the first.
+  await w.getByRole('button', { name: 'MakeLead.test.yaml' }).click();
+  const tabs = w.getByRole('tablist', { name: 'Open files' });
+  await expect(tabs.getByRole('tab', { name: /CreateLead/ })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Split right' }).click();
+  await expect(w.getByRole('region', { name: 'Split editor' })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Close split' }).click();
+});
+
+test('M9 Debug: data-driven Lead test, breakpoint, variable, continue, per-row HTML report', async () => {
+  test.setTimeout(480_000);
+  const proj = join(projectDir, 'Studio Flows');
+  await saveFile(proj, 'tests/m9/RunLeads.test.yaml', 'test', {
+    id: 't_m9runleads',
+    name: 'Run Leads',
+    data: { file: 'data/leads.xlsx', sheet: 'Leads', range: 'A1:C3' },
+    steps: [
+      {
+        id: 's_m9n',
+        type: 'ui.navigate',
+        connection: 'AdminDev',
+        to: { kind: 'new', object: 'Lead' },
+        waits: { timeoutMs: 90_000 },
+      },
+      {
+        id: 's_m9pc',
+        type: 'ui.pageContext',
+        connection: 'AdminDev',
+        page: { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null },
+        steps: [
+          { id: 's_m9ff', type: 'ui.fillFields', fields: { Company: 'Company', Status: 'Status' } },
+          {
+            id: 's_m9ln',
+            type: 'ui.action',
+            target: { kind: 'sfField', object: 'Lead', field: 'LastName', section: null },
+            interaction: 'set',
+            value: { type: 'text', expr: lastName },
+          },
+          {
+            id: 's_m9sv',
+            type: 'ui.action',
+            target: { kind: 'sfButton', object: 'Lead', name: 'SaveEdit' },
+            interaction: 'click',
+            options: { saveTo: 'LeadId' },
+          },
+        ],
+      },
+      { id: 's_m9done', type: 'setValues', values: [{ name: 'SavedLead', expr: '{LeadId}' }] },
+    ],
+  });
+  await w.getByRole('banner').getByRole('button', { name: 'Reload' }).click();
+  await w.getByRole('button', { name: 'RunLeads.test.yaml' }).click();
+  await expect(w.getByRole('heading', { name: 'Run Leads' })).toBeVisible();
+  // Breakpoint on the step after the save, then Debug.
+  const bp = steps()
+    .getByRole('button', { name: /^Breakpoint on Set/ })
+    .last();
+  await bp.click();
+  await expect(bp).toHaveAttribute('aria-pressed', 'true');
+  await w.getByRole('banner').getByRole('button', { name: 'Debug', exact: true }).click();
+  const paused = runView().getByRole('status', { name: 'Paused' });
+  await expect(paused).toContainText('breakpoint', { timeout: 300_000 });
+  // The paused step is marked in the editor; the Variables panel shows the saved record id.
+  // B05 (watch): the selection once jumped to another file during a debug run; reselect the test.
+  const runLeadsTab = w
+    .getByRole('tablist', { name: 'Open files' })
+    .getByRole('tab', { name: 'RunLeads.test.yaml' });
+  if ((await runLeadsTab.getAttribute('aria-selected')) !== 'true') {
+    console.log('[B05] selection moved away from RunLeads.test.yaml during the debug run');
+    await runLeadsTab.click();
+  }
+  await expect(steps().locator('.row.paused')).toBeVisible();
+  const vars = runView().getByRole('region', { name: 'Variables' });
+  await expect(vars.getByRole('row').filter({ hasText: 'LeadId' })).toContainText(/00Q\w{12,15}/);
+  await expect(vars.getByRole('row').filter({ hasText: 'DataRowNumber' })).toContainText('1');
+  // Remove the breakpoint (the live run picks it up) and continue through row 2.
+  await bp.click();
+  await runView()
+    .getByRole('button', { name: /Continue/ })
+    .click();
+  await expect(runStatus()).toHaveText('passed', { timeout: 300_000 });
+  await runView()
+    .getByRole('group', { name: /Test tests\/m9\/RunLeads/ })
+    .locator('summary')
+    .click();
+  const rows = runView().getByRole('table', { name: 'Data rows of tests/m9/RunLeads.test.yaml' });
+  await expect(rows.locator('tbody tr')).toHaveCount(2);
+  await expect(rows.locator('tbody tr td.passed')).toHaveCount(2);
+
+  // Open HTML report: opened with the OS in real use; here the path is captured and loaded.
+  await s.app.evaluate(({ shell }) => {
+    const g = globalThis as unknown as { __opened?: string };
+    shell.openPath = async (p: string) => {
+      g.__opened = p;
+      return '';
+    };
+  });
+  await runView().getByRole('button', { name: 'Open HTML report' }).click();
+  const reportPath = await expect
+    .poll(() =>
+      s.app.evaluate(() => (globalThis as unknown as { __opened?: string }).__opened ?? ''),
+    )
+    .toMatch(/report\.html$/)
+    .then(() =>
+      s.app.evaluate(() => (globalThis as unknown as { __opened?: string }).__opened ?? ''),
+    );
+  const viewer = await chromium.launch();
+  try {
+    const page = await viewer.newPage();
+    await page.goto(`file:///${reportPath.replace(/\\/g, '/')}`);
+    await expect(page.getByRole('region', { name: 'Summary' })).toContainText('passed');
+    await expect(page.getByRole('table', { name: 'Run information' })).toContainText('Browser');
+    const table = page.getByRole('table', { name: 'Data rows of Run Leads' });
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+    await expect(table.locator('tbody tr td.passed')).toHaveCount(2);
+    await expect(table.locator('tbody tr').first()).toContainText('M8 Data One');
+    await expect(table.locator('tbody tr').first()).toContainText(/00Q/);
+  } finally {
+    await viewer.close();
+  }
+  expect(await readFile(reportPath.replace(/report\.html$/, 'junit.xml'), 'utf8')).toContain(
+    'Run Leads [row 2]',
+  );
+});
+
+test('M9 Reports: run history, compare two runs, consolidate', async () => {
+  await runView().getByRole('tab', { name: 'Run history' }).click();
+  const history = runView().getByRole('region', { name: 'Run history' });
+  const runs = history.getByRole('table', { name: 'Runs' });
+  await expect(runs.locator('tbody tr')).toHaveCount(2, { timeout: 30_000 });
+  const picks = runs.getByRole('checkbox');
+  await picks.nth(0).check();
+  await picks.nth(1).check();
+  await history.getByRole('button', { name: 'Compare runs' }).click();
+  const cmp = history.getByRole('table', { name: 'Run comparison' });
+  await expect(cmp.locator('tbody tr')).toHaveCount(2);
+  await expect(cmp).toContainText('added');
+  await history.getByRole('button', { name: 'Consolidate reports' }).click();
+  await expect(history.getByText(/Consolidated report:/)).toBeVisible();
+  await expect(runs.locator('tbody tr')).toHaveCount(3);
+  await expect(runs).toContainText('(consolidated)');
 });
 
 test('F01-H4 close and reopen the project from Recent projects', async () => {

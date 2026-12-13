@@ -11,8 +11,8 @@ F009,Clone a project from a Git remote (HTTPS or SSH),projects,should,yes,no,spe
 F010,Git status shown in the explorer,projects,should,yes,no,spec §8.2,M11
 F011,Git stage / commit / push / switch branch from the IDE,projects,should,yes,no,,M11
 F012,Git merge-conflict resolution view,projects,could,yes,no,,M13
-F013,Explorer filters (recent / favourites / search),projects,could,yes,no,,M9
-F014,Editor tabs and side-by-side split editors,projects,should,yes,no,M7.1 has one editor + properties panel,M9
+F013,Explorer filters (recent / favourites / search),projects,could,yes,yes,"M9 explorer filter: name search, Recent, Favourites (per project, this computer)",M9
+F014,Editor tabs and side-by-side split editors,projects,should,yes,yes,M9 editor tabs and Split right,M9
 F015,Project validation / recompile (lint all files),projects,should,yes,yes,"M7.5 Validate Project (Studio header; project:validate): schema errors, connection names (steps, Run as user), fields against every Metadata Cache, legacy ids in files; results open the step. `saral lint` (CLI) in M11",M7.5
 F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,partial,"M8 Find Usages also for step types and variables (step menu), Reusable tests (Call Test, setup / teardown) and data files (data source, For Each, Write Excel, Read File) from the explorer; M7.5 fields and connections. Page objects come with M10",M10
 F017,Rename or move a page object updates every reference,projects,should,yes,no,,M10
@@ -62,7 +62,7 @@ F060,Refresh / reselect locators with ranked candidates,builder,must,yes,yes,M6 
 F061,Edit an existing step and re-run it (re-run an edited step),builder,should,yes,yes,M7.5 Re-run Step (builder:rerun): step tree action loads a ui.action into the Saral Recorder; Save / Save & Run (Enter) replace it in place as one undo entry and run it in the same browser,M7.5
 F062,Map an unknown element to a new page-object field from the builder,builder,must,yes,no,deferred from M6,M10
 F063,Record on non-Salesforce pages,builder,should,yes,no,,M10
-F064,Debug inside the builder (breakpoints step to step back pause on error),builder,must,yes,no,spec §6.5,M9
+F064,Debug inside the builder (breakpoints step to step back pause on error),builder,must,yes,yes,"M9 Debug runs in the Saral Recorder's open browser when it is open: breakpoints, step over / into, Step back (re-run to the step before), run to here, pause on failure",M9
 F065,Variables and step-output view in the builder,builder,should,yes,yes,"M7.5 Variables panel in the Saral Recorder: name, scope, value (Password variables ***) and the last step output; test parameters loaded into the session",M7.5
 F066,Add all (or all required) fields of a screen in one go,builder,could,yes,no,theirs is AI; ours can be metadata-driven,M10
 F067,Multi-select / group / drag / clone / disable / delete steps,editing,must,yes,yes,M7,done
@@ -94,7 +94,7 @@ F092,Visualforce pages,ui steps,must,yes,no,spec M10,M10
 F093,Custom LWC components (shadow DOM),ui steps,must,yes,partial,open shadow pierced for standard components; no custom-component mapping,M10
 F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,no,,M10
 F095,Tooltip text assert (hover then read),ui steps,could,yes,partial,hover + read attribute works; no tooltip target,M10
-F096,Screenshot area choice (field area vs full page),ui steps,could,yes,partial,we have never/failure/always/before-after,M9
+F096,Screenshot area choice (field area vs full page),ui steps,could,yes,yes,"M9 options.screenshotArea: visible window, full page, step element",M9
 F097,Group step,control flow,must,yes,yes,M1/M7,done
 F098,If / Else,control flow,must,yes,yes,"M8 If / Else if / Else containers (siblings), one branch per chain; e2e m8-flow-data",M8
 F099,For Each over a list,control flow,must,yes,yes,"M8 For Each over a list expression, a SOQL query or data file rows (item and index variables, a result per iteration); e2e over a SOQL result",M8
@@ -108,7 +108,7 @@ F106,Wait For condition (poll attempts + interval),control flow,should,yes,yes,"
 F107,Assert step,control flow,must,yes,yes,M5 equals contains matches not empty,done
 F108,Assert numeric less-than / greater-than and regex/case modifiers,control flow,should,yes,yes,"M7.5 lessThan/lessOrEqual/greaterThan/greaterOrEqual with locale numbers (locale, default en-US) and ignoreCase on Assert steps and ui.action asserts; Ignore case / Number locale in the Saral Recorder Action section",M7.5
 F109,Set Values with scopes,control flow,must,yes,yes,M5 test/reusable/plan/env,done
-F110,Result scope per step (run / folder / test / group / step),control flow,should,yes,partial,"M7.5 step / group frames; M8 reusable scope = the Call Test (isolated from caller frames), test = the whole run including calls; labelled Result scope choices. Run and folder scopes wait for the runner (M9/M11)",M9
+F110,Result scope per step (run / folder / test / group / step),control flow,should,yes,yes,M9 run and folder scopes shared by the tests of a run (runTests),M9
 F111,reusable tests with input / output parameters,control flow,must,yes,yes,"M8 Reusable test (reusable, inputs with default / required, outputs) and Call Test (inputs, output → variable); e2e Create Lead called per data row",M8
 F112,Call step created by dragging a reusable test,control flow,should,yes,yes,M8 Call by drag: a test dragged from the project explorer onto the step tree becomes a Call Test with its inputs and outputs; Studio flow F-data,M8
 F113,Test-level error mode (skip test / continue / inherit),control flow,should,yes,yes,M7.5 test onError: inherit | skip | continue (RunOptions.onError is the inherited value; default skip),M7.5
@@ -125,7 +125,7 @@ F123,Read a text file or URL into a variable,data,could,yes,yes,M8 type: readFil
 F124,String steps: regex match / replace / split,data,should,yes,yes,M7.5 RegexMatch (match + groups) and StringSplit functions; StringReplace existed,M7.5
 F125,List Compare (match / compare / ignore columns),data,should,yes,yes,"M8 type: listCompare match (any order, key columns) / compare (in order), ignore columns and case",M8
 F126,Expression functions (Count DateAdd DateFormat DateParse NumberFormat Round String* UniqueId IsSorted Not GetEnvironmentVariable TestCaseName),data,must,yes,yes,M5 chevrotain parser,done
-F127,Run-introspection functions (selected env / test path / outcome / errors),data,should,yes,partial,M7.5 EnvironmentName() and TestPath(); outcome and errors functions wait for the runner,M9
+F127,Run-introspection functions (selected env / test path / outcome / errors),data,should,yes,yes,"M9 TestOutcome(), TestErrors(), LastError(), BrowserName(); M7.5 EnvironmentName(), TestPath()",M9
 F128,Expression editor with content assist,data,should,yes,yes,"M7.5 Content assist in expression fields: variables in scope, functions, TODAY/NOW, cached field names; inline parse errors before save",M7.5
 F129,API create record,sf api,must,yes,yes,M5 sf.create,done
 F130,API read record by id (+ assert fields),sf api,should,yes,yes,M8 type: sf.read by id with expect field values,M8
@@ -149,25 +149,25 @@ F147,Page-object editor (form view + source view),page objects,should,yes,no,,M1
 F148,Unused page-object element cleaner,page objects,could,yes,no,,M13
 F149,Custom step types written in code (typed params + logger),extensibility,should,yes,no,our registry already supports it internally; no user-facing API,M13
 F150,Third-party libraries for custom steps,extensibility,could,yes,no,,M13
-F151,Run a test from the editor / right-click a folder,running,must,yes,partial,engine runTest exists; no Studio run UI,M9
-F152,Abort a running test,running,must,yes,no,,M9
-F153,Run tab per run (step tree timings screenshots data),running,must,yes,no,,M9
-F154,Debug mode (breakpoints step forward/back run to here pause on error),running,must,yes,no,,M9
+F151,Run a test from the editor / right-click a folder,running,must,yes,yes,M9 Run / Debug the open test; Run folder and Run selected from the explorer,M9
+F152,Abort a running test,running,must,yes,yes,M9 Stop closes the run's browsers; remaining steps and tests reported as not run,M9
+F153,Run tab per run (step tree timings screenshots data),running,must,yes,yes,"M9 Run view tab per run: live step tree, durations, errors, screenshots, data rows, record ids",M9
+F154,Debug mode (breakpoints step forward/back run to here pause on error),running,must,yes,yes,"M9 breakpoints, Continue, Step over / into, Step back, Run to here, Pause, Pause on failure, Variables panel, Apply edits",M9
 F155,Auto-retry with per-step override,running,must,yes,yes,M5 retries,done
 F156,Global auto-retry override (CLI / env / variable),running,should,yes,no,,M11
 F157,Screenshots (never / on failure / always / before & after),running,must,yes,yes,M5,done
-F158,Environment and browser selector in the IDE,running,must,yes,no,,M9
+F158,Environment and browser selector in the IDE,running,must,yes,yes,M9 Run target: environment and browser pickers in the Studio header,M9
 F159,Chrome / Edge / Firefox / headless browsers,running,must,yes,yes,"M7.5 launchPersistent: chromium / chrome / msedge channels and Firefox from project browser.name + headless; Engine, CLI runs and the Saral Recorder; one profile per browser; Lead e2e passed on all four",M7.5
 F160,Browser options (switches / prefs / window size),running,could,yes,no,,M11
 F161,Watchdog for frozen runs,running,should,yes,partial,step timeouts exist; no process watchdog,M11
-F162,HTML / PDF run report,reporting,must,yes,no,reporter package is a stub,M9
-F163,JUnit / xUnit XML,reporting,must,yes,no,,M9
-F164,CSV export of results,reporting,could,yes,no,,M9
-F165,Salesforce record ids captured in the report,reporting,could,yes,partial,LastRecordId variable only,M9
+F162,HTML / PDF run report,reporting,must,yes,yes,M9 HTML report (no PDF; print from the browser),M9
+F163,JUnit / xUnit XML,reporting,must,yes,yes,M9 JUnit XML (a testcase per test or data row),M9
+F164,CSV export of results,reporting,could,yes,yes,M9 results.csv per run (Export CSV in the Run view),M9
+F165,Salesforce record ids captured in the report,reporting,could,yes,yes,M9 record ids per test and per data row in the Run view and reports,M9
 F166,Report summary by tag / owner / functional area / SLA,reporting,could,yes,no,,M11
 F167,Consolidated report across rerun cycles,reporting,should,yes,no,,M11
 F168,Custom run-monitor hooks in code,reporting,could,yes,no,,M13
-F169,Playwright trace + video of failures,reporting,could,no,no,our addition (spec §7) - not scored,M9
+F169,Playwright trace + video of failures,reporting,could,no,yes,M9 trace on failure (default in Studio runs) and video option; not scored,M9
 F170,Test plans with folders and test instances,plans,must,yes,partial,TestPlanSchema include/exclude/tags/env/browser/workers; no editor or runner,M11
 F171,Plan settings with folder / instance overrides,plans,should,yes,no,,M11
 F172,Tag and SLA definitions (owner area maintainer expected/max time),plans,should,yes,partial,step tags + plan tag filters; no SLA,M11

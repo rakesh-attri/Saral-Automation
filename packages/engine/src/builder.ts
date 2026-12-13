@@ -65,6 +65,8 @@ export interface BuilderSessionOptions {
    */
   onRecordedClick?: (draft: DraftStep, saved: Promise<SavedRecord | null> | null) => void;
   onError?: (message: string) => void;
+  /** A right-click the recorder refused (Recorder refusal); default: `onError`. */
+  onRefusal?: (message: string) => void;
   /** Navigation settle time before a URL change is proposed (ms). */
   navDebounceMs?: number;
 }
@@ -211,7 +213,7 @@ export class BuilderSession {
       },
       (e) => opts.onError?.(e.message),
       // A refused right-click: shown in the panel's status line, nothing is drafted.
-      (message) => opts.onError?.(message),
+      (message) => (opts.onRefusal ?? opts.onError)?.(message),
     );
     self = new BuilderSession(opts, browser, recorder, ctx);
     await self.watchNavigation();

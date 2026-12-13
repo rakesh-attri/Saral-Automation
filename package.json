@@ -28,6 +28,7 @@
     "@saral/metadata": "workspace:*",
     "@saral/model": "workspace:*",
     "@saral/recorder": "workspace:*",
+    "@saral/reporter": "workspace:*",
     "@saral/steps": "workspace:*",
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",

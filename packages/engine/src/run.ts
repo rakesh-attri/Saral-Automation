@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve as resolvePath } from 'node:path';
 import {
   defaultSecretStore,
@@ -29,7 +29,9 @@ import {
 import type { ExecutorRegistry } from './registry';
 import type { RowResult, StepResult, TestResult } from './result';
 import { groupResult, runSteps, skippedResult, toError, type StepsOutcome } from './runner';
-import { VariableStore } from './variables';
+import { VariableStore, type SharedScopes } from './variables';
+import type { RunControl } from './debug';
+import { SessionStore } from './sessions';
 
 export interface RunOptions {
   registry: ExecutorRegistry;
@@ -65,6 +67,16 @@ export interface RunOptions {
   keepBrowserOpen?: boolean;
   /** Browsers and API sessions to use (and leave open): data rows, embedding callers. */
   pool?: SessionPool;
+  /** Stop and debug control (Studio Run view). */
+  control?: RunControl;
+  /** Playwright trace per test: default `off`. */
+  trace?: 'off' | 'onFailure' | 'always';
+  /** Video per test: default `off`. */
+  video?: 'off' | 'onFailure' | 'always';
+  /** Session reuse: saved browser sessions (default: on, in `.saral/sessions`); `false` = off. */
+  sessions?: SessionStore | false;
+  /** Run and folder scopes shared with the other tests of the run. */
+  shared?: SharedScopes;
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
@@ -95,8 +107,14 @@ export async function runTestCase(
     actionTimeoutMs: opts.actionTimeoutMs ?? 30_000,
     ...(opts.onError ? { onError: opts.onError } : {}),
     ...(opts.userDataDir ? { userDataDir: opts.userDataDir } : {}),
+    trace: opts.trace ?? 'off',
+    video: opts.video ?? 'off',
   };
-  const vars = new VariableStore(opts.variables ?? {});
+  const secrets = opts.secrets ?? defaultSecretStore();
+  // Session reuse is off for an embedding browser (Saral Recorder) and when asked.
+  if (opts.sessions !== false && !opts.browser)
+    settings.sessions = opts.sessions ?? new SessionStore(opts.projectRoot, secrets);
+  const vars = new VariableStore(opts.variables ?? {}, opts.shared ?? {});
   for (const [k, v] of Object.entries(test.parameters ?? {}))
     if (vars.get(k) === undefined) vars.set(k, v, 'test');
   const ctx = new RunContext({
@@ -104,7 +122,7 @@ export async function runTestCase(
     environment: opts.environment ?? null,
     testPath: opts.file ? relative(opts.projectRoot, opts.file).replace(/\\/g, '/') : null,
     registry: opts.registry,
-    secrets: opts.secrets ?? defaultSecretStore(),
+    secrets,
     projectRoot: opts.projectRoot,
     settings,
     variables: vars,
@@ -121,8 +139,10 @@ export async function runTestCase(
     ...(opts.openMetadata ? { openMetadata: opts.openMetadata } : {}),
     ...(opts.openApi ? { openApi: opts.openApi } : {}),
     ...(opts.pool ? { pool: opts.pool } : {}),
+    ...(opts.control ? { control: opts.control } : {}),
   });
   const started = new Date();
+  let traces: string[];
   const steps: StepResult[] = [];
   let failed = false;
   let error: TestResult['error'];
@@ -136,8 +156,19 @@ export async function runTestCase(
     delete error.stack;
   } finally {
     if ((test.cleanup ?? 'auto') === 'auto') await ctx.cleanup.run(ctx);
+    const bad = failed || !!error;
+    const trace = settings.trace ?? 'off';
+    traces = await ctx.finishTrace(
+      trace === 'always' || (trace === 'onFailure' && bad),
+      !!opts.pool,
+    );
     if (!opts.keepBrowserOpen) await ctx.close();
   }
+  const stopped = opts.control?.stopped ?? false;
+  for (const e of ctx.cleanup.seen) ctx.recordIds.add(e.id);
+  const videos = opts.pool
+    ? []
+    : await keepVideos(outDir, settings.video ?? 'off', failed || !!error);
   const result: TestResult = {
     testId: test.id,
     name: test.name,
@@ -150,9 +181,35 @@ export async function runTestCase(
     variables: ctx.redactValue(ctx.vars.scope('test')),
     ...(error ? { error } : {}),
     outDir,
+    browser: settings.browser ?? 'chromium',
+    recordIds: [...ctx.recordIds],
+    ...(traces.length ? { traces } : {}),
+    ...(videos.length ? { videos } : {}),
+    ...(stopped ? { stopped: true } : {}),
   };
   await writeFile(join(outDir, 'result.json'), JSON.stringify(result, null, 2));
   return result;
+}
+
+/** Video files under `dir` (recursively); deleted unless kept (`always`, or `onFailure` + failed). */
+async function keepVideos(
+  dir: string,
+  mode: 'off' | 'onFailure' | 'always',
+  failed: boolean,
+): Promise<string[]> {
+  if (mode === 'off') return [];
+  const found: string[] = [];
+  const walk = async (d: string): Promise<void> => {
+    for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) await walk(p);
+      else if (e.name.endsWith('.webm')) found.push(p);
+    }
+  };
+  await walk(dir);
+  if (mode === 'always' || failed) return found;
+  for (const f of found) await rm(f, { force: true });
+  return [];
 }
 
 /**
@@ -244,11 +301,14 @@ export async function runDataDriven(
       : undefined,
   );
   const shared = data.session === 'shared' ? (opts.pool ?? new SessionPool()) : null;
+  const unStop = shared && !opts.pool ? opts.control?.onStop(() => shared.close()) : undefined;
   const rowResults: RowResult[] = [];
+  const rowRecordIds: string[] = [];
   const steps: StepResult[] = [];
   try {
     for (const [i, row] of rows.entries()) {
       const n = i + 1;
+      if (opts.control?.stopped) break;
       opts.onEvent?.({ kind: 'log', message: `data row ${n} of ${rows.length}` });
       const r = await runTestCase(test, {
         ...opts,
@@ -277,6 +337,7 @@ export async function runDataDriven(
           r.error,
         ),
       );
+      rowRecordIds.push(...(r.recordIds ?? []));
       const masked = r.variables['DataRow'];
       rowResults.push({
         index: n,
@@ -285,11 +346,16 @@ export async function runDataDriven(
         durationMs: r.durationMs,
         ...(r.error ? { error: r.error } : {}),
         variables: r.variables,
+        recordIds: r.recordIds ?? [],
+        ...(r.traces ? { traces: r.traces } : {}),
       });
     }
   } finally {
+    unStop?.();
     if (shared && !opts.pool && !opts.keepBrowserOpen) await shared.close(!opts.openMetadata);
   }
+  const anyFailed = rowResults.some((r) => r.status === 'failed');
+  const videos = await keepVideos(outDir, opts.video ?? 'off', anyFailed);
   const result: TestResult = {
     testId: test.id,
     name: test.name,
@@ -301,6 +367,10 @@ export async function runDataDriven(
     steps,
     variables: {},
     outDir,
+    browser: opts.browserName ?? browserFromEnv() ?? opts.projectBrowser ?? 'chromium',
+    recordIds: [...new Set(rowRecordIds)],
+    ...(videos.length ? { videos } : {}),
+    ...(opts.control?.stopped ? { stopped: true } : {}),
     rows: rowResults,
     ...(rows.length === 0
       ? { error: { name: 'NoDataRows', message: `${data.file}: no rows to run` } }

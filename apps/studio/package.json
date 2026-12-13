@@ -18,6 +18,7 @@
     "@saral/metadata": "workspace:*",
     "@saral/model": "workspace:*",
     "@saral/recorder": "workspace:*",
+    "@saral/reporter": "workspace:*",
     "@saral/steps": "workspace:*",
     "better-sqlite3": "13.2.0",
     "jsforce": "^3.13.4",

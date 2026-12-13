@@ -59,7 +59,7 @@ describe('formOf', () => {
     expect(nodeAt(sv, ['values', 0, 'scope'])).toMatchObject({
       kind: 'enum',
       default: 'test',
-      options: ['test', 'reusable', 'plan', 'env', 'group', 'step'],
+      options: ['test', 'reusable', 'plan', 'env', 'group', 'step', 'folder', 'run'],
     });
     const q = stepForm('sf.query');
     expect(nodeAt(q, ['soql'])).toMatchObject({ kind: 'text', label: 'SOQL', multiline: true });

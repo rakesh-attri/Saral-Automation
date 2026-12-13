@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { DraftStep } from '@saral/recorder';
-import type { BuilderStateDto, ProjectSnapshot } from '../../../shared/ipc';
+import type {
+  BrowserChoice,
+  BuilderStateDto,
+  ProjectSnapshot,
+  RunInfoDto,
+} from '../../../shared/ipc';
+import { RunPanel, newRun, reduceRun, type RunState } from '../components/RunView';
 import { ProjectExplorer } from '../components/ProjectExplorer';
 import { TestViewer } from '../components/TestViewer';
 import { EMPTY_SELECTION, single, type TreeSelection } from '../components/StepTree';
@@ -25,6 +31,65 @@ interface Props {
 
 const CONNECTIONS = '::connections';
 const METADATA_EXPLORER = '::metadata-explorer';
+const BROWSERS: { id: BrowserChoice | ''; label: string }[] = [
+  { id: '', label: 'Project browser' },
+  { id: 'chromium', label: 'Chromium' },
+  { id: 'chrome', label: 'Chrome' },
+  { id: 'edge', label: 'Edge' },
+  { id: 'firefox', label: 'Firefox' },
+];
+
+/** Per-project settings kept on this computer (explorer filter, run target). */
+function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw === null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  const set = (next: T) => {
+    setV(next);
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // storage full or blocked: keep the value for this session only
+    }
+  };
+  return [v, set];
+}
+
+function StatusHistory({
+  entries,
+}: {
+  entries: {
+    at: string;
+    text: string;
+    error: boolean;
+    refusal?: { test: string; field?: string };
+  }[];
+}) {
+  const refusals = entries.filter((e) => e.refusal).length;
+  return (
+    <details className="status-history" aria-label="Status history">
+      <summary>
+        Status history ({entries.length}) · Recorder refusals: {refusals}
+      </summary>
+      <ol>
+        {[...entries].reverse().map((e, i) => (
+          <li key={i} className={e.error ? 'error' : undefined}>
+            <span className="muted">{e.at}</span>{' '}
+            {e.refusal && (
+              <strong>Refused{e.refusal.field ? ` (${e.refusal.field})` : ''}: </strong>
+            )}
+            {e.text}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
 
 export function Workspace({ project, onClose, onReload }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -49,9 +114,30 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [launchConn, setLaunchConn] = useState('');
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [proposals, setProposals] = useState<NavProposal[]>([]);
+  /** Saral Recorder status history (newest last); refusals carry the field. */
+  const [statusLog, setStatusLog] = useState<
+    { at: string; text: string; error: boolean; refusal?: { test: string; field?: string } }[]
+  >([]);
   const [offers, setOffers] = useState<SaveOffer[]>([]);
   /** Find Usages of a Reusable test or a data file (project explorer). */
   const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
+  // ---- Run view, Run target, debugger --------------------------------------------------------
+  const [runs, setRuns] = useState<RunState[]>([]);
+  const [activeRun, setActiveRun] = useState('history');
+  const [showRuns, setShowRuns] = useState(false);
+  const [environments, setEnvironments] = useState<string[]>([]);
+  const [runEnv, setRunEnv] = useStored<string>(`saral.runEnv.${project.root}`, '');
+  const [runBrowser, setRunBrowser] = useStored<BrowserChoice | ''>(
+    `saral.runBrowser.${project.root}`,
+    '',
+  );
+  /** Breakpoints per test file (kept while Studio is open). */
+  const [breakpoints, setBreakpoints] = useState<Record<string, string[]>>({});
+  // ---- Editor tabs, split, explorer filter ----------------------------------------------------
+  const [tabs, setTabs] = useState<string[]>([]);
+  const [split, setSplit] = useState<string | null>(null);
+  const [recentFiles, setRecentFiles] = useStored<string[]>(`saral.recent.${project.root}`, []);
+  const [favourites, setFavourites] = useStored<string[]>(`saral.fav.${project.root}`, []);
   const dataFiles = project.files.filter((f) => f.kind === 'data').map((f) => f.path);
   const kind = project.files.find((f) => f.path === selected)?.kind;
   const stepId = selection.focus;
@@ -107,6 +193,17 @@ export function Workspace({ project, onClose, onReload }: Props) {
           break;
         case 'status':
           setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
+          setStatusLog((l) =>
+            [
+              ...l,
+              {
+                at: new Date().toLocaleTimeString(),
+                text: e.message,
+                error: !!e.error,
+                ...(e.refusal ? { refusal: e.refusal } : {}),
+              },
+            ].slice(-100),
+          );
       }
     });
   }, [project.root]);
@@ -121,6 +218,79 @@ export function Workspace({ project, onClose, onReload }: Props) {
       })
       .catch(() => setConnections([]));
   }, [project.root]);
+
+  useEffect(
+    () =>
+      window.saral.onRunEvent((e) =>
+        setRuns((rs) => rs.map((r) => (r.info.runId === e.runId ? reduceRun(r, e) : r))),
+      ),
+    [],
+  );
+  useEffect(() => {
+    window.saral
+      .listEnvironments(project.root)
+      .then((es) => setEnvironments(es.map((e) => e.environment.name)))
+      .catch(() => setEnvironments([]));
+  }, [project.root]);
+
+  const addRun = (info: RunInfoDto) => {
+    setRuns((rs) => [...rs, newRun(info)]);
+    setActiveRun(info.runId);
+    setShowRuns(true);
+  };
+  const startRun = async (tests: string[], title: string, debug = false) => {
+    try {
+      const bps = debug ? tests.flatMap((t) => breakpoints[t] ?? []) : [];
+      addRun(
+        await window.saral.runStart(project.root, {
+          tests,
+          title,
+          environment: runEnv || null,
+          ...(runBrowser ? { browser: runBrowser } : {}),
+          debug,
+          breakpoints: bps,
+          pauseOnFailure: false,
+        }),
+      );
+    } catch (e) {
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
+  };
+  const runFolder = async (folder: string) => {
+    const tests = await window.saral.runTestsIn(project.root, folder);
+    await startRun(tests, `${folder}/`);
+  };
+  /** A debug run that is paused in `path` (its paused step is highlighted in the editor). */
+  const pausedIn = (path: string) =>
+    runs.find((r) => r.paused && r.tests[r.current]?.file === path) ?? null;
+  const toggleBreakpoint = (path: string, id: string) => {
+    const cur = new Set(breakpoints[path] ?? []);
+    if (cur.has(id)) cur.delete(id);
+    else cur.add(id);
+    const next = { ...breakpoints, [path]: [...cur] };
+    setBreakpoints(next);
+    // Live debug runs pick up the change.
+    for (const r of runs)
+      if (r.info.debug && r.state !== 'done' && r.state !== 'error')
+        void window.saral.runDebug(r.info.runId, {
+          kind: 'breakpoints',
+          ids: r.info.tests.flatMap((t) => next[t] ?? []),
+        });
+  };
+  const debugProps = (path: string) => {
+    const paused = pausedIn(path);
+    return {
+      breakpoints: new Set(breakpoints[path] ?? []),
+      onToggleBreakpoint: (id: string) => toggleBreakpoint(path, id),
+      pausedStepId: paused?.paused?.stepId ?? null,
+      ...(paused
+        ? {
+            onRunToHere: (id: string) =>
+              void window.saral.runDebug(paused.info.runId, { kind: 'runTo', stepId: id }),
+          }
+        : {}),
+    };
+  };
 
   const reload = () => window.saral.openProject(project.root).then(onReload);
 
@@ -160,6 +330,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const selectFile = (path: string | null) => {
     setSelected(path);
     setSelection(EMPTY_SELECTION);
+    if (path && !path.startsWith('::')) {
+      setTabs((ts) => (ts.includes(path) ? ts : [...ts, path]));
+      setRecentFiles([path, ...recentFiles.filter((p) => p !== path)].slice(0, 15));
+    }
     // Keep the Builder pointed at the test the user is looking at.
     if (builder && path && project.files.find((f) => f.path === path)?.kind === 'test')
       void window.saral.builderSetTest(path).then(setBuilder);
@@ -192,6 +366,40 @@ export function Workspace({ project, onClose, onReload }: Props) {
         <span className="muted">{project.root}</span>
         <span className="spacer" />
         <button onClick={() => setNewTest(true)}>New Test</button>
+        <span className="run-target" role="group" aria-label="Run target">
+          <select
+            aria-label="Run environment"
+            value={runEnv}
+            onChange={(e) => setRunEnv(e.target.value)}
+          >
+            <option value="">Default environment</option>
+            {environments.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Run browser"
+            value={runBrowser}
+            onChange={(e) => setRunBrowser(e.target.value as BrowserChoice | '')}
+          >
+            {BROWSERS.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </span>
+        {kind === 'test' && selected && (
+          <>
+            <button onClick={() => void startRun([selected], selected)}>Run</button>
+            <button onClick={() => void startRun([selected], selected, true)}>Debug</button>
+          </>
+        )}
+        <button aria-pressed={showRuns} onClick={() => setShowRuns(!showRuns)}>
+          Runs
+        </button>
         {kind === 'test' && selected && !builder && (
           <>
             <select
@@ -236,115 +444,218 @@ export function Workspace({ project, onClose, onReload }: Props) {
           dirty={dirty}
           recovered={new Set(recovered)}
           onFindUsages={findFileUsages}
+          onRun={(tests, title) => void startRun(tests, title)}
+          onRunFolder={(f) => void runFolder(f)}
+          recent={recentFiles}
+          favourites={new Set(favourites)}
+          onToggleFavourite={(p) =>
+            setFavourites(
+              favourites.includes(p) ? favourites.filter((x) => x !== p) : [...favourites, p],
+            )
+          }
         />
       </aside>
-      <section className="editor">
-        {message && (
-          <p
-            role={message.error ? 'alert' : 'status'}
-            className={message.error ? 'error' : 'muted'}
-          >
-            {message.text}
-          </p>
-        )}
-        {recoveredNotice && recovered.length > 0 && (
-          <div className="draft-banner" role="status" aria-label="Recovered changes">
-            <span>
-              Unsaved changes were recovered for {recovered.length} test
-              {recovered.length === 1 ? '' : 's'}: {recovered.join(', ')}. Open a test to restore or
-              discard them.
-            </span>
-            <button onClick={() => setRecoveredNotice(false)}>Dismiss</button>
-          </div>
-        )}
-        {newTest ? (
-          <NewTestDialog
-            root={project.root}
-            onCancel={() => setNewTest(false)}
-            onCreated={(rel, l) => {
-              setNewTest(false);
-              void reload().then(() => {
-                selectFile(rel);
-                if (l) void launch(l.connection, rel);
-              });
-            }}
-          />
-        ) : selected === CONNECTIONS ? (
-          <ConnectionsPanel
-            root={project.root}
-            onFilesChanged={() => void reload()}
-            onOpenStep={openStep}
-          />
-        ) : selected === METADATA_EXPLORER ? (
-          <MetadataExplorer root={project.root} onOpenStep={openStep} />
-        ) : selected && kind === 'test' ? (
-          <TestViewer
-            key={selected}
-            root={project.root}
-            path={selected}
-            recording={builder?.relPath === selected}
-            selection={selection}
-            onSelection={select}
-            onDraftResolved={() => void refreshRecovered()}
-            onOpenStep={openStep}
-            dataFiles={dataFiles}
-            onRerunStep={(x) => {
-              setRerun(x);
-              setDraftSeq((n) => n + 1);
-            }}
-          />
-        ) : selected && kind === 'data' ? (
-          <DataFileViewer
-            key={selected}
-            root={project.root}
-            path={selected}
-            onFindUsages={() => findFileUsages(selected, 'data')}
-          />
-        ) : selected ? (
-          <p className="muted">
-            {selected} — viewer for this file type comes in a later milestone.
-          </p>
-        ) : (
-          <p className="muted">Select a test in the explorer.</p>
-        )}
-        {closing && (
-          <div className="dialog-backdrop">
-            <div className="dialog" role="dialog" aria-label="Unsaved changes">
-              <strong>
-                Save changes to {closing.length} test{closing.length === 1 ? '' : 's'}?
-              </strong>
-              <ul>
-                {closing.map((r) => (
-                  <li key={r}>{r}</li>
+      <div className="main-col">
+        <div className="editor-row">
+          <section className={`editor${split ? ' split' : ''}`}>
+            {tabs.length > 0 && (
+              <div className="editor-tabs" role="tablist" aria-label="Open files">
+                {tabs.map((t) => (
+                  <span key={t} className="editor-tab">
+                    <button
+                      role="tab"
+                      aria-selected={t === selected}
+                      title={t}
+                      onClick={() => selectFile(t)}
+                    >
+                      {t.split('/').pop()}
+                      {dirty.has(t) ? ' ●' : ''}
+                    </button>
+                    <button
+                      aria-label="Close tab"
+                      title={`Close ${t}`}
+                      onClick={() => {
+                        const rest = tabs.filter((x) => x !== t);
+                        setTabs(rest);
+                        if (split === t) setSplit(null);
+                        if (selected === t) {
+                          setSelected(rest.at(-1) ?? null);
+                          setSelection(EMPTY_SELECTION);
+                        }
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
                 ))}
-              </ul>
-              <div className="dialog-buttons">
-                <button onClick={() => setClosing(null)}>Cancel</button>
-                <button onClick={() => void finishClose(false)}>Discard</button>
-                <button onClick={() => void finishClose(true)}>Save all</button>
+                <span className="spacer" />
+                {split ? (
+                  <button onClick={() => setSplit(null)}>Close split</button>
+                ) : (
+                  <button
+                    disabled={tabs.length < 2 || !selected}
+                    title="Show another open file beside this one"
+                    onClick={() => setSplit(tabs.find((t) => t !== selected) ?? null)}
+                  >
+                    Split right
+                  </button>
+                )}
               </div>
-            </div>
-          </div>
-        )}
-        {usages && (
-          <UsageList
-            title={usages.title}
-            list={usages.list}
-            onClose={() => setUsages(null)}
-            onOpen={openStep}
+            )}
+            {message && (
+              <p
+                role={message.error ? 'alert' : 'status'}
+                className={message.error ? 'error' : 'muted'}
+              >
+                {message.text}
+              </p>
+            )}
+            {recoveredNotice && recovered.length > 0 && (
+              <div className="draft-banner" role="status" aria-label="Recovered changes">
+                <span>
+                  Unsaved changes were recovered for {recovered.length} test
+                  {recovered.length === 1 ? '' : 's'}: {recovered.join(', ')}. Open a test to
+                  restore or discard them.
+                </span>
+                <button onClick={() => setRecoveredNotice(false)}>Dismiss</button>
+              </div>
+            )}
+            {newTest ? (
+              <NewTestDialog
+                root={project.root}
+                onCancel={() => setNewTest(false)}
+                onCreated={(rel, l) => {
+                  setNewTest(false);
+                  void reload().then(() => {
+                    selectFile(rel);
+                    if (l) void launch(l.connection, rel);
+                  });
+                }}
+              />
+            ) : selected === CONNECTIONS ? (
+              <ConnectionsPanel
+                root={project.root}
+                onFilesChanged={() => void reload()}
+                onOpenStep={openStep}
+              />
+            ) : selected === METADATA_EXPLORER ? (
+              <MetadataExplorer root={project.root} onOpenStep={openStep} />
+            ) : selected && kind === 'test' ? (
+              <TestViewer
+                key={selected}
+                root={project.root}
+                path={selected}
+                recording={builder?.relPath === selected}
+                selection={selection}
+                onSelection={select}
+                onDraftResolved={() => void refreshRecovered()}
+                onOpenStep={openStep}
+                dataFiles={dataFiles}
+                onRerunStep={(x) => {
+                  setRerun(x);
+                  setDraftSeq((n) => n + 1);
+                }}
+                debug={debugProps(selected)}
+              />
+            ) : selected && kind === 'data' ? (
+              <DataFileViewer
+                key={selected}
+                root={project.root}
+                path={selected}
+                onFindUsages={() => findFileUsages(selected, 'data')}
+              />
+            ) : selected ? (
+              <p className="muted">
+                {selected} — viewer for this file type comes in a later milestone.
+              </p>
+            ) : (
+              <p className="muted">Select a test in the explorer.</p>
+            )}
+            {closing && (
+              <div className="dialog-backdrop">
+                <div className="dialog" role="dialog" aria-label="Unsaved changes">
+                  <strong>
+                    Save changes to {closing.length} test{closing.length === 1 ? '' : 's'}?
+                  </strong>
+                  <ul>
+                    {closing.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                  <div className="dialog-buttons">
+                    <button onClick={() => setClosing(null)}>Cancel</button>
+                    <button onClick={() => void finishClose(false)}>Discard</button>
+                    <button onClick={() => void finishClose(true)}>Save all</button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {usages && (
+              <UsageList
+                title={usages.title}
+                list={usages.list}
+                onClose={() => setUsages(null)}
+                onOpen={openStep}
+              />
+            )}
+            {validating && (
+              <ValidateProjectResults
+                problems={problems}
+                onOpen={openStep}
+                onClose={() => setValidating(false)}
+              />
+            )}
+            {project.errors.length > 0 && (
+              <ErrorList title="Project problems" errors={project.errors} />
+            )}
+          </section>
+          {split && (
+            <section className="editor split-pane" aria-label="Split editor">
+              <div className="editor-tabs">
+                <select
+                  aria-label="File in split editor"
+                  value={split}
+                  onChange={(e) => setSplit(e.target.value)}
+                >
+                  {tabs.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {project.files.find((f) => f.path === split)?.kind === 'test' ? (
+                <TestViewer
+                  key={`split:${split}`}
+                  root={project.root}
+                  path={split}
+                  onOpenStep={openStep}
+                  dataFiles={dataFiles}
+                  debug={debugProps(split)}
+                />
+              ) : project.files.find((f) => f.path === split)?.kind === 'data' ? (
+                <DataFileViewer key={`split:${split}`} root={project.root} path={split} />
+              ) : (
+                <p className="muted">{split}: no viewer for this file type yet.</p>
+              )}
+            </section>
+          )}
+        </div>
+        {showRuns && (
+          <RunPanel
+            root={project.root}
+            runs={runs}
+            active={activeRun}
+            onActive={setActiveRun}
+            onCloseRun={(id) => {
+              setRuns((rs) => rs.filter((r) => r.info.runId !== id));
+              if (activeRun === id) setActiveRun('history');
+            }}
+            onRerun={addRun}
+            onHide={() => setShowRuns(false)}
           />
         )}
-        {validating && (
-          <ValidateProjectResults
-            problems={problems}
-            onOpen={openStep}
-            onClose={() => setValidating(false)}
-          />
-        )}
-        {project.errors.length > 0 && (
-          <ErrorList title="Project problems" errors={project.errors} />
-        )}
-      </section>
+      </div>
       {builder && (
         <BuilderPanel
           key={draftSeq}
@@ -376,6 +687,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
                 }}
               />
               <VariablesPanel refreshKey={varsSeq} />
+              <StatusHistory entries={statusLog} />
             </>
           }
           onClose={() =>

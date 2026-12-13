@@ -475,6 +475,7 @@ export const uiAction: StepExecutor<UiActionStep> = {
       loc = r.locator;
       ctx.log(`${describeTarget(target)} → ${r.strategy} in ${r.scope}`);
     }
+    ctx.lastElement = loc;
     if (step.waits.before === 'auto')
       await autoWait(loc, { timeoutMs: left(), pollMs: step.waits.pollMs });
     if (step.options.scrollIntoView)

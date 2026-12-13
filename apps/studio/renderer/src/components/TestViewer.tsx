@@ -48,6 +48,16 @@ interface ViewerProps {
   onOpenStep?: (path: string, stepId: string | null) => void;
   /** Files under `data/` (Test settings offers them for the Data source). */
   dataFiles?: readonly string[];
+  /** Debugger: breakpoints, the paused step and Run to here. */
+  debug?: TestDebugProps | undefined;
+}
+
+export interface TestDebugProps {
+  breakpoints: ReadonlySet<string>;
+  onToggleBreakpoint: (id: string) => void;
+  pausedStepId: string | null;
+  /** Set while a debug run of this test is paused. */
+  onRunToHere?: ((id: string) => void) | undefined;
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -64,6 +74,7 @@ export function TestViewer({
   onRerunStep,
   onOpenStep,
   dataFiles = [],
+  debug,
 }: ViewerProps) {
   /** Test settings form shown above the tree. */
   const [settings, setSettings] = useState(false);
@@ -542,6 +553,9 @@ export function TestViewer({
           onContextMenu={(_id, x, y) => setMenu({ x, y })}
           collapsed={collapsed}
           onToggle={toggle}
+          breakpoints={debug?.breakpoints}
+          onToggleBreakpoint={debug?.onToggleBreakpoint}
+          pausedStepId={debug?.pausedStepId}
           onFieldDrop={(d, action) => {
             if ('insert' in action) {
               void apply({
@@ -635,6 +649,28 @@ export function TestViewer({
               ),
             )}
             {one && <li role="separator" />}
+            {one && debug && (
+              <li
+                role="menuitem"
+                onClick={() => {
+                  debug.onToggleBreakpoint(one.id);
+                  setMenu(null);
+                }}
+              >
+                {debug.breakpoints.has(one.id) ? 'Remove breakpoint' : 'Add breakpoint'}
+              </li>
+            )}
+            {one && debug?.onRunToHere && (
+              <li
+                role="menuitem"
+                onClick={() => {
+                  debug.onRunToHere?.(one.id);
+                  setMenu(null);
+                }}
+              >
+                Run to here
+              </li>
+            )}
             {one && (
               <li
                 role="menuitem"

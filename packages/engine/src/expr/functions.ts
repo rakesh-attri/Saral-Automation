@@ -9,6 +9,10 @@ export interface FunctionEnv {
   testPath?: string | null | undefined;
   now(): Date;
   env: Record<string, string | undefined>;
+  /** Errors of the steps that failed so far in this test (`TestOutcome()`, `TestErrors()`). */
+  errors?: (() => readonly string[]) | undefined;
+  /** Browser the run uses (`BrowserName()`). */
+  browser?: string | null | undefined;
 }
 
 export type ExprFunction = (env: FunctionEnv, ...args: unknown[]) => unknown;
@@ -109,6 +113,13 @@ export const BUILTIN_FUNCTIONS: Record<string, ExprFunction> = {
   TestCaseName: (e) => e.testName,
   EnvironmentName: (e) => e.environment ?? '',
   TestPath: (e) => e.testPath ?? '',
+  /** "passed" until a step of the test fails, then "failed" (read it in a Finally). */
+  TestOutcome: (e) => ((e.errors?.() ?? []).length > 0 ? 'failed' : 'passed'),
+  /** Messages of the steps that failed so far, oldest first. */
+  TestErrors: (e) => [...(e.errors?.() ?? [])],
+  /** Message of the last failed step; empty when none failed. */
+  LastError: (e) => (e.errors?.() ?? []).at(-1) ?? '',
+  BrowserName: (e) => e.browser ?? '',
   /** Whole match then each group; empty list when nothing matches. Optional flags, e.g. "i". */
   RegexMatch: (_e, s, pattern, flags) => {
     let re: RegExp;

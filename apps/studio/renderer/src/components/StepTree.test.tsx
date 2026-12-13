@@ -76,6 +76,21 @@ function bridge(): SaralBridge {
     docRedo: vi.fn(async () => (doc.redo(), state())),
     docSave: vi.fn(async () => (doc.markSaved(), state())),
     onDocEvent: () => () => undefined,
+    onRunEvent: () => () => undefined,
+    runStart: vi.fn(),
+    runStop: vi.fn(),
+    runDebug: vi.fn(),
+    runVariables: vi.fn().mockResolvedValue(null),
+    runSetVariable: vi.fn(),
+    runApplyEdits: vi.fn(),
+    rerunFailed: vi.fn(),
+    runStepBack: vi.fn(),
+    runTestsIn: vi.fn().mockResolvedValue([]),
+    runScreenshot: vi.fn(),
+    listRuns: vi.fn().mockResolvedValue([]),
+    compareRuns: vi.fn(),
+    consolidateRuns: vi.fn(),
+    openReport: vi.fn(),
   } as unknown as SaralBridge;
 }
 

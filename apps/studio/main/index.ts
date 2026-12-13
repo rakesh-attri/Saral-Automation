@@ -5,7 +5,13 @@ import { launchAsUser, launchLoggedIn, type LoggedInBrowser } from '@saral/engin
 import { createHandlers } from './handlers';
 import { fileRecentStore } from './recent';
 import { createDocumentStore } from './documents';
-import { BUILDER_EVENT, DOC_EVENT, METADATA_PROGRESS, type IpcChannel } from '../shared/ipc';
+import {
+  BUILDER_EVENT,
+  DOC_EVENT,
+  METADATA_PROGRESS,
+  RUN_EVENT,
+  type IpcChannel,
+} from '../shared/ipc';
 
 /** One browser per connection profile: a persistent profile dir can only be open once. */
 const browsers = new Map<string, LoggedInBrowser>();
@@ -51,6 +57,15 @@ function registerIpc(): void {
       profileRoot: join(app.getPath('userData'), 'builder'),
       emit: (e) => {
         for (const w of BrowserWindow.getAllWindows()) w.webContents.send(BUILDER_EVENT, e);
+      },
+    },
+    runs: {
+      emit: (e) => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.send(RUN_EVENT, e);
+      },
+      openPath: async (p) => {
+        const err = await shell.openPath(p);
+        if (err) throw new Error(err);
       },
     },
     connections: {

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Step, VariableScope } from '@saral/model';
 import type { RunContext } from './context';
 import type { StepResult, StepError } from './result';
+import { RunStoppedError } from './debug';
 import { runWait } from './waits';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -119,6 +120,7 @@ type Common = {
     disabled: boolean;
     saveTo?: string | undefined;
     saveScope?: VariableScope | undefined;
+    screenshotArea?: 'viewport' | 'fullPage' | 'element' | undefined;
   };
 };
 
@@ -143,8 +145,12 @@ async function screenshot(ctx: RunContext, step: Step, tag: string, into: string
   const dir = join(ctx.settings.outDir, 'screenshots');
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${ctx.test.id}-${step.id}-${tag}.png`);
+  const area = (step as Step & Common).options?.screenshotArea ?? 'viewport';
   try {
-    await page.screenshot({ path, timeout: 10_000 });
+    const el = area === 'element' ? ctx.lastElement : null;
+    if (el && (await el.count().catch(() => 0)) > 0)
+      await el.first().screenshot({ path, timeout: 10_000 });
+    else await page.screenshot({ path, timeout: 10_000, fullPage: area === 'fullPage' });
     into.push(path);
   } catch (e) {
     ctx.log(`screenshot ${step.id} ${tag} failed: ${(e as Error).message}`);
@@ -152,8 +158,10 @@ async function screenshot(ctx: RunContext, step: Step, tag: string, into: string
 }
 
 /** Runs one step: disabled → skip; before wait; execute (timeout, retries); after wait; screenshots. */
-export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> {
-  const c = step as Step & Common;
+export async function runStep(original: Step, ctx: RunContext): Promise<StepResult> {
+  // Edit and continue: a step changed while the run was paused runs as edited.
+  let step = ctx.control ? ctx.control.effective(original) : original;
+  let c = step as Step & Common;
   const startedAt = new Date();
   const result: StepResult = {
     id: step.id,
@@ -168,19 +176,35 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
     children: [],
   };
   const logsBefore = ctx.logs.length;
-  ctx.emit({ kind: 'stepStart', stepId: step.id });
   const finish = () => {
     result.durationMs = Date.now() - startedAt.getTime();
     result.logs = ctx.logs.slice(logsBefore);
-    ctx.emit({ kind: 'stepEnd', stepId: step.id, result });
+    ctx.emit({ kind: 'stepEnd', stepId: step.id, result, callDepth: ctx.callDepth });
     return result;
   };
 
   // Leaves: options.disabled; containers (group, Page Context): disabled.
   if (c.options?.disabled || (step as { disabled?: boolean }).disabled) {
+    ctx.emit({ kind: 'stepStart', stepId: step.id, callDepth: ctx.callDepth });
     result.status = 'skipped';
     return finish();
   }
+  // Debugger: breakpoints, Run to here and stepping pause here; Stop ends the run.
+  if (ctx.control) {
+    try {
+      await ctx.control.before(step, result.label, ctx.pausedView());
+    } catch (e) {
+      if (!(e instanceof RunStoppedError)) throw e;
+      ctx.emit({ kind: 'stepStart', stepId: step.id, callDepth: ctx.callDepth });
+      result.status = 'skipped';
+      result.note = 'Not run: the run was stopped';
+      return finish();
+    }
+    // The step may have been edited while paused.
+    step = ctx.control.effective(original);
+    c = step as Step & Common;
+  }
+  ctx.emit({ kind: 'stepStart', stepId: step.id, callDepth: ctx.callDepth });
 
   const executor = ctx.registry.get(step.type);
   const isContainer = 'steps' in step;
@@ -204,10 +228,17 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
 
   // Step scope: a frame that lives while this step runs.
   ctx.vars.pushFrame('step');
+  if (!isContainer) ctx.lastElement = null;
+  ctx.control?.enter();
   try {
     await attempts();
   } finally {
+    ctx.control?.exit();
     ctx.vars.popFrame('step');
+  }
+  if (result.status === 'failed' && result.error && result.error.name !== 'ChildStepFailed') {
+    ctx.errors.push(`${result.label}: ${result.error.message}`);
+    await ctx.control?.failed(step, result.label, result.error, ctx.pausedView());
   }
   return finish();
 
@@ -216,6 +247,9 @@ export async function runStep(step: Step, ctx: RunContext): Promise<StepResult> 
     for (let attempt = 1; ; attempt++) {
       result.attempts = attempt;
       try {
+        // Opening the browser (login) has its own timeouts and is not part of the step's.
+        const conn = (step as { connection?: unknown }).connection;
+        if (step.type.startsWith('ui.') && typeof conn === 'string') await ctx.browser(conn);
         await waitFor('before');
         const run = executor.execute(step, ctx);
         const outcome = (isContainer ? await run : await withTimeout(run, timeoutMs)) ?? {};
@@ -283,7 +317,12 @@ export async function runSteps(steps: Step[], ctx: RunContext): Promise<StepsOut
   let chainRan: boolean | null = null;
   for (const step of steps) {
     const branch = step.type === 'elseIf' || step.type === 'else';
-    if (stopNote !== null && step.type !== 'finally') {
+    const stopped = ctx.control?.stopped ?? false;
+    if (stopped && stopNote === null) {
+      stopNote = 'Not run: the run was stopped';
+      failed = true;
+    }
+    if (stopNote !== null && (step.type !== 'finally' || stopped)) {
       results.push(skippedResult(step, stopNote, ctx));
       continue;
     }

@@ -3,6 +3,8 @@ import {
   BuilderSession,
   browserFromEnv,
   isSaveDraft,
+  type LoggedInBrowser,
+  logRecorderRefusal,
   profileName,
   type BuilderSessionOptions,
 } from '@saral/engine';
@@ -220,6 +222,20 @@ export function createBuilderHost(deps: BuilderDeps) {
         onNavigation: (proposal) => deps.emit({ kind: 'navigation', proposal }),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
         onError: (message) => deps.emit({ kind: 'status', message, error: true }),
+        // Recorder refusal: logged per test (Run report count) and shown in the status history.
+        onRefusal: (message) => {
+          const test = active?.relPath ?? rel;
+          void logRecorderRefusal(root, test, message)
+            .then((r) =>
+              deps.emit({
+                kind: 'status',
+                message,
+                error: true,
+                refusal: { test, ...(r.field ? { field: r.field } : {}) },
+              }),
+            )
+            .catch(() => deps.emit({ kind: 'status', message, error: true }));
+        },
       });
       const a: Active = {
         session,
@@ -321,6 +337,17 @@ export function createBuilderHost(deps: BuilderDeps) {
     page: (): Page | null => active?.session.page ?? null,
 
     state: (): BuilderStateDto | null => (active ? state(active) : null),
+
+    /** The Saral Recorder's open browser (Debug runs in it while it is open). */
+    openBrowser: () =>
+      active
+        ? {
+            root: active.root,
+            connection: active.connection,
+            // A real session is a BuilderSession, whose browser is a LoggedInBrowser.
+            browser: active.session.browser as unknown as LoggedInBrowser,
+          }
+        : null,
 
     async setTest(relPath: string): Promise<BuilderStateDto> {
       const a = need();

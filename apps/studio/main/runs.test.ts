@@ -1,0 +1,174 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { MemorySecretStore } from '@saral/metadata';
+import { createProject, saveFile } from '@saral/model/node';
+import type { RunEventDto } from '../shared/ipc';
+import { createDocumentStore } from './documents';
+import { createRunHost } from './runs';
+
+const temps: string[] = [];
+afterEach(async () => {
+  await Promise.all(temps.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+});
+
+const sv = (id: string, name: string, expr: string, scope = 'test') => ({
+  id,
+  type: 'setValues',
+  values: [{ name, expr, scope }],
+});
+
+async function project() {
+  const dir = await mkdtemp(join(tmpdir(), 'saral-runs-'));
+  temps.push(dir);
+  await createProject(dir, 'Runs');
+  await saveFile(dir, 'tests/a/Pass.test.yaml', 'test', {
+    id: 't_pass',
+    name: 'Pass',
+    steps: [sv('s_p1', 'Shared', 'from-pass', 'run'), sv('s_p2', 'B', 'old')],
+  });
+  await saveFile(dir, 'tests/a/Fail.test.yaml', 'test', {
+    id: 't_fail',
+    name: 'Fail',
+    steps: [sv('s_f0', 'Seen', '{Shared}'), { id: 's_f1', type: 'fail', message: 'nope' }],
+  });
+  return dir;
+}
+
+function host() {
+  const events: RunEventDto[] = [];
+  const opened: string[] = [];
+  const docs = createDocumentStore({ emit: () => undefined });
+  const h = createRunHost({
+    secrets: new MemorySecretStore(),
+    docs,
+    emit: (e) => events.push(e),
+    openPath: async (p) => void opened.push(p),
+  });
+  return { h, events, opened, docs };
+}
+
+const base = { environment: null, debug: false, breakpoints: [], pauseOnFailure: false };
+
+describe('run host (Run view)', () => {
+  it('runs a folder, streams events, writes the reports; Rerun failed, history, compare, consolidate', async () => {
+    const root = await project();
+    const { h, events, opened } = host();
+    const tests = await h.testsIn(root, 'tests');
+    expect(tests).toEqual(['tests/a/Fail.test.yaml', 'tests/a/Pass.test.yaml']);
+    // Pass first so the run scope reaches Fail.
+    const info = await h.start(root, { ...base, tests: [...tests].reverse(), title: 'tests/' });
+    const report = await h.wait(info.runId);
+    expect(report?.totals).toEqual({ tests: 2, passed: 1, failed: 1, notRun: 0 });
+    expect(report?.tests[1]?.variables['Seen']).toBe('from-pass');
+    const kinds = events.map((e) => e.kind);
+    expect(kinds).toContain('testStart');
+    expect(kinds).toContain('step');
+    const end = events.find((e) => e.kind === 'end');
+    expect(end && 'reports' in end && Object.keys(end.reports).sort()).toEqual([
+      'csv',
+      'html',
+      'json',
+      'junit',
+    ]);
+    const html = await readFile(join(report?.outDir ?? '', 'report.html'), 'utf8');
+    expect(html).toContain('nope');
+
+    const again = await h.rerunFailed(info.runId);
+    expect(again.tests).toEqual(['tests/a/Fail.test.yaml']);
+    await h.wait(again.runId);
+    const history = await h.history(root);
+    expect(history).toHaveLength(2);
+    const [newer, older] = history;
+    const rows = await h.compare(root, older?.outDir ?? '', newer?.outDir ?? '');
+    expect(rows.map((r) => [r.key, r.change])).toEqual([
+      ['tests/a/Pass.test.yaml', 'removed'],
+      ['tests/a/Fail.test.yaml', 'same'],
+    ]);
+    const merged = await h.consolidate(
+      root,
+      history.map((r) => r.outDir),
+    );
+    expect(merged.consolidated).toBe(true);
+    expect(merged.totals.tests).toBe(2);
+    await h.openReport(root, merged.outDir, 'html');
+    expect(opened[0]).toMatch(/report\.html$/);
+    await expect(h.screenshot(root, join(root, 'tests', 'a', 'Pass.test.yaml'))).rejects.toThrow(
+      /results/,
+    );
+    await expect(h.start(root, { ...base, tests: [], title: 'x' })).rejects.toThrow(/Nothing/);
+  });
+
+  it('debug: breakpoint, variables, edit and continue, stop', async () => {
+    const root = await project();
+    const { h, events, docs } = host();
+    const info = await h.start(root, {
+      ...base,
+      debug: true,
+      breakpoints: ['s_p2'],
+      tests: ['tests/a/Pass.test.yaml', 'tests/a/Fail.test.yaml'],
+      title: 'debug',
+    });
+    await expect.poll(() => h.variables(info.runId)).not.toBeNull();
+    expect(events.find((e) => e.kind === 'paused')).toMatchObject({
+      info: { stepId: 's_p2', reason: 'breakpoint' },
+    });
+    expect(h.variables(info.runId)).toContainEqual({
+      name: 'Shared',
+      scope: 'run',
+      value: 'from-pass',
+    });
+    // Edit the paused step in the open test (unsaved), then apply it to the run.
+    await docs.open(root, 'tests/a/Pass.test.yaml');
+    await docs.apply(root, 'tests/a/Pass.test.yaml', {
+      kind: 'replace',
+      id: 's_p2',
+      step: sv('s_p2', 'B', 'edited'),
+    });
+    await docs.apply(root, 'tests/a/Pass.test.yaml', {
+      kind: 'replace',
+      id: 's_p1',
+      step: sv('s_p1', 'Shared', 'changed', 'run'),
+    });
+    const r = await h.applyEdits(info.runId);
+    expect(r.applied).toEqual(['s_p2']);
+    expect(r.refused[0]).toMatchObject({
+      stepId: 's_p1',
+      reason: expect.stringMatching(/already ran/),
+    });
+    h.setVariable(info.runId, 'Extra', 'x');
+    h.debug(info.runId, { kind: 'stepOver' });
+    await expect.poll(() => h.variables(info.runId)?.length ?? 0).toBeGreaterThan(0);
+    await h.stop(info.runId);
+    const report = await h.wait(info.runId);
+    expect(report?.status).toBe('stopped');
+    expect(report?.tests[0]?.variables).toMatchObject({ B: 'edited', Extra: 'x' });
+    expect(report?.tests[1]?.stopped).toBe(true);
+    expect(report?.tests[1]?.steps[0]?.note).toBe('Not run: the run was stopped');
+  });
+
+  it('step back re-runs the test and pauses at the step before', async () => {
+    const root = await project();
+    const { h, events } = host();
+    const info = await h.start(root, {
+      ...base,
+      debug: true,
+      breakpoints: ['s_p2'],
+      tests: ['tests/a/Pass.test.yaml'],
+      title: 'debug',
+    });
+    await expect.poll(() => h.variables(info.runId)).not.toBeNull();
+    const back = await h.stepBack(info.runId);
+    expect(back.title).toBe('Step back · tests/a/Pass.test.yaml');
+    await expect.poll(() => h.variables(back.runId)).not.toBeNull();
+    expect(
+      events.filter((e) => e.runId === back.runId && e.kind === 'paused').at(-1),
+    ).toMatchObject({
+      info: { stepId: 's_p1', reason: 'runTo' },
+    });
+    expect((await h.wait(info.runId))?.status).toBe('stopped');
+    await h.stop(back.runId);
+    await h.wait(back.runId);
+  });
+});

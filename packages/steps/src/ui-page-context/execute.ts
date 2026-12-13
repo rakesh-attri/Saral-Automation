@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { id15, lightningIdle, type RunContext, type StepExecutor } from '@saral/engine';
-import { activeScope } from '@saral/locators';
+import { activeScope, findFrame, poSurface, poUrlMatches } from '@saral/locators';
 import type { PageContext, UiPageContextStep } from '@saral/model';
 import { openTarget, type UrlTarget } from '../ui-navigate/execute';
 import { describe, describePage, schema } from './schema';
@@ -39,6 +39,8 @@ export function urlMatches(p: PageContext, url: string, modalOpen: boolean): boo
     case 'sfApp':
       return /\/lightning\//.test(path);
     case 'vf':
+      // A Visualforce tab in Lightning shows the page in a frame: checked by the frame, not the URL.
+      if (/^\/lightning\/(n|r|o)\//.test(path)) return null;
       return p.page ? new RegExp(`/apex/${esc(p.page)}\\b`, 'i').test(path) : /\/apex\//.test(path);
     case 'community':
       return /\/s\//.test(path);
@@ -180,6 +182,25 @@ export const uiPageContext: StepExecutor<UiPageContextStep> = {
     await navigateIfNeeded(step, ctx, page);
     if (step.page.consoleTab) await focusConsoleTab(page, step.page.consoleTab, ctx);
     await waitForPage(page, step.page, ctx.settings.actionTimeoutMs);
+    if (step.page.kind === 'pageObject' && step.page.pageObject) {
+      // Page object page: its URL rule, and its frame when it lives in one.
+      const po = await ctx.pageObject(step.page.pageObject.path);
+      const deadline = Date.now() + ctx.settings.actionTimeoutMs;
+      while (!poUrlMatches(po, page)) {
+        if (Date.now() > deadline)
+          throw new Error(
+            `Expected page object ${po.name} (URL ${po.url ?? ''}) but the browser is on ${new URL(page.url()).pathname}`,
+          );
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (po.frame) await poSurface(page, po, Math.max(1000, deadline - Date.now()));
+    }
+    if (
+      step.page.kind === 'vf' &&
+      step.page.page &&
+      /^\/lightning\//.test(new URL(page.url()).pathname)
+    )
+      await findFrame(page, { url: `/apex/${step.page.page}` }, ctx.settings.actionTimeoutMs);
     const rec = RECORD_URL.exec(new URL(page.url()).pathname);
     if (rec?.[2]) ctx.setVar('RecordId', rec[2]);
     await lightningIdle(page, { timeoutMs: 15_000 });

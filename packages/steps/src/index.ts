@@ -17,6 +17,7 @@ import { uiDialog } from './ui-dialog/execute';
 import { uiNavigate } from './ui-navigate/execute';
 import { uiPageContext } from './ui-page-context/execute';
 import { uiCloseTabs } from './ui-close-tabs/execute';
+import { uiConsoleTab } from './ui-console-tab/execute';
 import { uiWindow } from './ui-window/execute';
 import { uiPageMessage } from './ui-page-message/execute';
 import { waitUntil } from './wait-until/execute';
@@ -62,6 +63,7 @@ export {
   uiPageMessage,
   uiWindow,
   uiCloseTabs,
+  uiConsoleTab,
   ifStep,
   elseIfStep,
   elseStep,
@@ -112,6 +114,7 @@ export function builtinRegistry(): ExecutorRegistry {
     .register(sleep)
     .register(uiDialog)
     .register(uiCloseTabs)
+    .register(uiConsoleTab)
     .register(uiWindow)
     .register(uiPageMessage)
     .register(waitUntil)

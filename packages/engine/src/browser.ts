@@ -15,6 +15,19 @@ export interface LaunchOptions {
   timeoutMs?: number;
   /** Record a video of every page into this folder. */
   videoDir?: string;
+  /** Browser options, proxy and remote grid (plans, project, CLI). */
+  extras?: LaunchExtras | undefined;
+}
+
+/** Browser options, proxy and remote grid, already resolved (secrets read). */
+export interface LaunchExtras {
+  args?: string[];
+  prefs?: Record<string, string | number | boolean>;
+  viewport?: { width: number; height: number };
+  slowMoMs?: number;
+  proxy?: { server: string; bypass?: string; username?: string; password?: string };
+  /** Remote browser: a Playwright WebSocket endpoint, or Chromium over CDP (Selenium Grid 4). */
+  remote?: { protocol: 'playwright' | 'cdp'; endpoint: string; headers?: Record<string, string> };
 }
 
 export interface LoggedInBrowser {
@@ -93,21 +106,47 @@ export async function launchPersistent(opts: {
   browser?: BrowserName | undefined;
   headless?: boolean | undefined;
   videoDir?: string | undefined;
+  extras?: LaunchExtras | undefined;
 }): Promise<BrowserContext> {
   const { type, channel } = browserEngine(opts.browser);
+  const x = opts.extras ?? {};
+  const headless = opts.headless ?? false;
+  const viewport = x.viewport ?? (headless ? HEADLESS_VIEWPORT : null);
+  const video = opts.videoDir
+    ? { recordVideo: { dir: opts.videoDir, size: { ...(x.viewport ?? HEADLESS_VIEWPORT) } } }
+    : {};
+  const proxy = x.proxy ? { proxy: x.proxy } : {};
+  if (x.remote) {
+    // Remote grid / cloud service: a fresh context on the remote browser (no local profile).
+    const remote =
+      x.remote.protocol === 'cdp'
+        ? await chromium.connectOverCDP(x.remote.endpoint, { headers: x.remote.headers ?? {} })
+        : await type.connect(x.remote.endpoint, { headers: x.remote.headers ?? {} });
+    const context = await remote.newContext({
+      viewport: viewport ?? HEADLESS_VIEWPORT,
+      ...video,
+      ...proxy,
+    });
+    context.on('close', () => void remote.close().catch(() => undefined));
+    return context;
+  }
   try {
-    const headless = opts.headless ?? false;
+    const debug = debugPortArgs(opts.browser).args ?? [];
+    const args = [...debug, ...(x.args ?? [])];
     return await type.launchPersistentContext(opts.userDataDir, {
       headless,
       // Headed: the real window. Headless: one fixed size for every browser. Their own defaults
       // differ (Chrome 758, Edge 750, Firefox 1366 wide) and narrow ones fall below Lightning's
       // 768 px breakpoint, where pages render differently (lazy sections, folded tabs).
-      viewport: headless ? HEADLESS_VIEWPORT : null,
+      viewport,
       ...(channel ? { channel } : {}),
-      ...(opts.videoDir
-        ? { recordVideo: { dir: opts.videoDir, size: { ...HEADLESS_VIEWPORT } } }
+      ...video,
+      ...proxy,
+      ...(args.length ? { args } : {}),
+      ...(x.prefs && Object.keys(x.prefs).length && type === firefox
+        ? { firefoxUserPrefs: x.prefs }
         : {}),
-      ...debugPortArgs(opts.browser),
+      ...(x.slowMoMs ? { slowMo: x.slowMoMs } : {}),
     });
   } catch (e) {
     const msg = (e as Error).message;

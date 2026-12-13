@@ -14,7 +14,7 @@ import {
   type TestCase,
   type VariableScope,
 } from '@saral/model';
-import { browserFromEnv, type LoggedInBrowser } from './browser';
+import { browserFromEnv, type LaunchExtras, type LoggedInBrowser } from './browser';
 import { runCall } from './call';
 import { RunContext, SessionPool, type RunEvent, type RunSettings } from './context';
 import { loadRows, type DataRow } from './data';
@@ -77,6 +77,12 @@ export interface RunOptions {
   sessions?: SessionStore | false;
   /** Run and folder scopes shared with the other tests of the run. */
   shared?: SharedScopes;
+  /** Browser options, proxy, remote grid. */
+  launch?: LaunchExtras;
+  /** Parallel workers: run only the data rows `i` with `i % count === index` (0-based). */
+  rowShard?: { index: number; count: number };
+  /** Test Instance row filter, combined with the data source's own filter. */
+  rowFilter?: string;
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
@@ -109,6 +115,7 @@ export async function runTestCase(
     ...(opts.userDataDir ? { userDataDir: opts.userDataDir } : {}),
     trace: opts.trace ?? 'off',
     video: opts.video ?? 'off',
+    ...(opts.launch ? { launch: opts.launch } : {}),
   };
   const secrets = opts.secrets ?? defaultSecretStore();
   // Session reuse is off for an embedding browser (Saral Recorder) and when asked.
@@ -282,32 +289,39 @@ export async function runDataDriven(
   const rows = await loadRows(
     opts.projectRoot,
     data,
-    data.filter
+    data.filter || opts.rowFilter
       ? (row: DataRow) =>
-          truthy(
-            evaluate(data.filter ?? '', {
-              lookup: (n) => {
-                const key = Object.keys(row).find((k) => k.toLowerCase() === n.toLowerCase());
-                return key !== undefined ? row[key] : envVars[n];
-              },
-              testName: test.name,
-              environment: opts.environment ?? null,
-              testPath: null,
-              now: () => new Date(),
-              env: process.env,
-              ...(opts.functions ? { functions: opts.functions } : {}),
-            }),
+          [data.filter, opts.rowFilter].every(
+            (f) =>
+              !f ||
+              truthy(
+                evaluate(f, {
+                  lookup: (n) => {
+                    const key = Object.keys(row).find((k) => k.toLowerCase() === n.toLowerCase());
+                    return key !== undefined ? row[key] : envVars[n];
+                  },
+                  testName: test.name,
+                  environment: opts.environment ?? null,
+                  testPath: null,
+                  now: () => new Date(),
+                  env: process.env,
+                  ...(opts.functions ? { functions: opts.functions } : {}),
+                }),
+              ),
           )
       : undefined,
   );
+  const shard = opts.rowShard;
+  const numbered = rows
+    .map((row, i) => ({ row, n: i + 1 }))
+    .filter((r) => !shard || (r.n - 1) % shard.count === shard.index);
   const shared = data.session === 'shared' ? (opts.pool ?? new SessionPool()) : null;
   const unStop = shared && !opts.pool ? opts.control?.onStop(() => shared.close()) : undefined;
   const rowResults: RowResult[] = [];
   const rowRecordIds: string[] = [];
   const steps: StepResult[] = [];
   try {
-    for (const [i, row] of rows.entries()) {
-      const n = i + 1;
+    for (const { row, n } of numbered) {
       if (opts.control?.stopped) break;
       opts.onEvent?.({ kind: 'log', message: `data row ${n} of ${rows.length}` });
       const r = await runTestCase(test, {
@@ -372,11 +386,11 @@ export async function runDataDriven(
     ...(videos.length ? { videos } : {}),
     ...(opts.control?.stopped ? { stopped: true } : {}),
     rows: rowResults,
-    ...(rows.length === 0
+    ...(rows.length === 0 && !shard
       ? { error: { name: 'NoDataRows', message: `${data.file}: no rows to run` } }
       : {}),
   };
-  if (rows.length === 0) result.status = 'failed';
+  if (rows.length === 0 && !shard) result.status = 'failed';
   await writeFile(join(outDir, 'result.json'), JSON.stringify(result, null, 2));
   return result;
 }

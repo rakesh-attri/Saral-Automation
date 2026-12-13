@@ -20,7 +20,11 @@ describe('TestPlanSchema (M11)', () => {
           setup: ['tests/setup/Login.test.yaml'],
           tests: [
             'tests/lead/*.test.yaml',
-            { test: 'tests/lead/CreateLead.test.yaml', name: 'IN rows', rows: "{row.Country} == 'IN'" },
+            {
+              test: 'tests/lead/CreateLead.test.yaml',
+              name: 'IN rows',
+              rows: "{row.Country} == 'IN'",
+            },
           ],
           folders: [{ name: 'Sub', tests: ['tests/x.test.yaml'] }],
         },
@@ -32,12 +36,18 @@ describe('TestPlanSchema (M11)', () => {
 
   it('needs include or folders, and rejects unknown keys', () => {
     expect(TestPlanSchema.safeParse({ name: 'x' }).success).toBe(false);
-    expect(TestPlanSchema.safeParse({ name: 'x', include: ['a'], parallel: 2 }).success).toBe(false);
+    expect(TestPlanSchema.safeParse({ name: 'x', include: ['a'], parallel: 2 }).success).toBe(
+      false,
+    );
   });
 
   it('proxy profiles: http / socks / pac and their file kind', () => {
-    expect(ProxyProfileSchema.parse({ name: 'corp', kind: 'http', server: 'http://p:8080' }).kind).toBe('http');
-    expect(ProxyProfileSchema.safeParse({ name: 'x', kind: 'pac', pacUrl: 'nope' }).success).toBe(false);
+    expect(
+      ProxyProfileSchema.parse({ name: 'corp', kind: 'http', server: 'http://p:8080' }).kind,
+    ).toBe('http');
+    expect(ProxyProfileSchema.safeParse({ name: 'x', kind: 'pac', pacUrl: 'nope' }).success).toBe(
+      false,
+    );
     expect(kindOf('proxies/corp.yaml')).toBe('proxy');
   });
 });

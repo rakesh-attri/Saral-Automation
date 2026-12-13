@@ -72,6 +72,8 @@ function gridHandle(
   spec: GridSpec,
   describe: string,
   heading: () => Promise<string>,
+  /** Page or frame the table is on (the Next control is looked up there). */
+  surface?: Surface,
 ): TableHandle {
   const rows = () => root.locator(spec.row).filter({ visible: true });
   const columns = async (): Promise<string[]> => {
@@ -104,7 +106,7 @@ function gridHandle(
       const before = await rows().count();
       const firstBefore = before ? await cellText(rows().first()) : '';
       if (spec.next) {
-        const next = root.page().locator(spec.next).filter({ visible: true }).first();
+        const next = (surface ?? root.page()).locator(spec.next).filter({ visible: true }).first();
         if (!(await next.count()) || !(await next.isEnabled().catch(() => false))) return false;
         await next.click();
         for (let i = 0; i < 40; i++) {
@@ -232,6 +234,7 @@ export async function tableHandle(
       { row: t.row, header: t.header, cell: t.cell, columns: t.columns, next: t.next },
       `${po.name}.${t.name}`,
       async () => '',
+      m.surface,
     );
   }
   let relatedTried = false;

@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Dialog, Locator, Page } from 'playwright';
 import {
@@ -236,7 +236,7 @@ export class RunContext {
   readonly recordIds: Set<string>;
   /** Element the last UI step acted on (screenshot area `element`). */
   lastElement: Locator | null = null;
-  private readonly poCache = new Map<string, Promise<PageObject>>();
+  private readonly poCache = new Map<string, { mtime: number; po: Promise<PageObject> }>();
   private unStop: (() => void) | null = null;
 
   constructor(init: ContextInit) {
@@ -511,17 +511,19 @@ export class RunContext {
     return s.browser;
   }
 
-  /** A Page object by project path, validated; cached for the run. */
-  pageObject(path: string): Promise<PageObject> {
-    let p = this.poCache.get(path);
-    if (!p) {
-      p = this.init.pageObjects
-        ? this.init.pageObjects(path)
-        : loadFile(this.projectRoot, path, 'pageObject');
-      p.catch(() => this.poCache.delete(path));
-      this.poCache.set(path, p);
-    }
-    return p;
+  /**
+   * A Page object by project path, validated; cached until the file changes (the Saral Recorder
+   * adds elements while its session runs).
+   */
+  async pageObject(path: string): Promise<PageObject> {
+    if (this.init.pageObjects) return this.init.pageObjects(path);
+    const mtime = (await stat(join(this.projectRoot, path)).catch(() => null))?.mtimeMs ?? 0;
+    const hit = this.poCache.get(path);
+    if (hit && hit.mtime === mtime) return hit.po;
+    const po = loadFile(this.projectRoot, path, 'pageObject');
+    po.catch(() => this.poCache.delete(path));
+    this.poCache.set(path, { mtime, po });
+    return po;
   }
 
   /** Whether the connection is a Web connection (no Salesforce API or metadata). */

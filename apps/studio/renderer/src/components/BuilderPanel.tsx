@@ -25,7 +25,7 @@ import {
   WaitsSection,
 } from './sections/ActionSections';
 import { RowScopeSection, isTableStep } from './sections/RowScope';
-import { PoElementForm } from './PoElementForm';
+import { PoElementForm, isInput } from './PoElementForm';
 
 /** Re-run Step: an existing `ui.action` step loaded into the side panel. */
 export interface ExistingStep {
@@ -297,7 +297,7 @@ export function BuilderPanel({
                 const edits = editsFromDraft({
                   ...draft,
                   target: { kind: 'poField', pageObject: { path, element: element.name } },
-                  interaction: draft.value !== null ? 'set' : 'click',
+                  interaction: isInput(draft) ? 'set' : 'click',
                 });
                 if (edits) setStep(UiActionStepSchema.parse(stepFromEdits(edits)));
                 setStatus({ text: `Saved ${element.name} to ${path}` });

@@ -13,6 +13,11 @@ export function suggestPoPath(d: DraftStep): string {
   return `pageobjects/${name.charAt(0).toUpperCase()}${name.slice(1)}.po.yaml`;
 }
 
+/** Whether the unknown element is a control a value is set into (input, select, textarea). */
+export const isInput = (d: DraftStep): boolean =>
+  d.value !== null ||
+  (d.target.kind === 'unknown' && /^(input|select|textarea)\b/.test(d.target.description));
+
 const VALUE_TYPES: PoElement['valueType'][] = [
   'text',
   'number',
@@ -40,7 +45,11 @@ export function PoElementForm({
   const [path, setPath] = useState(() => suggestPoPath(draft));
   const [name, setName] = useState(draft.poName || 'element1');
   const [valueType, setValueType] = useState<PoElement['valueType']>(
-    draft.value !== null ? 'text' : 'button',
+    !isInput(draft)
+      ? 'button'
+      : draft.target.kind === 'unknown' && draft.target.description.startsWith('select')
+        ? 'select'
+        : 'text',
   );
   const [locators, setLocators] = useState<PoLocator[]>(
     draft.poCandidates.length ? draft.poCandidates : [{ kind: 'css', value: '' }],

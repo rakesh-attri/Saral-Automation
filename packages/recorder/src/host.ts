@@ -38,7 +38,12 @@ export async function attachRecorder(
       onInvalid?.(new Error(`Invalid capture: ${parsed.error.message}`));
       return;
     }
-    await onCapture(parsed.data, source.frame);
+    // A cross-origin frame (Visualforce in Lightning) cannot read the top URL: it reported its
+    // own. The binding knows the page, so the capture gets the real top URL.
+    const data = parsed.data;
+    const top = source.page.mainFrame();
+    if (source.frame !== top && data.url === data.frameUrl) data.url = top.url();
+    await onCapture(data, source.frame);
   });
   await context.exposeBinding('__saralWarn', (_source, message: unknown) => {
     if (typeof message === 'string') onWarning?.(message.slice(0, 500));
@@ -93,7 +98,7 @@ export async function recordViaMenu(
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     await target.scrollIntoViewIfNeeded();
-    await target.click({ button: 'right' });
+    await target.click({ button: 'right', timeout: 20_000 });
     // The recorder's menu opens in the frame that holds the element (Setup pages, Visualforce).
     const handle = await target.elementHandle();
     const frame = (await handle?.ownerFrame()) ?? target.page();

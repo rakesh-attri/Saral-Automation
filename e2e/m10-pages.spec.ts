@@ -359,6 +359,13 @@ test('Row Scope on a Lead list view and a related list, table asserts, Lead appr
           row: { where: [{ column: 'Name', value: `M10 Row ${tag} A` }] },
         }),
         act('s_r07', { kind: 'sfButton', name: 'Delete' }, { interaction: 'click' }),
+        {
+          id: 's_r07b',
+          type: 'ui.pageMessage',
+          source: 'toast',
+          op: 'contains',
+          expected: 'was deleted',
+        },
       ]),
       {
         id: 's_r08',

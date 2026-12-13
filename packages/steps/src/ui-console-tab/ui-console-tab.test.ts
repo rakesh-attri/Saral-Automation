@@ -10,7 +10,7 @@ describe('Console Tab', () => {
       type: 'ui.consoleTab',
       connection: 'A',
       action: 'switch',
-      label: 'Acme',
+      tab: 'Acme',
     });
     expect(s.subtab).toBe(false);
     expect(describeStep(s)).toBe('Switch to console tab "Acme"');

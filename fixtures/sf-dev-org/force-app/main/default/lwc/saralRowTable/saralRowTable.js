@@ -14,7 +14,10 @@ export default class SaralRowTable extends LightningElement {
 
   add() {
     if (!this.note) return;
-    this.rows = [...this.rows, { id: this.rows.length + 1, task: this.note, owner: 'Me', state: 'Open' }];
+    this.rows = [
+      ...this.rows,
+      { id: this.rows.length + 1, task: this.note, owner: 'Me', state: 'Open' },
+    ];
     this.note = '';
   }
 }

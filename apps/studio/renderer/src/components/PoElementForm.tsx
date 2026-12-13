@@ -54,7 +54,7 @@ export function PoElementForm({
   const [locators, setLocators] = useState<PoLocator[]>(
     draft.poCandidates.length ? draft.poCandidates : [{ kind: 'css', value: '' }],
   );
-  const [counts, setCounts] = useState<(number | null)[] | undefined>(undefined);
+  const [counts, setCounts] = useState<(number | null)[]>([]);
   const [known, setKnown] = useState<{ path: string; name: string }[]>([]);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   useEffect(() => {
@@ -142,7 +142,7 @@ export function PoElementForm({
         counts={counts}
         onChange={(l) => {
           setLocators(l);
-          setCounts(undefined);
+          setCounts([]);
         }}
       />
       <button type="button" onClick={() => void test()}>

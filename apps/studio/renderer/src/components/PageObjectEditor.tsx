@@ -331,7 +331,15 @@ export function PageObjectEditor({ root, path, onFindUsages, onRenamed }: Props)
         if (r.path === path) return window.saral.readPageObject(root, path).then(load);
         return undefined;
       })
-      .catch((e: unknown) => setMessage({ text: String((e as Error).message ?? e), error: true }));
+      .catch((e: unknown) =>
+        setMessage({
+          text: String((e as Error).message ?? e).replace(
+            /^Error invoking remote method '[^']+': (Error: )?/,
+            '',
+          ),
+          error: true,
+        }),
+      );
 
   return (
     <section className="po-editor" aria-label="Page object editor">

@@ -710,7 +710,7 @@ export function defaultStep(
     'ui.pageMessage': { source: 'toast', op: 'contains', expected: 'was created' },
     'ui.window': { action: 'newest' },
     'ui.closeTabs': { connection, scope: 'all' },
-    'ui.consoleTab': { connection, action: 'switch', label: 'Home' },
+    'ui.consoleTab': { connection, action: 'switch', tab: 'Home' },
     if: { condition: '{myVariable}', steps: [] },
     elseIf: { condition: '{myVariable}', steps: [] },
     else: { steps: [] },

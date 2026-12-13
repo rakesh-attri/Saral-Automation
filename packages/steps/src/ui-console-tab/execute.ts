@@ -42,12 +42,12 @@ export const uiConsoleTab: StepExecutor<UiConsoleTabStep> = {
       ctx.log(`open ${step.subtab ? 'sub-tab' : 'tab'} ${target.pathname}${target.search}`);
       await page.goto(target.toString(), { timeout, waitUntil: 'domcontentloaded' });
       await lightningIdle(page, { timeoutMs: timeout });
-      if (step.label) {
-        const label = ctx.text(step.label);
+      if (step.tab) {
+        const label = ctx.text(step.tab);
         await tabItems(page, step.subtab, label).first().waitFor({ timeout });
       }
     } else {
-      const label = ctx.text(step.label ?? '');
+      const label = ctx.text(step.tab ?? '');
       const item = tabItems(page, step.subtab, label);
       await item.first().waitFor({ timeout });
       if ((await item.count()) > 1)

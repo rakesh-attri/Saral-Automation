@@ -489,7 +489,7 @@ export const UiConsoleTabStepSchema = z
      */
     action: z.enum(['open', 'switch', 'close']),
     /** Tab label (open: optional check; switch / close: which tab). Expression. */
-    label: z.string().min(1).meta({ title: 'Tab label' }).optional(),
+    tab: z.string().min(1).meta({ title: 'Tab label' }).optional(),
     /** Record id to open (expression). */
     record: z
       .string()
@@ -500,8 +500,8 @@ export const UiConsoleTabStepSchema = z
     ...common,
     waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 20000 }),
   })
-  .refine((s) => (s.action === 'open' ? s.record !== undefined : s.label !== undefined), {
-    message: 'open needs a record; switch and close need a label',
+  .refine((s) => (s.action === 'open' ? s.record !== undefined : s.tab !== undefined), {
+    message: 'open needs a record; switch and close need a tab label',
   });
 export type UiConsoleTabStep = z.infer<typeof UiConsoleTabStepSchema>;
 

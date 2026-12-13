@@ -53,7 +53,7 @@ my-project/
 ├─ environments/uat.yaml        connection refs, variables per env
 ├─ connections/*.yaml           connection definitions (secrets stored in OS keychain, never in files)
 ├─ tests/**/*.test.yaml         test cases
-├─ pageobjects/**/*.po.ts       page objects for non-metadata pages
+├─ pageobjects/**/*.po.yaml     page objects for non-metadata pages (declarative, zod-validated)
 ├─ data/                        xlsx / csv / json for data-driven runs
 ├─ plans/*.plan.yaml            test plans (folders of tests + tags + env + parallelism)
 └─ .saral/cache/<org-id>.db     metadata cache (git-ignored)
@@ -84,6 +84,8 @@ my-project/
       waits: { before: auto, after: auto, timeoutMs: 30000 }
       options: { screenshot: onFailure, continueOnFail: false, retries: inherit, disabled: false }
 ```
+
+**Page objects (decided 2026-12-13, M10):** page objects are declarative YAML files (`*.po.yaml`, `PageObjectSchema` in `packages/model`), not TypeScript, so Studio can edit them in a form and source view, refactor them (rename / move with every reference) and list their usages. Each element has ranked locators (`id`, `label`, `text`, `css`, `xpath`, `js`, `shadowPath`); a `js` locator is a script string evaluated only inside the browser page. Page objects never contain code that runs in Studio or the Engine. User-written code (custom step types, M13) will live in separate, clearly marked code files, never in page objects.
 
 **Key design rule:** steps store a *semantic reference* (object + field API name + page context), not an XPath. The locator package resolves it to DOM at run time. This is what makes tests survive layout moves, Classic↔Lightning, Dynamic Forms, etc.
 

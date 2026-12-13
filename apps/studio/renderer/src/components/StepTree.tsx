@@ -49,6 +49,11 @@ function describeTarget(t: Target): string {
   }
 }
 
+const describeRow = (s: Extract<Step, { type: 'ui.action' }>): string =>
+  !s.row
+    ? ''
+    : ` row ${s.row.where?.length ? `where ${s.row.where.map((w) => `${w.column} = "${w.value}"`).join(' and ')}` : (s.row.index ?? '')}${s.row.cell ? ` · ${s.row.cell}` : ''}`;
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function describeStep(s: Step): string {
@@ -58,7 +63,7 @@ export function describeStep(s: Step): string {
     case 'group':
       return `Group: ${s.name}`;
     case 'ui.action': {
-      const target = describeTarget(s.target);
+      const target = describeTarget(s.target) + describeRow(s);
       if (s.value) return `${cap(s.interaction)} ${target} = "${s.value.expr}"`;
       if (s.assertion)
         return `${cap(s.interaction)} ${target} ${s.assertion.op}${s.assertion.expected !== undefined ? ` "${s.assertion.expected}"` : ''}`;
@@ -121,6 +126,10 @@ export function describeStep(s: Step): string {
       return `Write Excel ${s.file} [${s.sheet}] (${s.mode})`;
     case 'readFile':
       return `Read file ${s.source}`;
+    case 'ui.consoleTab':
+      return s.action === 'open'
+        ? `Open console ${s.subtab ? 'sub-tab' : 'tab'} for ${s.record ?? ''}`
+        : `${s.action === 'switch' ? 'Switch to' : 'Close'} console ${s.subtab ? 'sub-tab' : 'tab'} "${s.tab ?? ''}"`;
     case 'listCompare':
       return `List Compare ${s.actual} with ${s.expected}`;
     default:

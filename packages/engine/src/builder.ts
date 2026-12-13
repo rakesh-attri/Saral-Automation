@@ -209,6 +209,7 @@ export class BuilderSession {
             return;
           }
           const page = frame.page();
+          if (self) self.lastCapturePage = page;
           const c = (await self?.withObject(capture)) ?? capture;
           const draft = await interpret(c, { metadata: opts.metadata, page });
           opts.onDraft(draft, capture);
@@ -402,9 +403,13 @@ export class BuilderSession {
     await this.recorder.setRecordClicks(on);
   }
 
+  /** Page of the last right-click capture: the tab the user is recording in. */
+  lastCapturePage: Page | null = null;
+
   get page() {
-    // The most recently opened page is the one the user works in.
-    const pages = this.browser.context.pages();
+    if (this.lastCapturePage && !this.lastCapturePage.isClosed()) return this.lastCapturePage;
+    // Else the most recently opened web page (blank tabs do not count).
+    const pages = this.browser.context.pages().filter((p) => /^https?:/.test(p.url()));
     return pages[pages.length - 1] ?? this.browser.page;
   }
 

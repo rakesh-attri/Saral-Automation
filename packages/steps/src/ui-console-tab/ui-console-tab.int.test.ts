@@ -24,13 +24,13 @@ describe('Console Tab', () => {
   it('switches workspace tabs and sub-tabs by label and closes one', async () => {
     await b.page.setContent(CONSOLE);
     const r = await runInPage(b.page, [
-      { id: 's_1', type: 'ui.consoleTab', connection: 'Local', action: 'switch', label: 'Other' },
+      { id: 's_1', type: 'ui.consoleTab', connection: 'Local', action: 'switch', tab: 'Other' },
       {
         id: 's_2',
         type: 'ui.consoleTab',
         connection: 'Local',
         action: 'switch',
-        label: 'Ann',
+        tab: 'Ann',
         subtab: true,
       },
       {
@@ -38,7 +38,7 @@ describe('Console Tab', () => {
         type: 'ui.consoleTab',
         connection: 'Local',
         action: 'close',
-        label: 'Ann',
+        tab: 'Ann',
         subtab: true,
       },
     ]);

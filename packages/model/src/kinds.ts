@@ -32,6 +32,7 @@ export function kindOf(relPath: string): FileKind | null {
   if (/^tests\/.+\.test\.ya?ml$/.test(p)) return 'test';
   if (/^plans\/[^/]+\.plan\.ya?ml$/.test(p)) return 'plan';
   if (/^pageobjects\/.+\.po\.ya?ml$/.test(p)) return 'pageObject';
+  if (/^proxies\/[^/]+\.ya?ml$/.test(p)) return 'proxy';
   if (/^data\/.+\.(xlsx|csv|json)$/.test(p)) return 'data';
   return null;
 }

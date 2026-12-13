@@ -23,7 +23,7 @@ describe('project fs', () => {
     const lead = p.tests['tests/lead/CreateLead.test.yaml'];
     expect(lead?.steps).toHaveLength(12);
     expect(lead?.steps.map((s) => s.type)).toContain('sf.delete');
-    expect(Object.keys(p.plans)).toEqual(['plans/smoke.plan.yaml']);
+    expect(Object.keys(p.plans)).toEqual(['plans/regression.plan.yaml', 'plans/smoke.plan.yaml']);
   });
 
   it('round-trips every sample file through save/load', async () => {

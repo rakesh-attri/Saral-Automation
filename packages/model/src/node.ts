@@ -8,6 +8,7 @@ import type { Project } from './schemas/project';
 import type { TestCase } from './schemas/testCase';
 import type { PageObject } from './schemas/pageObject';
 import type { TestPlan } from './schemas/testPlan';
+import type { ProxyProfile } from './schemas/proxy';
 import { ModelValidationError, parseYaml, toYaml } from './yaml';
 
 export interface ProjectFile {
@@ -24,6 +25,7 @@ export interface LoadedProject {
   tests: Record<string, TestCase>;
   plans: Record<string, TestPlan>;
   pageObjects: Record<string, PageObject>;
+  proxies: Record<string, ProxyProfile>;
   errors: ModelValidationError[];
 }
 
@@ -86,6 +88,7 @@ export async function loadProject(root: string): Promise<LoadedProject> {
     tests: {},
     plans: {},
     pageObjects: {},
+    proxies: {},
     errors: [],
   };
   for (const path of await walk(root)) {
@@ -111,6 +114,9 @@ export async function loadProject(root: string): Promise<LoadedProject> {
           break;
         case 'pageObject':
           result.pageObjects[path] = await loadFile(root, path, 'pageObject');
+          break;
+        case 'proxy':
+          result.proxies[path] = await loadFile(root, path, 'proxy');
           break;
         default:
           break;

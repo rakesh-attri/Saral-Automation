@@ -137,6 +137,33 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Browser** | `browser.name: chromium \| chrome \| edge \| firefox`, `browser.headless` in `saral.project.yaml` | Which browser the Engine and the Saral Recorder launch, and whether it shows a window (M7.5). The `SARAL_BROWSER` env var overrides it for a whole run (CI, cross-browser e2e). |
 | **Debug port** | `SARAL_DEBUG_PORT` env var | Test hook: opens a remote-debugging port on Chromium-family browsers so the Studio end-to-end tests can drive the Saral Recorder's browser like a user. Not for normal use. |
 
+## Test plans and CI
+
+| Term | Id / key | Meaning |
+|---|---|---|
+| **Test Plan** | `plans/<name>.plan.yaml`, `TestPlanSchema`, `saral run --plan <name>` | A named selection of tests with run settings (environment, browser, workers, retries, tags, SLAs, notifications). Run from Studio (*Run plan*) or the CLI (M11). |
+| **Plan Folder** | plan `folders: [{ name, tests, folders, settings }]` | A group inside a Test Plan. Its settings (environment, browser, retries) replace the plan's for the tests it holds; nested folders inherit (M11). |
+| **Test Instance** | plan folder `tests: [{ test, name?, settings?, rows? }]` | One entry of a test in a Plan Folder, with its own settings and data-row filter. The same test may appear as several instances (M11). |
+| **Plan setup / teardown** | plan or folder `setup`, `teardown` (test paths) | Tests run before the plan or folder's tests and after them; teardown always runs. A failed setup marks the folder's tests as not run (M11). |
+| **Test Cycle** | `cycles: { count, rerun: failed \| failedAndSkipped }`, `saral run --cycles` | One more pass of a finished plan run over the tests that failed (or failed and did not run). The Consolidated report shows each test's last result and its history (M11). |
+| **Consolidated report** | `consolidated.html`, `report.json` `cycles` | The report of a plan run across all its Test Cycles (M11). |
+| **Tag definition** | plan `tagDefinitions: { <tag>: { owner, area, description } }` | Who owns a tag and which functional area it covers; the report groups results by tag, owner and area (M11). |
+| **SLA** | plan `sla: { expectedMs, maxMs }` (plan, folder, tag definition) | Time a test is expected to take and must not exceed. A test over `maxMs` is flagged *SLA breach* in the report (does not fail the test) (M11). |
+| **Worker** | plan `workers`, `saral run --workers N`, `packages/engine/src/pool.ts` | One of N parallel runners in a run. Each has its own browser context; data rows of a data-driven test are shared out across workers (M11). |
+| **Retry override** | plan `retries`, `--retries`, `SARAL_RETRIES` | Number of times a failed test is run again inside the same run; replaces the step and test retry settings for the whole run (M11). |
+| **Watchdog** | `watchdog: { idleMs }`, `--watchdog` | Ends a test (and its browser) that sends no step events for `idleMs`; the test fails with *Stopped by watchdog* (M11). |
+| **Config precedence** | `resolveRunConfig` | Run settings come from CLI flags first, then `SARAL_*` env vars, then the plan, then `saral.project.yaml` (M11). |
+| **Browser options** | project / plan `browser.args`, `browser.prefs`, `browser.viewport`, `browser.channel` | Extra launch switches, Firefox prefs and window size (M11). |
+| **Proxy profile** | `proxies/<name>.yaml` (`ProxyProfileSchema`: `http \| socks \| pac`), plan / project `proxy` | Proxy the browser and the API calls use; *Test proxy* in Studio checks it can reach the login URL (M11). |
+| **Remote grid** | plan / project `grid: { kind: playwright \| selenium \| browserstack \| lambdatest \| saucelabs, url?, secretRef? }` | Runs the browser on a remote grid or cloud browser service instead of locally; keys come from the keychain or Secret env vars (M11). |
+| **Cache mode** | `--cache reuse \| refresh \| reload`, `--cache-dir` | How a CLI run uses the Metadata Cache: use as is, sync changed, or sync all before running (M11). |
+| **Notification** | plan `notify: { slack?: { webhookRef }, email?: { to, smtpRef } }` | Summary sent when a plan run finishes: Slack incoming webhook and/or SMTP email; webhook URL and SMTP password are secrets (M11). |
+| **Run trigger** | `saral serve --port --token-ref` | Small HTTP endpoint that starts a plan run on `POST /runs` with a bearer token (M11). |
+| **Saral CLI** | `saral run \| list \| validate (lint) \| sync-metadata \| serve` | Command-line runner for CI. Exit codes: 0 passed, 1 tests failed, 2 bad input or validation errors, 3 could not run (login, browser) (M11). |
+| **Docker image** | `docker/Dockerfile`, `saral-automation` | Linux image with the Saral CLI and its browsers, for CI (M11). |
+| **CI template** | `templates/ci/*` | Ready pipeline files for GitHub Actions, Azure Pipelines, Jenkins, GitLab CI, CircleCI and Bitbucket that run a plan and keep the HTML and JUnit reports (M11). |
+| **Git panel** | `GitPanel`, `git:*` IPC | Studio panel: clone a project, see file status in the explorer, stage, commit, push, pull and switch branch (M11). |
+
 ## Expression functions
 
 Added in M7.5 (the earlier ones are listed in the spec, section 7):

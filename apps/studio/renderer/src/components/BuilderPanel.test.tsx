@@ -43,6 +43,9 @@ const draft: DraftStep = {
   interaction: 'set',
   value: 'Open - Not Contacted',
   locatorCandidates: [{ strategy: 'selectionName', query: 'locator(x)', count: 1 }],
+  row: null,
+  poCandidates: [],
+  poName: '',
 };
 
 let add: ReturnType<typeof vi.fn>;
@@ -119,18 +122,54 @@ describe('BuilderPanel', () => {
     expect(add.mock.calls[0]?.[0]).toMatchObject({ run: false });
   });
 
-  it('explains unknown targets and shows the idle hint without a draft', () => {
+  it('saves an unknown element to a page object, then targets it, and shows the idle hint', async () => {
+    const counts = vi.fn().mockResolvedValue({ counts: [2, 1], errors: [null, null] });
+    const addEl = vi.fn().mockResolvedValue({});
+    Object.assign(window.saral, {
+      listPageObjects: vi
+        .fn()
+        .mockResolvedValue([{ path: 'pageobjects/Inv.po.yaml', name: 'Inv' }]),
+      builderTestPoLocators: counts,
+      addPoElement: addEl,
+    });
     const { rerender } = render(
       <BuilderPanel
         builder={builder}
-        draft={{ ...draft, target: { kind: 'unknown', description: 'div "x"' } }}
+        draft={{
+          ...draft,
+          pageContext: { kind: 'vf', page: 'Invoices', recordType: null },
+          target: { kind: 'unknown', description: 'input "Ref"' },
+          value: 'x',
+          poCandidates: [
+            { kind: 'css', value: 'input' },
+            { kind: 'id', value: 'ref' },
+          ],
+          poName: 'ref',
+        }}
         selectedStepId={null}
         onAdded={() => undefined}
         onClose={() => undefined}
       />,
     );
-    expect(screen.getByRole('status')).toHaveTextContent('Page object fields arrive in M10');
     expect(screen.getByRole('button', { name: 'Add & Run' })).toBeDisabled();
+    expect(screen.getByLabelText('Page object path')).toHaveValue('pageobjects/Invoices.po.yaml');
+    await waitFor(() => expect(screen.getByLabelText('Locator 2 matches')).toHaveTextContent('1'));
+    expect(counts).toHaveBeenCalledWith(
+      [
+        { kind: 'css', value: 'input' },
+        { kind: 'id', value: 'ref' },
+      ],
+      null,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save to page object' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add & Run' })).toBeEnabled());
+    expect(addEl).toHaveBeenCalledWith(
+      builder.root,
+      'pageobjects/Invoices.po.yaml',
+      expect.objectContaining({ name: 'ref', valueType: 'text' }),
+      null,
+    );
+    expect(screen.getByText(/Page object/)).toBeInTheDocument();
     rerender(
       <BuilderPanel
         key="idle"

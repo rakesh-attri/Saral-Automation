@@ -1,0 +1,152 @@
+import { useEffect, useState } from 'react';
+import type { PoElement, PoLocator } from '@saral/model';
+import type { DraftStep } from '@saral/recorder';
+import { LocatorList } from './PageObjectEditor';
+
+/** Default page-object path for a draft: the Visualforce page, the frame, or the site path. */
+export function suggestPoPath(d: DraftStep): string {
+  const base =
+    d.pageContext.page ??
+    d.frame?.url.split('/').filter(Boolean).pop() ??
+    (d.pageContext.kind === 'community' ? 'SitePage' : 'Page');
+  const name = base.replace(/[^A-Za-z0-9_]/g, '') || 'Page';
+  return `pageobjects/${name.charAt(0).toUpperCase()}${name.slice(1)}.po.yaml`;
+}
+
+const VALUE_TYPES: PoElement['valueType'][] = [
+  'text',
+  'number',
+  'checkbox',
+  'select',
+  'date',
+  'button',
+  'link',
+];
+
+/**
+ * New page-object element: the element is not a Salesforce field, so the Saral Recorder offers
+ * ranked locator candidates with a live match count (Test locator); Save to page object writes
+ * it into a new or existing page object and the step then targets it.
+ */
+export function PoElementForm({
+  root,
+  draft,
+  onSaved,
+}: {
+  root: string;
+  draft: DraftStep;
+  onSaved: (path: string, element: PoElement) => void;
+}) {
+  const [path, setPath] = useState(() => suggestPoPath(draft));
+  const [name, setName] = useState(draft.poName || 'element1');
+  const [valueType, setValueType] = useState<PoElement['valueType']>(
+    draft.value !== null ? 'text' : 'button',
+  );
+  const [locators, setLocators] = useState<PoLocator[]>(
+    draft.poCandidates.length ? draft.poCandidates : [{ kind: 'css', value: '' }],
+  );
+  const [counts, setCounts] = useState<(number | null)[] | undefined>(undefined);
+  const [known, setKnown] = useState<{ path: string; name: string }[]>([]);
+  const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
+  useEffect(() => {
+    window.saral.listPageObjects(root).then(setKnown, () => setKnown([]));
+  }, [root]);
+
+  const test = () =>
+    window.saral
+      .builderTestPoLocators(locators, draft.frame)
+      .then((r) => {
+        setCounts(r.counts);
+        const first = r.counts.findIndex((c) => c === 1);
+        setMsg(
+          first >= 0
+            ? { text: `Locator ${first + 1} matches exactly one element ✓` }
+            : { text: 'No locator matches exactly one element', error: true },
+        );
+      })
+      .catch((e: unknown) => setMsg({ text: String(e), error: true }));
+  // Count the candidates once when the form opens.
+  useEffect(() => {
+    void test();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const save = () => {
+    const element: PoElement = {
+      name,
+      locators: locators.filter((l) => (Array.isArray(l.value) ? l.value.length : l.value.trim())),
+      valueType,
+      waits: { before: 'auto', after: 'auto' },
+    };
+    return window.saral
+      .addPoElement(root, path, element, null)
+      .then(() => onSaved(path, element))
+      .catch((e: unknown) =>
+        setMsg({
+          text: String((e as Error).message ?? e).replace(
+            /^Error invoking remote method '[^']+': (Error: )?/,
+            '',
+          ),
+          error: true,
+        }),
+      );
+  };
+
+  return (
+    <fieldset className="po-new" aria-label="New page-object element">
+      <legend>New page-object element</legend>
+      <p className="muted">Not a Salesforce field: save it to a page object.</p>
+      <label>
+        Page object
+        <input
+          aria-label="Page object path"
+          list="po-paths"
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+        />
+        <datalist id="po-paths">
+          {known.map((k) => (
+            <option key={k.path} value={k.path}>
+              {k.name}
+            </option>
+          ))}
+        </datalist>
+      </label>
+      <label>
+        Element name{' '}
+        <input aria-label="Element name" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        Value type
+        <select
+          aria-label="Element value type"
+          value={valueType}
+          onChange={(e) => setValueType(e.target.value as PoElement['valueType'])}
+        >
+          {VALUE_TYPES.map((v) => (
+            <option key={v}>{v}</option>
+          ))}
+        </select>
+      </label>
+      <LocatorList
+        locators={locators}
+        counts={counts}
+        onChange={(l) => {
+          setLocators(l);
+          setCounts(undefined);
+        }}
+      />
+      <button type="button" onClick={() => void test()}>
+        Test locator
+      </button>{' '}
+      <button type="button" onClick={() => void save()}>
+        Save to page object
+      </button>
+      {msg && (
+        <p role="status" className={msg.error ? 'error' : 'muted'}>
+          {msg.text}
+        </p>
+      )}
+    </fieldset>
+  );
+}

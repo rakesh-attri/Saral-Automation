@@ -21,6 +21,7 @@ import { VariablesPanel } from '../components/VariablesPanel';
 import { ValidateProjectResults } from '../components/ValidateProject';
 import type { FileKind, ProjectProblem, Usage } from '@saral/model';
 import { DataFileViewer } from '../components/DataFileViewer';
+import { PageObjectEditor } from '../components/PageObjectEditor';
 import { UsageList } from '../components/MetadataExplorer';
 
 interface Props {
@@ -343,7 +344,11 @@ export function Workspace({ project, onClose, onReload }: Props) {
     window.saral
       .findUsages(
         project.root,
-        k === 'data' ? { kind: 'dataFile', path } : { kind: 'reusableTest', path },
+        k === 'data'
+          ? { kind: 'dataFile', path }
+          : k === 'pageObject'
+            ? { kind: 'pageObject', path }
+            : { kind: 'reusableTest', path },
       )
       .then(
         (list) => setUsages({ title: path, list }),
@@ -563,6 +568,37 @@ export function Workspace({ project, onClose, onReload }: Props) {
                 root={project.root}
                 path={selected}
                 onFindUsages={() => findFileUsages(selected, 'data')}
+              />
+            ) : selected && kind === 'pageObject' ? (
+              <PageObjectEditor
+                key={selected}
+                root={project.root}
+                path={selected}
+                onFindUsages={(path, element) => {
+                  const title = element ? `${path} · ${element}` : path;
+                  setUsages({ title, list: null });
+                  window.saral
+                    .findUsages(project.root, {
+                      kind: 'pageObject',
+                      path,
+                      ...(element ? { element } : {}),
+                    })
+                    .then(
+                      (list) => setUsages({ title, list }),
+                      (e: unknown) => {
+                        setUsages(null);
+                        setMessage({ text: String(e), error: true });
+                      },
+                    );
+                }}
+                onRenamed={(path, tests) => {
+                  void reload().then(() => {
+                    if (path !== selected) selectFile(path);
+                  });
+                  setMessage({
+                    text: `Page object ${path}: ${tests.length} test${tests.length === 1 ? '' : 's'} updated`,
+                  });
+                }}
               />
             ) : selected ? (
               <p className="muted">

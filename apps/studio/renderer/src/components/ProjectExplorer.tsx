@@ -308,17 +308,18 @@ export function ProjectExplorer(props: Props) {
                 Run
               </li>
             )}
-            {(menu.f.kind === 'test' || menu.f.kind === 'data') && onFindUsages && (
-              <li
-                role="menuitem"
-                onClick={() => {
-                  setMenu(null);
-                  onFindUsages(menu.f.path, menu.f.kind);
-                }}
-              >
-                Find Usages
-              </li>
-            )}
+            {(menu.f.kind === 'test' || menu.f.kind === 'data' || menu.f.kind === 'pageObject') &&
+              onFindUsages && (
+                <li
+                  role="menuitem"
+                  onClick={() => {
+                    setMenu(null);
+                    onFindUsages(menu.f.path, menu.f.kind);
+                  }}
+                >
+                  Find Usages
+                </li>
+              )}
             {props.onToggleFavourite && (
               <li
                 role="menuitem"

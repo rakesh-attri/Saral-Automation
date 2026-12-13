@@ -226,6 +226,9 @@ describe('Builder host', () => {
         interaction: 'click',
         value: null,
         locatorCandidates: [],
+        row: null,
+        poCandidates: [],
+        poName: '',
       }) as DraftStep;
     const recorded = () => events.filter((e) => e.kind === 'recorded').length;
     opts?.onRecordedClick?.(draft(list, 'New'), null);

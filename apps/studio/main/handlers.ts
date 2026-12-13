@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import { PASSWORD_SECRET_REF, PasswordVariableSchema, ReloadModeSchema } from '@saral/model';
+import {
+  PASSWORD_SECRET_REF,
+  PasswordVariableSchema,
+  PoElementSchema,
+  ReloadModeSchema,
+} from '@saral/model';
 import { createProject, isProjectDir } from '@saral/model/node';
 import type { AppInfo, IpcHandlers } from '../shared/ipc';
 import { readTest, snapshotProject } from './project';
@@ -11,6 +16,13 @@ import { createTest, saveTest } from './tests';
 import { createDocumentStore, type DocumentStore } from './documents';
 import { findProjectUsages } from './usages';
 import { validateProjectFiles } from './validate';
+import {
+  addPoElement,
+  listPageObjects,
+  readPageObject,
+  renamePageObject,
+  savePageObject,
+} from './pageObjects';
 import { previewData } from '@saral/engine';
 import { createRunHost, type RunHostDeps } from './runs';
 import type { RunDebugCommand, RunStartInput } from '../shared/ipc';
@@ -160,6 +172,14 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'builder:rerun': (input) => builder.rerun(input),
     'builder:variables': () => builder.variables(),
     'builder:testLocator': (target, page, frame) => builder.testLocator(target, page, frame),
+    'builder:testPoLocators': (locators, frame) => builder.testPoLocators(locators, frame),
+    'builder:addRequired': (page, selectedId) => builder.addRequired(page, selectedId),
+    'po:list': (root) => listPageObjects(root),
+    'po:read': (root, rel) => readPageObject(root, rel),
+    'po:save': (root, rel, value) => savePageObject(root, rel, value),
+    'po:addElement': (root, rel, element, name) =>
+      addPoElement(root, rel, PoElementSchema.parse(element), name ?? undefined),
+    'po:rename': (root, input) => renamePageObject(root, docs, input),
     'builder:refreshLocators': (target, page, frame) =>
       builder.refreshLocators(target, page, frame),
     'builder:acceptNav': (proposal, selectedId) => builder.acceptNav(proposal, selectedId),

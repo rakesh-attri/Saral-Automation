@@ -1,4 +1,4 @@
-import type { FieldMeta, LayoutMeta, LayoutMode, PicklistMeta } from '@saral/model';
+import type { FieldMeta, LayoutMeta, LayoutMode, PageObject, PicklistMeta } from '@saral/model';
 import type { Locator } from 'playwright';
 import type { Surface } from './frame';
 
@@ -32,6 +32,8 @@ export interface ResolveOptions {
   /** Overall time budget for the strategy chain (polls until one matches). Default 15 s. */
   timeoutMs?: number;
   pageObject?: PageObjectResolver;
+  /** The Page object a `poField` target names (loaded by the caller). */
+  pageObjectDef?: PageObject;
   /** Explicit label override (otherwise layout item label, then field label). */
   label?: string;
 }

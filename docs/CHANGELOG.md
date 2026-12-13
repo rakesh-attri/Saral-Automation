@@ -211,3 +211,7 @@
   - **edge**: 37 passed, 2 skipped. `m7-tree` failed once (a Save click timed out) and passed on rerun.
   - **firefox**: 23 passed, 17 skipped (Studio flows skip on Firefox).
   - **robustness**: 4 of 4 pass on every browser.
+
+## M9.5 — Studio QA pass (2026-12-13)
+- Studio flows (`e2e/studio/flows.spec.ts`) run end to end on chromium against `saral-dev` 3 times: 15/15 each, create project through report. No S1/S2 bugs; B05 did not recur (still on watch).
+- `replica/test-plan.md` now lists the M8–M9 cases (data-driven, Run, Debug, Reports); `replica/bugs.md` records the pass.

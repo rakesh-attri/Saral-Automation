@@ -1,4 +1,4 @@
-# Bugs: Studio flows, M0–M7.5
+# Bugs: Studio flows, M0–M9
 
 Found by `e2e/studio/flows.spec.ts` (real Studio window via Playwright `_electron`, Dev org `saral-dev`,
 chromium) on 2026-12-11. Plan: `replica/test-plan.md`.
@@ -8,12 +8,11 @@ workaround, or visibly wrong · S4 cosmetic.
 
 ## Open
 
-| ID  | Sev | Title                                                             | Status               |
-| --- | --- | ----------------------------------------------------------------- | -------------------- |
-| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch  |
-| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch  |
-| B05 | S3  | Studio selection jumped to another file during a debug run        | seen once — watch    |
-| B06 | S3  | Record ids missing in reports for ids like `00Qg…`                | fixed in `m9-runner` |
+| ID  | Sev | Title                                                             | Status              |
+| --- | --- | ----------------------------------------------------------------- | ------------------- |
+| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
+| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
+| B05 | S3  | Studio selection jumped to another file during a debug run        | watch — 0/3 on M9.5 |
 
 ## Fixed
 
@@ -24,8 +23,13 @@ workaround, or visibly wrong · S4 cosmetic.
 | B03 | S3  | Field search finds nothing until the object was opened once | this branch (see CHANGELOG) |
 | B04 | S3  | Clicking the only selected step deselects it                | this branch (see CHANGELOG) |
 | K03 | S3  | Edge: Studio flow F02-H1 captures Last Name as Lead Source  | `fix-k03` (see CHANGELOG)   |
+| B06 | S3  | Record ids missing in reports for ids like `00Qg…`          | `m9-runner`                 |
 
 No S1 or S2 bugs were found.
+
+**M9.5 pass (2026-12-13, master @ 17ded21, chromium, `saral-dev`):** the full chain — create project →
+connect → Sync Metadata → record with the Saral Recorder → data-driven → run → debug → report — ran 3
+times, 15/15 cases each (45/45). No new bugs. B05 did not recur (0/3 runs logged `[B05]`); keep watching.
 
 ---
 
@@ -113,7 +117,7 @@ The recorder is unchanged in M8; Studio flows ran on Edge for the first time in 
 Seen once in `M9 Debug` (Studio flows, chromium, 2026-12-12): after Debug started on
 `tests/m9/RunLeads.test.yaml`, the editor showed `connections/AdminDev.yaml` (opened as a new tab)
 while the run was paused, so the paused-step highlight was not visible. No code path that selects a
-file was found to run then; 2 later runs did not repeat it. The flow test logs `[B05]` and reselects
+file was found to run then; 2 later runs did not repeat it; on 2026-12-13 3 more full runs (M9.5) did not either. The flow test logs `[B05]` and reselects
 the test if it happens again.
 
 ### B06 · S3 · fixed · Record ids missing for ids whose 4th character is a letter

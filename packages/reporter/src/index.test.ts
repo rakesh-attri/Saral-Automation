@@ -10,6 +10,7 @@ import {
   failedTests,
   listRuns,
   renderHtml,
+  summarize,
   toCsv,
   toJUnit,
   writeReports,
@@ -188,5 +189,58 @@ describe('@saral/reporter', () => {
       ['r1', 'passed'],
     ]);
     expect(await listRuns(join(proj, 'nothing'))).toEqual([]);
+  });
+});
+
+describe('plan report groups (M11)', () => {
+  it('groups by tag, owner, area and folder, lists SLA breaches and cycles', () => {
+    const r: RunReport = {
+      ...report('p1', [
+        test('A', 'passed', {
+          tags: ['smoke'],
+          folder: 'Leads',
+          sla: { maxMs: 1000, breached: true, slow: true },
+        }),
+        test('B', 'failed', {
+          tags: ['smoke', 'slow'],
+          folder: 'Leads',
+          cycleHistory: ['failed', 'failed'],
+        }),
+        test('Login', 'passed', { phase: 'setup', folder: 'Leads' }),
+      ]),
+      plan: 'regression',
+      workers: 2,
+      tagDefinitions: { smoke: { owner: 'QA', area: 'Sales' } },
+      cycles: [
+        {
+          cycle: 1,
+          runId: 'a',
+          outDir: 'x',
+          tests: ['A', 'B'],
+          totals: { tests: 2, passed: 1, failed: 1, notRun: 0 },
+        },
+        {
+          cycle: 2,
+          runId: 'b',
+          outDir: 'y',
+          tests: ['B'],
+          totals: { tests: 1, passed: 0, failed: 1, notRun: 0 },
+        },
+      ],
+    };
+    const g = summarize(r);
+    expect(g.find((x) => x.by === 'tag' && x.key === 'smoke')).toMatchObject({
+      tests: 2,
+      passed: 1,
+      failed: 1,
+      slaBreaches: 1,
+    });
+    expect(g.find((x) => x.by === 'owner')).toMatchObject({ key: 'QA', tests: 2 });
+    expect(g.find((x) => x.by === 'folder')?.tests).toBe(2);
+    const html = renderHtml(r);
+    expect(html).toContain('SLA breach');
+    expect(html).toContain('Test cycles');
+    expect(html).toContain('2 workers');
+    expect(html).toContain('cycles: failed → failed');
   });
 });

@@ -145,7 +145,9 @@ export function renderHtml(report: RunReport, base = report.outDir): string {
 </div>
 <table aria-label="Run information"><tbody>
 <tr><th>Environment</th><td>${esc(report.environment ?? '(none)')}</td></tr>
-<tr><th>Browser</th><td>${esc(report.browser)}${report.headless ? ' (headless)' : ''}</td></tr>
+<tr><th>Browser</th><td>${esc(report.browser)}${report.headless ? ' (headless)' : ''}${
+    report.workers && report.workers > 1 ? ` · ${report.workers} workers` : ''
+  }</td></tr>${report.plan ? `<tr><th>Test plan</th><td>${esc(report.plan)}</td></tr>` : ''}
 <tr><th>Machine</th><td>${esc(report.host.os)} · Node ${esc(report.host.node)}</td></tr>
 <tr><th>Run id</th><td><code>${esc(report.runId)}</code>${
     report.mergedFrom?.length ? ` · consolidated from ${report.mergedFrom.map(esc).join(', ')}` : ''
@@ -159,13 +161,111 @@ ${report.tests
     const rows = x.rows
       ? `${x.rows.filter((r) => r.status === 'passed').length}/${x.rows.length}`
       : '';
-    return `<tr><td>${esc(x.name)} <span class="muted">${esc(relFile(x.file))}</span></td><td class="${st.replace(' ', '')}">${st}</td><td>${secs(x.durationMs)}</td><td>${rows}</td><td>${rf}</td></tr>`;
+    const extra = [
+      x.phase && x.phase !== 'test' ? x.phase : '',
+      x.instance ?? '',
+      x.attempts && x.attempts > 1 ? `${x.attempts} attempts` : '',
+      x.cycleHistory ? `cycles: ${x.cycleHistory.join(' → ')}` : '',
+    ]
+      .filter(Boolean)
+      .map((e) => ` <span class="muted">· ${esc(e)}</span>`)
+      .join('');
+    return `<tr><td>${esc(x.name)} <span class="muted">${esc(relFile(x.file))}</span>${extra}</td><td class="${st.replace(' ', '')}">${st}</td><td>${secs(x.durationMs)}</td><td>${rows}</td><td>${rf}</td></tr>`;
   })
   .join('')}
 </tbody></table></section>
+${groupsHtml(report)}
 <section aria-label="Results">
 ${report.tests.map((x) => testHtml(x, base, refusals[relFile(x.file)] ?? 0)).join('\n')}
 </section></main></body></html>`;
+}
+
+// ---- groups: tag, owner, area, SLA (M11) --------------------------------------------------
+
+export interface GroupRow {
+  by: 'tag' | 'owner' | 'area' | 'folder';
+  key: string;
+  tests: number;
+  passed: number;
+  failed: number;
+  notRun: number;
+  slaBreaches: number;
+}
+
+/** Results grouped by tag, tag owner, functional area and Plan Folder (plan tests only). */
+export function summarize(report: RunReport): GroupRow[] {
+  const defs = report.tagDefinitions ?? {};
+  const rows = new Map<string, GroupRow>();
+  const add = (by: GroupRow['by'], key: string, t: TestResult) => {
+    const id = `${by}\u0000${key}`;
+    const g = rows.get(id) ?? {
+      by,
+      key,
+      tests: 0,
+      passed: 0,
+      failed: 0,
+      notRun: 0,
+      slaBreaches: 0,
+    };
+    const st = testStatus(t);
+    g.tests++;
+    if (st === 'passed') g.passed++;
+    else if (st === 'failed') g.failed++;
+    else g.notRun++;
+    if (t.sla?.breached) g.slaBreaches++;
+    rows.set(id, g);
+  };
+  for (const t of report.tests) {
+    if (t.phase && t.phase !== 'test') continue;
+    const tags = t.tags ?? [];
+    for (const tag of tags) add('tag', tag, t);
+    for (const owner of new Set(tags.map((x) => defs[x]?.owner).filter((x) => !!x)))
+      add('owner', owner as string, t);
+    for (const area of new Set(tags.map((x) => defs[x]?.area).filter((x) => !!x)))
+      add('area', area as string, t);
+    if (t.folder) add('folder', t.folder, t);
+  }
+  return [...rows.values()];
+}
+
+function groupsHtml(report: RunReport): string {
+  const groups = summarize(report);
+  const breaches = report.tests.filter((t) => t.sla?.breached || t.sla?.slow);
+  const cycles = report.cycles ?? [];
+  if (!groups.length && !breaches.length && cycles.length < 2) return '';
+  const label = { tag: 'Tag', owner: 'Owner', area: 'Area', folder: 'Plan folder' };
+  return `<section aria-label="Groups">
+${
+  groups.length
+    ? `<h2>By tag, owner, area and folder</h2><table aria-label="Groups"><thead><tr><th>Group</th><th>Name</th><th>Tests</th><th>Passed</th><th>Failed</th><th>Not run</th><th>SLA breaches</th></tr></thead><tbody>${groups
+        .map(
+          (g) =>
+            `<tr><td>${label[g.by]}</td><td>${esc(g.key)}</td><td>${g.tests}</td><td class="passed">${g.passed}</td><td class="failed">${g.failed}</td><td>${g.notRun}</td><td>${g.slaBreaches}</td></tr>`,
+        )
+        .join('')}</tbody></table>`
+    : ''
+}
+${
+  breaches.length
+    ? `<h2>SLA</h2><table aria-label="SLA"><thead><tr><th>Test</th><th>Time</th><th>Expected</th><th>Max</th><th>Verdict</th></tr></thead><tbody>${breaches
+        .map(
+          (t) =>
+            `<tr><td>${esc(t.instance ?? t.name)}</td><td>${secs(t.durationMs)}</td><td>${t.sla?.expectedMs !== undefined ? secs(t.sla.expectedMs) : ''}</td><td>${t.sla?.maxMs !== undefined ? secs(t.sla.maxMs) : ''}</td><td class="${t.sla?.breached ? 'failed' : 'notrun'}">${t.sla?.breached ? 'SLA breach' : 'slow'}</td></tr>`,
+        )
+        .join('')}</tbody></table>`
+    : ''
+}
+${
+  cycles.length > 1
+    ? `<h2>Test cycles</h2><table aria-label="Test cycles"><thead><tr><th>Cycle</th><th>Tests</th><th>Passed</th><th>Failed</th><th>Not run</th></tr></thead><tbody>${cycles
+        .map(
+          (c) =>
+            `<tr><td>${c.cycle}</td><td>${c.totals.tests}</td><td class="passed">${c.totals.passed}</td><td class="failed">${c.totals.failed}</td><td>${c.totals.notRun}</td></tr>`,
+        )
+        .join('')}</tbody></table>`
+    : ''
+}
+</section>`;
 }
 
 // ---- JUnit XML --------------------------------------------------------------------------------

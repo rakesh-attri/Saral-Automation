@@ -55,8 +55,9 @@ export interface CacheOptions {
   nativeBinding?: string;
 }
 
+/** Metadata Cache file of an org: `.saral/cache/<orgId>.db`, or under `SARAL_CACHE_DIR` (CI). */
 export const cachePath = (projectRoot: string, orgId: string) =>
-  join(projectRoot, '.saral', 'cache', `${orgId}.db`);
+  join(process.env['SARAL_CACHE_DIR'] || join(projectRoot, '.saral', 'cache'), `${orgId}.db`);
 
 const now = () => new Date().toISOString();
 const parse = <T>(schema: z.ZodType<T>, json: string): T => schema.parse(JSON.parse(json));

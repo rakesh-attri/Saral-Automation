@@ -48,6 +48,7 @@ const UI_STATES = [
   'validationMessage',
   'picklistOptions',
   'text',
+  'tooltip',
 ];
 /** Operators that compare text: the Ignore case modifier applies to them. */
 const TEXT_OPS: readonly AssertOp[] = ['equals', 'contains', 'matches', 'notEquals', 'notContains'];
@@ -214,8 +215,22 @@ export function ElementInfoSection({
           </label>
           {err(errors, 'target.name') && <FieldError text={err(errors, 'target.name') ?? ''} />}
         </>
+      ) : target.kind === 'poField' ? (
+        <p>
+          Page object <code>{target.pageObject.path}</code>
+          {target.pageObject.element ? (
+            <>
+              {' '}
+              · <strong>{target.pageObject.element}</strong>
+            </>
+          ) : null}
+        </p>
+      ) : target.kind === 'sfListView' ? (
+        <p>{target.object} list view</p>
       ) : (
-        <p className="muted">{target.kind}</p>
+        <p>
+          {target.object} related list <strong>{target.relationship}</strong>
+        </p>
       )}
       <label>
         Value type
@@ -413,7 +428,7 @@ export function InteractionSection({
           />
         </>
       )}
-      {step.interaction === 'rightClick' && (
+      {(step.interaction === 'rightClick' || step.interaction === 'rowAction') && (
         <label>
           Menu item
           <input

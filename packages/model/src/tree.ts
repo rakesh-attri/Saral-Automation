@@ -147,7 +147,8 @@ function changesPage(step: Step): boolean {
     step.type === 'ui.navigate' ||
     step.type === 'ui.connect' ||
     step.type === 'ui.window' ||
-    step.type === 'ui.closeTabs'
+    step.type === 'ui.closeTabs' ||
+    step.type === 'ui.consoleTab'
   )
     return true;
   if (isContainer(step)) return step.steps.some(changesPage);
@@ -537,6 +538,7 @@ const TYPE_TITLES: Record<StepType, string> = {
   'ui.pageMessage': 'Page Message',
   'ui.window': 'UI Window',
   'ui.closeTabs': 'Close Console Tabs',
+  'ui.consoleTab': 'Console Tab',
   if: 'If',
   elseIf: 'Else if',
   else: 'Else',
@@ -708,6 +710,7 @@ export function defaultStep(
     'ui.pageMessage': { source: 'toast', op: 'contains', expected: 'was created' },
     'ui.window': { action: 'newest' },
     'ui.closeTabs': { connection, scope: 'all' },
+    'ui.consoleTab': { connection, action: 'switch', tab: 'Home' },
     if: { condition: '{myVariable}', steps: [] },
     elseIf: { condition: '{myVariable}', steps: [] },
     else: { steps: [] },

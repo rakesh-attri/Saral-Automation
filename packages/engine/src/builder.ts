@@ -1,16 +1,21 @@
 import { mkdir } from 'node:fs/promises';
 import { connect, redact, type MetadataService, type SecretStore } from '@saral/metadata';
 import {
+  countPoLocators,
+  poLocator,
   findFrame,
   listCandidates,
   resolve,
+  tableHandle,
   type LocatorCandidate,
   type StrategyName,
   type Surface,
 } from '@saral/locators';
+import { loadFile } from '@saral/model/node';
 import type {
   BrowserName,
   Connection,
+  PoLocator,
   FrameScope,
   PageContext,
   Step,
@@ -204,6 +209,7 @@ export class BuilderSession {
             return;
           }
           const page = frame.page();
+          if (self) self.lastCapturePage = page;
           const c = (await self?.withObject(capture)) ?? capture;
           const draft = await interpret(c, { metadata: opts.metadata, page });
           opts.onDraft(draft, capture);
@@ -397,9 +403,13 @@ export class BuilderSession {
     await this.recorder.setRecordClicks(on);
   }
 
+  /** Page of the last right-click capture: the tab the user is recording in. */
+  lastCapturePage: Page | null = null;
+
   get page() {
-    // The most recently opened page is the one the user works in.
-    const pages = this.browser.context.pages();
+    if (this.lastCapturePage && !this.lastCapturePage.isClosed()) return this.lastCapturePage;
+    // Else the most recently opened web page (blank tabs do not count).
+    const pages = this.browser.context.pages().filter((p) => /^https?:/.test(p.url()));
     return pages[pages.length - 1] ?? this.browser.page;
   }
 
@@ -444,6 +454,32 @@ export class BuilderSession {
     return frame ? findFrame(this.page, frame, timeoutMs) : this.page;
   }
 
+  /**
+   * Test locator for page-object candidates: the visible matches of each locator on the live
+   * page; the first single match is highlighted.
+   */
+  async testPoLocators(
+    locators: PoLocator[],
+    frame: FrameScope | null = null,
+  ): Promise<{ counts: number[]; errors: (string | null)[] }> {
+    const surface = await this.surface(frame);
+    const r = await countPoLocators(surface, locators);
+    const first = r.findIndex((x) => x.count === 1);
+    if (first >= 0) {
+      const scope =
+        'keyboard' in surface ? (await activeScope(surface)).locator : surface.locator('body');
+      const l = locators[first];
+      if (l)
+        await (
+          await poLocator(scope, surface, l)
+        )
+          .first()
+          .highlight()
+          .catch(() => undefined);
+    }
+    return { counts: r.map((x) => x.count), errors: r.map((x) => x.error ?? null) };
+  }
+
   /** Resolves the target, highlights the match and reports which strategy won. */
   async testLocator(
     target: Target,
@@ -451,9 +487,33 @@ export class BuilderSession {
     frame: FrameScope | null = null,
   ): Promise<LocatorTest> {
     try {
+      const po =
+        target.kind === 'poField'
+          ? await loadFile(this.opts.projectRoot, target.pageObject.path, 'pageObject')
+          : undefined;
+      if (
+        target.kind === 'sfListView' ||
+        target.kind === 'sfRelatedList' ||
+        (po &&
+          target.kind === 'poField' &&
+          po.tables.some((t) => t.name === target.pageObject.element))
+      ) {
+        const tb = await tableHandle(target, await this.surface(frame), {
+          timeoutMs: 3000,
+          ...(po ? { pageObject: po } : {}),
+        });
+        await tb.root.highlight().catch(() => undefined);
+        const n = await tb.rows().count();
+        return {
+          strategy: null,
+          count: 1,
+          message: `Table ${tb.describe} ✓ ${n} rows loaded (${tb.kind})`,
+        };
+      }
       const r = await resolve(target, pageContext, await this.surface(frame), {
         metadata: this.opts.metadata,
         timeoutMs: 3000,
+        ...(po ? { pageObjectDef: po } : {}),
       });
       await r.locator.highlight().catch(() => undefined);
       return {

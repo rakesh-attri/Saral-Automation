@@ -51,6 +51,7 @@ test('Run as user: Saral Recorder and a test run sign in as a standard user', as
       ...asUser,
       loginUrl: 'https://login.salesforce.com',
       apiVersion: admin.apiVersion,
+      ui: 'lightning' as const,
     },
     resolveConnection: async (n) => {
       if (n !== 'AdminDev') throw new Error(n);

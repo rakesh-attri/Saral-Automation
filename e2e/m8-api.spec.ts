@@ -12,7 +12,7 @@ import { connectionFromEnv } from './env';
  * M8 Salesforce API steps against the Dev org: Apex Execute (captured USER_DEBUG line), Bulk
  * Load insert + delete, Salesforce Read / Update, Convert Lead, Register Cleanup, List Compare,
  * Read File, and automatic cleanup when the test ends. Approval runs only when the org has an
- * active approval process for Lead (the Dev org has none: it is skipped then).
+ * active approval process for Lead (the fixture Saral_Lead_Approval takes companies starting with "Saral Approval"; skipped when the org has none).
  */
 const conn = connectionFromEnv();
 
@@ -107,7 +107,7 @@ test('M8 API steps: Apex log, Bulk Load, Convert Lead, cleanup registry', async 
         type: 'sf.create',
         connection: 'AdminDev',
         object: 'Lead',
-        fields: { LastName: 'M8 Convert {RunTag}', Company: 'M8 Convert Co {RunTag}' },
+        fields: { LastName: 'M8 Convert {RunTag}', Company: 'Saral Approval M8 {RunTag}' },
         options: { saveTo: 'leadId' },
       },
       {
@@ -135,6 +135,14 @@ test('M8 API steps: Apex log, Bulk Load, Convert Lead, cleanup registry', async 
               action: 'submit',
               recordId: '{leadId}',
             },
+            // A Lead pending approval cannot be converted: approve it first.
+            {
+              id: 's_a12b',
+              type: 'sf.approval',
+              connection: 'AdminDev',
+              action: 'approve',
+              recordId: '{leadId}',
+            },
           ]
         : []),
       {
@@ -150,7 +158,7 @@ test('M8 API steps: Apex log, Bulk Load, Convert Lead, cleanup registry', async 
         connection: 'AdminDev',
         object: 'Account',
         recordId: '{converted.accountId}',
-        expect: { Name: 'M8 Convert Co {RunTag}' },
+        expect: { Name: 'Saral Approval M8 {RunTag}' },
       },
       { id: 's_a15', type: 'sf.registerCleanup', connection: 'AdminDev', ids: '{OutsideId}' },
     ],
@@ -190,7 +198,7 @@ test('M8 API steps: Apex log, Bulk Load, Convert Lead, cleanup registry', async 
     );
     if (left.totalSize) await api.sobject('Lead').destroy(left.records.map((r) => r.Id));
     const accts = await api.query<{ Id: string }>(
-      `SELECT Id FROM Account WHERE Name = 'M8 Convert Co ${tag}'`,
+      `SELECT Id FROM Account WHERE Name = 'Saral Approval M8 ${tag}'`,
     );
     if (accts.totalSize) await api.sobject('Account').destroy(accts.records.map((r) => r.Id));
   }

@@ -24,6 +24,8 @@ import {
   ElementTreeSection,
   WaitsSection,
 } from './sections/ActionSections';
+import { RowScopeSection, isTableStep } from './sections/RowScope';
+import { PoElementForm, isInput } from './PoElementForm';
 
 /** Re-run Step: an existing `ui.action` step loaded into the side panel. */
 export interface ExistingStep {
@@ -81,8 +83,7 @@ export function BuilderPanel({
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(() =>
     draft && draft.target.kind === 'unknown'
       ? {
-          text: `No Salesforce metadata match for ${draft.target.description}. Page object fields arrive in M10.`,
-          error: true,
+          text: `No Salesforce metadata match for ${draft.target.description}: save it as a page-object element.`,
         }
       : null,
   );
@@ -274,6 +275,7 @@ export function BuilderPanel({
                 picklistValues={picklistValues}
                 locator={locator}
               />
+              {isTableStep(step) && <RowScopeSection step={step} onChange={setStep} />}
               <InteractionSection
                 step={step}
                 onChange={setStep}
@@ -287,10 +289,47 @@ export function BuilderPanel({
                 onChange={(options) => setStep({ ...step, options })}
               />
             </>
+          ) : draft && draft.target.kind === 'unknown' ? (
+            <PoElementForm
+              root={builder.root}
+              draft={draft}
+              onSaved={(path, element) => {
+                const edits = editsFromDraft({
+                  ...draft,
+                  target: { kind: 'poField', pageObject: { path, element: element.name } },
+                  interaction: isInput(draft) ? 'set' : 'click',
+                });
+                if (edits) setStep(UiActionStepSchema.parse(stepFromEdits(edits)));
+                setStatus({ text: `Saved ${element.name} to ${path}` });
+              }}
+            />
           ) : (
             <p className="muted">Unknown element</p>
           )}
 
+          {pageContext.kind === 'sfRecord' &&
+            (pageContext.mode === 'new' || pageContext.mode === 'edit') &&
+            !existing && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void window.saral
+                    .builderAddRequired(pageContext, selectedStepId)
+                    .then((r) => {
+                      setStatus({
+                        text: r.added.length
+                          ? `Added required fields: ${r.added.join(', ')}`
+                          : 'Every required field already has a step',
+                      });
+                      if (r.stepId) onAdded(r.test, r.stepId);
+                    })
+                    .catch((e: unknown) => setStatus({ text: String(e), error: true }))
+                }
+              >
+                Add required fields
+              </button>
+            )}
           <footer className="builder-footer">
             <button type="button" disabled={!step || busy} onClick={() => void submit(false)}>
               {existing ? 'Save' : 'Add'}

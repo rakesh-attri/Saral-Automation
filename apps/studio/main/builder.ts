@@ -27,6 +27,7 @@ import {
   setStepOption,
   type FrameScope,
   type PageContext,
+  type PoLocator,
   type Step,
   type Target,
   type TestCase,
@@ -34,7 +35,13 @@ import {
   type VariableValue,
 } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
-import { editsFromDraft, stepFromEdits } from '@saral/steps/builder';
+import {
+  editsFromDraft,
+  fieldDropStep,
+  requiredFields,
+  stepFromEdits,
+  valueTypeOfField,
+} from '@saral/steps/builder';
 import { loadProject } from '@saral/model/node';
 import { builtinRegistry } from '@saral/steps';
 import type {
@@ -68,6 +75,11 @@ export interface BuilderLike {
     frame?: FrameScope | null,
   ): Promise<LocatorCandidate[]>;
   setRecordClicks(on: boolean): Promise<void>;
+  /** New page-object element: visible matches per locator (optional in fakes). */
+  testPoLocators?(
+    locators: PoLocator[],
+    frame?: FrameScope | null,
+  ): Promise<{ counts: number[]; errors: (string | null)[] }>;
   setVar(name: string, value: unknown): void;
   /** Variables panel (optional in fakes). */
   variables?(): { name: string; scope: string; value: unknown }[];
@@ -397,6 +409,80 @@ export function createBuilderHost(deps: BuilderDeps) {
           offerSave(r.stepId, r.pageStep.page.object ?? '', out);
         return { test: r.test, stepId: r.stepId, status: done.status, passed };
       });
+    },
+
+    /**
+     * Add required fields: one undoable edit that adds a `set` step (empty value) for every
+     * required field of the page's layout that has no step in the test yet.
+     */
+    addRequired(
+      pageContext: PageContext,
+      selectedId: string | null,
+    ): Promise<{ test: TestCase; stepId: string | null; added: string[] }> {
+      return serial(async () => {
+        const a = need();
+        if (pageContext.kind !== 'sfRecord' || !pageContext.object)
+          throw new Error('Add required fields works on a record form (new / edit)');
+        const object = pageContext.object;
+        const md = await deps.metadata(a.root, a.connection);
+        const mode =
+          pageContext.mode === 'edit' ? 'Edit' : pageContext.mode === 'view' ? 'View' : 'Create';
+        const rt =
+          pageContext.recordType && /^012/.test(pageContext.recordType)
+            ? pageContext.recordType
+            : null;
+        const [layout, obj] = await Promise.all([
+          md.layout(object, mode, rt),
+          md.getObject(object),
+        ]);
+        const before = await docs.read(a.root, a.relPath);
+        const existing: string[] = [];
+        const visit = (steps: Step[]) => {
+          for (const s of steps) {
+            if (s.type === 'ui.action' && s.target.kind === 'sfField' && s.target.object === object)
+              existing.push(s.target.field);
+            if ('steps' in s) visit(s.steps);
+          }
+        };
+        visit(before.steps);
+        const fields = requiredFields(layout, obj.fields, existing);
+        if (!fields.length) return { test: before, stepId: null, added: [] };
+        const r = await docs.edit(
+          a.root,
+          a.relPath,
+          `Add required fields (${fields.length})`,
+          (test) => {
+            let t = test;
+            let at = selectedId ?? a.cursor;
+            for (const f of fields) {
+              const step = UiActionStepSchema.parse(
+                fieldDropStep(
+                  { object, field: f.apiName, valueType: valueTypeOfField(f) },
+                  newStepId(t),
+                ),
+              );
+              const ins = insertStep(t, step, {
+                selectedId: at,
+                pageContext,
+                connection: a.connection,
+              });
+              t = ins.test;
+              at = ins.stepId;
+            }
+            return { test: t, stepId: at };
+          },
+        );
+        a.cursor = r.stepId;
+        return { test: r.test, stepId: r.stepId, added: fields.map((f) => f.apiName) };
+      });
+    },
+
+    /** Test locator for page-object candidates (New page-object element). */
+    testPoLocators: (locators: PoLocator[], frame: FrameScope | null = null) => {
+      const s = need().session;
+      if (!s.testPoLocators)
+        throw new Error('This Saral Recorder session cannot test page-object locators');
+      return s.testPoLocators(locators, frame);
     },
 
     /**

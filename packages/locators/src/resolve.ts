@@ -4,6 +4,7 @@ import type { Surface } from './frame';
 import { activeScope } from './scope';
 import { BUTTON_CHAIN, FIELD_CHAIN, compoundKey } from './strategies';
 import type { MetadataSource, ResolveOptions, Resolved, StrategyName } from './types';
+import { isPoTable, poItem, resolvePoLocators } from './pageObject';
 
 export class LocatorNotFoundError extends Error {
   constructor(
@@ -22,8 +23,16 @@ export function describeTarget(t: Target): string {
       return `field ${t.object}.${t.field}`;
     case 'sfButton':
       return `button "${t.name}"`;
-    default:
-      return t.kind;
+    case 'sfAction':
+      return `action "${t.name}"`;
+    case 'sfTab':
+      return `tab "${t.name}"`;
+    case 'sfRelatedList':
+      return `${t.relationship} related list`;
+    case 'sfListView':
+      return `${t.object} list view`;
+    case 'poField':
+      return `page object ${t.pageObject.path}#${t.pageObject.element ?? ''}`;
   }
 }
 
@@ -191,7 +200,71 @@ export async function resolve(
     }
   }
 
-  throw new LocatorNotFoundError(target, [], `target kind "${target.kind}" arrives in M10`);
+  if (target.kind === 'sfAction')
+    return resolve(
+      { kind: 'sfButton', name: target.name, object: target.object },
+      pageContext,
+      page,
+      opts,
+    );
+
+  if (target.kind === 'sfTab') {
+    for (;;) {
+      const scope = await activeScope(page);
+      for (const loc of [
+        scope.locator.getByRole('tab', { name: target.name, exact: true }),
+        page.getByRole('tab', { name: target.name, exact: true }),
+      ]) {
+        const hit = await single(loc);
+        if (hit)
+          return {
+            locator: hit,
+            strategy: 'accessibleName',
+            tried: [],
+            scope: scope.kind,
+            label: target.name,
+            field: null,
+            subField: null,
+          };
+      }
+      if (Date.now() >= deadline)
+        throw new LocatorNotFoundError(target, ['accessibleName'], 'no such tab');
+      await sleep(250);
+    }
+  }
+
+  if (target.kind === 'poField') {
+    const po = opts.pageObjectDef;
+    if (!po)
+      throw new LocatorNotFoundError(
+        target,
+        [],
+        `page object ${target.pageObject.path} is not loaded`,
+      );
+    const item = poItem(po, target.pageObject.element ?? '');
+    if (isPoTable(item))
+      throw new LocatorNotFoundError(
+        target,
+        [],
+        `${po.name}.${item.name} is a table: use Row Scope`,
+      );
+    const m = await resolvePoLocators(page, po, item, Math.max(200, deadline - Date.now()));
+    return {
+      locator: m.locator,
+      strategy: 'pageObject',
+      tried: [],
+      scope: 'page',
+      label: item.label ?? item.name,
+      field: null,
+      subField: null,
+    };
+  }
+
+  throw new LocatorNotFoundError(
+    target,
+    [],
+    `${describeTarget(target)} is a table: add a Row Scope`,
+  );
 }
 
 /** One row of the Builder's locator preview: what a strategy matches right now. */

@@ -57,6 +57,8 @@ export const TargetSchema = z.discriminatedUnion('kind', [
     name: NameSchema,
   }),
   z.strictObject({ kind: z.literal('poField'), pageObject: PageObjectRefSchema }),
+  /** List view table: the list view showing on the page (Row Scope, table asserts). */
+  z.strictObject({ kind: z.literal('sfListView'), object: ApiNameSchema }),
 ]);
 export type Target = z.infer<typeof TargetSchema>;
 
@@ -90,6 +92,10 @@ export const InteractionSchema = z.enum([
   'dragTo',
   'readAttribute',
   'assertState',
+  /** Row Scope: open the row's action menu and pick `menuItem`. */
+  'rowAction',
+  /** Table assert: `attribute` column / columnVisible / heading / rowCount. */
+  'assertTable',
 ]);
 export type Interaction = z.infer<typeof InteractionSchema>;
 
@@ -203,6 +209,36 @@ export type StepOptions = z.infer<typeof StepOptionsSchema>;
 
 const stepBase = { id: StepIdSchema, label: z.string().optional() };
 
+/** Row Scope condition: a column compared with an expression using an assert operator. */
+export const RowWhereSchema = z.strictObject({
+  column: z.string().min(1),
+  op: AssertOpSchema.default('equals'),
+  value: z.string().default(''),
+  ignoreCase: z.boolean().optional(),
+});
+export type RowWhere = z.infer<typeof RowWhereSchema>;
+
+/**
+ * Row Scope: the row of a table target (list view, related list, datatable, Page-object table)
+ * the step acts on — by column values (`where`, all must hold) or by 1-based `index`.
+ */
+export const RowScopeSchema = z
+  .strictObject({
+    where: z.array(RowWhereSchema).optional(),
+    /** 1-based row number; an expression. */
+    index: z.string().min(1).optional(),
+    /** Scroll / page through the table until a row matches. */
+    paginate: z.boolean().default(true),
+    /** Column to act on (read, assert, click) in the row; none = the row itself. */
+    cell: z.string().min(1).optional(),
+  })
+  .refine((r) => (r.where?.length ?? 0) > 0 || r.index !== undefined, {
+    message: 'Row Scope needs a where condition or a row index',
+  });
+export type RowScope = z.infer<typeof RowScopeSchema>;
+
+export const TABLE_TARGETS = ['sfListView', 'sfRelatedList', 'poField'] as const;
+
 export const UiActionStepSchema = z.strictObject({
   ...stepBase,
   type: z.literal('ui.action'),
@@ -217,6 +253,10 @@ export const UiActionStepSchema = z.strictObject({
   /** Context-menu item label (rightClick), drag target (dragTo). */
   menuItem: z.string().optional(),
   dragTarget: TargetSchema.optional(),
+  /** Row Scope: act on one row of the table `target` names. */
+  row: RowScopeSchema.optional(),
+  /** Table assert: the column `column` / `columnVisible` check. */
+  column: z.string().min(1).optional(),
   flags: FlagsSchema.prefault({}),
   waits: WaitsSchema.prefault({}),
   options: StepOptionsSchema.prefault({}),
@@ -437,6 +477,33 @@ export const UiCloseTabsStepSchema = z.strictObject({
   ...common,
 });
 export type UiCloseTabsStep = z.infer<typeof UiCloseTabsStepSchema>;
+
+export const UiConsoleTabStepSchema = z
+  .strictObject({
+    ...stepBase,
+    type: z.literal('ui.consoleTab'),
+    connection: NameSchema,
+    /**
+     * `open`: open `record` (id expression) in a workspace tab, or a sub-tab of the active one with
+     * `subtab`; `switch`: focus the workspace tab (or sub-tab) whose label matches; `close`: close it.
+     */
+    action: z.enum(['open', 'switch', 'close']),
+    /** Tab label (open: optional check; switch / close: which tab). Expression. */
+    tab: z.string().min(1).meta({ title: 'Tab label' }).optional(),
+    /** Record id to open (expression). */
+    record: z
+      .string()
+      .min(1)
+      .meta({ title: 'Record ID', placeholder: '{LastRecordId}' })
+      .optional(),
+    subtab: z.boolean().default(false),
+    ...common,
+    waits: WaitsSchema.prefault({ before: 'none', after: 'none', timeoutMs: 20000 }),
+  })
+  .refine((s) => (s.action === 'open' ? s.record !== undefined : s.tab !== undefined), {
+    message: 'open needs a record; switch and close need a tab label',
+  });
+export type UiConsoleTabStep = z.infer<typeof UiConsoleTabStepSchema>;
 
 // ---- M8: control flow, Reusable tests, data, Salesforce API -----------------------------------
 
@@ -663,6 +730,7 @@ export type LeafStep =
   | UiPageMessageStep
   | UiWindowStep
   | UiCloseTabsStep
+  | UiConsoleTabStep
   | FailStep
   | BreakStep
   | CallTestStep
@@ -875,6 +943,7 @@ const StepUnion = z.discriminatedUnion('type', [
   UiPageMessageStepSchema,
   UiWindowStepSchema,
   UiCloseTabsStepSchema,
+  UiConsoleTabStepSchema,
   IfObject,
   ElseIfObject,
   ElseObject,
@@ -941,6 +1010,7 @@ export const STEP_TYPES = [
   'ui.pageMessage',
   'ui.window',
   'ui.closeTabs',
+  'ui.consoleTab',
   'if',
   'elseIf',
   'else',

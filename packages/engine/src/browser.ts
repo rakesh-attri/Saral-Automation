@@ -23,6 +23,11 @@ export interface LoggedInBrowser {
 }
 
 export const LIGHTNING_HOME = '/lightning/page/home';
+/**
+ * Classic mode start page: the UI switcher opens Salesforce Classic, then its home page. Salesforce
+ * remembers the choice for the user until a Lightning-mode connection switches back.
+ */
+export const CLASSIC_HOME = '/ltng/switcher?destination=classic&referrer=%2Fhome%2Fhome.jsp';
 
 /** frontdoor.jsp URL that turns a session id into browser cookies (no password typing). */
 export function frontdoorUrl(session: OrgSession, startPath = LIGHTNING_HOME): string {

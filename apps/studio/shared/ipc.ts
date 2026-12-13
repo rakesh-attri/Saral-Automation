@@ -1,5 +1,8 @@
 import type {
   ActionMeta,
+  PageObject,
+  PoElement,
+  PoLocator,
   ComponentKind,
   ComponentMeta,
   Connection,
@@ -121,6 +124,34 @@ export interface IpcContract {
   'builder:add': { args: [input: BuilderAddInput]; result: BuilderAddResult };
   /** Re-run Step: replaces an existing `ui.action` in place (one undo entry), then runs it. */
   'builder:rerun': { args: [input: BuilderRerunInput]; result: BuilderAddResult };
+  /** Page objects (M10): list, read (form + source), save, add a Saral Recorder element, rename / move. */
+  'po:list': { args: [root: string]; result: { path: string; name: string }[] };
+  'po:read': { args: [root: string, relPath: string]; result: PageObjectDto };
+  'po:save': {
+    args: [root: string, relPath: string, value: PageObject | string];
+    result: PageObjectDto;
+  };
+  'po:addElement': {
+    args: [root: string, relPath: string, element: PoElement, name: string | null];
+    result: PageObjectDto;
+  };
+  'po:rename': {
+    args: [
+      root: string,
+      input: { from: string; to?: string; element?: { from: string; to: string } },
+    ];
+    result: { path: string; tests: string[] };
+  };
+  /** New page-object element: visible matches per candidate locator on the live page. */
+  'builder:testPoLocators': {
+    args: [locators: PoLocator[], frame: FrameScope | null];
+    result: { counts: number[]; errors: (string | null)[] };
+  };
+  /** Add required fields of the page's layout as `set` steps. */
+  'builder:addRequired': {
+    args: [page: PageContext, selectedId: string | null];
+    result: { test: TestCase; stepId: string | null; added: string[] };
+  };
   'builder:testLocator': {
     args: [target: Target, page: PageContext, frame: FrameScope | null];
     result: LocatorTestDto;
@@ -478,6 +509,14 @@ export type IpcHandlers = {
   [C in IpcChannel]: (...args: IpcArgs<C>) => IpcResult<C> | Promise<IpcResult<C>>;
 };
 
+/** A page object as the editor shows it: parsed (null on errors) and its YAML source. */
+export interface PageObjectDto {
+  path: string;
+  pageObject: PageObject | null;
+  source: string;
+  error: string | null;
+}
+
 /** Maps bridge method names to channels. */
 export const bridgeChannels = {
   getAppInfo: 'app:getInfo',
@@ -529,6 +568,13 @@ export const bridgeChannels = {
   builderAdd: 'builder:add',
   builderRerun: 'builder:rerun',
   builderTestLocator: 'builder:testLocator',
+  builderTestPoLocators: 'builder:testPoLocators',
+  builderAddRequired: 'builder:addRequired',
+  listPageObjects: 'po:list',
+  readPageObject: 'po:read',
+  savePageObject: 'po:save',
+  addPoElement: 'po:addElement',
+  renamePageObject: 'po:rename',
   builderRefreshLocators: 'builder:refreshLocators',
   builderAcceptNav: 'builder:acceptNav',
   builderStoreRecordId: 'builder:storeRecordId',

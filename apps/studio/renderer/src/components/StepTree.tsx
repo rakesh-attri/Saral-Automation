@@ -23,7 +23,12 @@ import { activeExternalDrag, endExternalDrag, type ExternalDrag } from '../field
 const MODE_LABEL = { new: 'New', edit: 'Edit', view: 'View', clone: 'Clone' } as const;
 
 export function describePage(p: PageContext): string {
-  const where = p.object ?? p.page ?? p.app ?? p.pageObject?.export ?? p.kind;
+  const where =
+    p.object ??
+    p.page ??
+    p.app ??
+    p.pageObject?.path.replace(/^pageobjects\//, '').replace(/\.po\.ya?ml$/, '') ??
+    p.kind;
   return [where, p.mode && MODE_LABEL[p.mode], p.recordType].filter(Boolean).join(' · ');
 }
 
@@ -38,9 +43,16 @@ function describeTarget(t: Target): string {
     case 'sfRelatedList':
       return `${t.relationship} related list`;
     case 'poField':
-      return `${t.pageObject.export}${t.pageObject.field ? `.${t.pageObject.field}` : ''}`;
+      return `${t.pageObject.path.replace(/^pageobjects\//, '').replace(/\.po\.ya?ml$/, '')}${t.pageObject.element ? `.${t.pageObject.element}` : ''}`;
+    case 'sfListView':
+      return `${t.object} list view`;
   }
 }
+
+const describeRow = (s: Extract<Step, { type: 'ui.action' }>): string =>
+  !s.row
+    ? ''
+    : ` row ${s.row.where?.length ? `where ${s.row.where.map((w) => `${w.column} = "${w.value}"`).join(' and ')}` : (s.row.index ?? '')}${s.row.cell ? ` · ${s.row.cell}` : ''}`;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -51,7 +63,7 @@ export function describeStep(s: Step): string {
     case 'group':
       return `Group: ${s.name}`;
     case 'ui.action': {
-      const target = describeTarget(s.target);
+      const target = describeTarget(s.target) + describeRow(s);
       if (s.value) return `${cap(s.interaction)} ${target} = "${s.value.expr}"`;
       if (s.assertion)
         return `${cap(s.interaction)} ${target} ${s.assertion.op}${s.assertion.expected !== undefined ? ` "${s.assertion.expected}"` : ''}`;
@@ -114,6 +126,10 @@ export function describeStep(s: Step): string {
       return `Write Excel ${s.file} [${s.sheet}] (${s.mode})`;
     case 'readFile':
       return `Read file ${s.source}`;
+    case 'ui.consoleTab':
+      return s.action === 'open'
+        ? `Open console ${s.subtab ? 'sub-tab' : 'tab'} for ${s.record ?? ''}`
+        : `${s.action === 'switch' ? 'Switch to' : 'Close'} console ${s.subtab ? 'sub-tab' : 'tab'} "${s.tab ?? ''}"`;
     case 'listCompare':
       return `List Compare ${s.actual} with ${s.expected}`;
     default:

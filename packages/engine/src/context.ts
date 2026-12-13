@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Dialog, Locator, Page } from 'playwright';
 import {
@@ -18,11 +18,20 @@ import {
   type BrowserName,
   type Connection,
   type PageContext,
+  type PageObject,
   type Step,
   type TestCase,
   type VariableScope,
 } from '@saral/model';
-import { launchLoggedIn, launchWithCookies, profileName, type LoggedInBrowser } from './browser';
+import {
+  CLASSIC_HOME,
+  launchLoggedIn,
+  launchPersistent,
+  launchWithCookies,
+  profileName,
+  type LoggedInBrowser,
+} from './browser';
+import { loadFile } from '@saral/model/node';
 import type { RunControl } from './debug';
 import type { SessionStore } from './sessions';
 import { launchAsUser, resolveRunAsUser, sessionFromBrowser } from './runAs';
@@ -73,6 +82,8 @@ export interface ContextInit {
   registry: ExecutorRegistry;
   secrets: SecretStore;
   projectRoot: string;
+  /** Page-object loader (tests, Studio unsaved edits); default reads `pageobjects/**` from disk. */
+  pageObjects?: (path: string) => Promise<PageObject>;
   settings: RunSettings;
   /** Resolves a connection name used by a step (after env alias mapping). */
   resolveConnection: (name: string) => Promise<Connection>;
@@ -225,6 +236,7 @@ export class RunContext {
   readonly recordIds: Set<string>;
   /** Element the last UI step acted on (screenshot area `element`). */
   lastElement: Locator | null = null;
+  private readonly poCache = new Map<string, { mtime: number; po: Promise<PageObject> }>();
   private unStop: (() => void) | null = null;
 
   constructor(init: ContextInit) {
@@ -442,7 +454,7 @@ export class RunContext {
       this.pool.launches++;
       const name = this.connectionName(alias);
       const browserName = this.settings.browser ?? 'chromium';
-      const sessions = c.auth === 'runAs' ? undefined : this.settings.sessions;
+      const sessions = c.auth === 'runAs' || c.auth === 'web' ? undefined : this.settings.sessions;
       this.log(`open browser for ${name}`);
       const t0 = Date.now();
       if (sessions) {
@@ -461,6 +473,12 @@ export class RunContext {
       }
       if (b) {
         // reused
+      } else if (c.auth === 'web') {
+        const context = await launchPersistent(launch);
+        const page = context.pages()[0] ?? (await context.newPage());
+        await page.goto(c.url, { waitUntil: 'domcontentloaded' });
+        this.log(`opened ${c.url}`);
+        b = { context, page };
       } else if (c.auth === 'runAs') {
         const admin = await this.api(c.runAs.via);
         const target = await resolveRunAsUser(admin.conn, c.runAs);
@@ -468,7 +486,12 @@ export class RunContext {
         b = await launchAsUser(admin, target, launch);
       } else {
         const session = (await this.api(alias)).session;
-        b = await launchLoggedIn(session, launch);
+        b = await launchLoggedIn(
+          session,
+          c.ui === 'classic'
+            ? { ...launch, startPath: CLASSIC_HOME, waitForLightning: false }
+            : launch,
+        );
         this.log(`logged in to ${name} (${Date.now() - t0} ms)`);
         if (sessions)
           await sessions
@@ -486,6 +509,28 @@ export class RunContext {
     })();
     s.browser.catch(() => (s.browser = undefined));
     return s.browser;
+  }
+
+  /**
+   * A Page object by project path, validated; cached until the file changes (the Saral Recorder
+   * adds elements while its session runs).
+   */
+  async pageObject(path: string): Promise<PageObject> {
+    if (this.init.pageObjects) return this.init.pageObjects(path);
+    const mtime = (await stat(join(this.projectRoot, path)).catch(() => null))?.mtimeMs ?? 0;
+    const hit = this.poCache.get(path);
+    if (hit && hit.mtime === mtime) return hit.po;
+    const po = loadFile(this.projectRoot, path, 'pageObject');
+    po.catch(() => this.poCache.delete(path));
+    this.poCache.set(path, { mtime, po });
+    return po;
+  }
+
+  /** Whether the connection is a Web connection (no Salesforce API or metadata). */
+  async isWebConnection(alias: string): Promise<boolean> {
+    // An injected browser (Saral Recorder, tests) may have no connection file: not a web one.
+    if (this.init.openMetadata) return false;
+    return (await this.connection(alias).catch(() => null))?.auth === 'web';
   }
 
   /** Makes the connection's browser the active page. */

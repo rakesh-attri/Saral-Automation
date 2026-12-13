@@ -12,16 +12,21 @@ import {
 } from '@saral/engine';
 import {
   activeScope,
+  cellText,
   fieldHandle,
   findFrame,
   LocatorNotFoundError,
+  isPoTable,
+  poItem,
   resolve,
+  tableHandle,
   topPage,
   type FieldHandle,
   type MetadataSource,
   type Surface,
 } from '@saral/locators';
-import type { PageContext, Target, UiActionStep } from '@saral/model';
+import type { PageContext, PageObject, PoElement, Target, UiActionStep } from '@saral/model';
+import { findRow, rowAction, rowElement, tableValue } from './table';
 import { RECORD_URL } from '../ui-page-context/execute';
 import { describe, describeTarget, NEEDS_VALUE, schema } from './schema';
 
@@ -93,6 +98,22 @@ export async function stateOf(loc: Locator, name: string): Promise<string> {
           );
         }),
       );
+    case 'tooltip': {
+      // Hover, then the tooltip that shows (help-text bubble), else a `title` on or inside it.
+      await loc.hover();
+      const page = loc.page();
+      const tip = page.locator('[role="tooltip"], .slds-popover_tooltip').filter({ visible: true });
+      for (let i = 0; i < 10 && (await tip.count()) === 0; i++) await sleep(150);
+      if (await tip.count()) return (await tip.last().innerText()).trim();
+      const title =
+        (await loc.getAttribute('title')) ??
+        (await loc
+          .locator('[title]')
+          .first()
+          .getAttribute('title', { timeout: 500 })
+          .catch(() => null));
+      return (title ?? '').trim();
+    }
     case 'validationmessage': {
       const help = loc.locator(VALIDATION_MESSAGE).filter({ visible: true });
       return (await help.count()) ? (await help.allInnerTexts()).join(' ').trim() : '';
@@ -424,6 +445,131 @@ async function fieldAction(
   }
 }
 
+/** Metadata for a Web connection: there is none, so Salesforce targets fail with a clear message. */
+const NO_METADATA: MetadataSource = {
+  field: () => Promise.resolve(null),
+  layout: () => Promise.reject(new Error('A web connection has no Salesforce metadata')),
+};
+
+/** Page-object element: waits and value handling by its `valueType`. */
+async function poAction(
+  step: UiActionStep,
+  ctx: RunContext,
+  page: Page,
+  el: PoElement,
+  loc: Locator,
+  meta: MetadataSource,
+  left: () => number,
+): Promise<StepOutcome> {
+  const t = step.waits.timeoutMs;
+  if (el.waits.before === 'visible') await loc.waitFor({ state: 'visible', timeout: left() });
+  if (el.waits.before === 'enabled')
+    for (let i = 0; i < 100 && !(await loc.isEnabled().catch(() => false)); i++) await sleep(100);
+  const input = (await loc
+    .evaluate((e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))
+    .catch(() => false))
+    ? loc
+    : loc.locator('input:not([type="hidden"]), textarea, select').first();
+  const read = async () => {
+    if (el.valueType === 'checkbox') return String(await input.isChecked());
+    if ((await input.count()) && el.valueType !== 'button' && el.valueType !== 'link')
+      return (await input.inputValue().catch(async () => (await loc.innerText()).trim())).trim();
+    return (await loc.innerText()).trim();
+  };
+  let out: StepOutcome;
+  switch (step.interaction) {
+    case 'set': {
+      const v = valueOf(step, ctx);
+      if (el.valueType === 'checkbox')
+        await input.setChecked(/^(true|yes|1|on)$/i.test(v), { timeout: t });
+      else if (el.valueType === 'select')
+        await input
+          .selectOption({ label: v }, { timeout: t })
+          .catch(() => input.selectOption(v, { timeout: t }));
+      else if (step.flags.typeSlowly) {
+        await input.fill('', { timeout: t });
+        await input.pressSequentially(v, { delay: 60, timeout: t });
+      } else await input.fill(v, { timeout: t });
+      await keysAfter(page, step);
+      out = { output: v };
+      break;
+    }
+    case 'clear':
+      await input.fill('', { timeout: t });
+      out = {};
+      break;
+    case 'read':
+      out = { output: await read() };
+      break;
+    case 'assert':
+      out = { output: await assertEventually(read, step, ctx, left()) };
+      break;
+    default:
+      out = await genericAction(step, ctx, page, loc, meta, left);
+  }
+  if (el.waits.after === 'pageLoad')
+    await page.waitForLoadState('domcontentloaded', { timeout: left() }).catch(() => undefined);
+  return out;
+}
+
+/** Row Scope and table asserts. */
+async function tableAction(
+  step: UiActionStep,
+  ctx: RunContext,
+  page: Page,
+  surface: Surface,
+  po: PageObject | undefined,
+  meta: MetadataSource,
+  left: () => number,
+): Promise<StepOutcome> {
+  const t = step.waits.timeoutMs;
+  if (step.interaction === 'assertTable') {
+    const tb = await tableHandle(step.target, surface, {
+      timeoutMs: left(),
+      ...(po ? { pageObject: po } : {}),
+    });
+    ctx.lastElement = tb.root;
+    const attr = step.attribute ?? 'column';
+    const column = step.column ? ctx.text(step.column) : undefined;
+    const check: UiActionStep =
+      attr.toLowerCase() === 'columnvisible' && !step.assertion?.expected
+        ? {
+            ...step,
+            assertion: { ...step.assertion, op: step.assertion?.op ?? 'equals', expected: 'true' },
+          }
+        : step;
+    return {
+      output: await assertEventually(() => tableValue(tb, attr, column), check, ctx, left()),
+    };
+  }
+  const found = await findRow(step, ctx, surface, po, left);
+  ctx.log(`${describeTarget(step.target)} → row ${found.index} (${found.tb.kind})`);
+  const el = await rowElement(found, step);
+  ctx.lastElement = el;
+  if (step.options.scrollIntoView)
+    await el.scrollIntoViewIfNeeded({ timeout: t }).catch(() => undefined);
+  switch (step.interaction) {
+    case 'rowAction': {
+      if (!step.menuItem) throw new Error('Row action needs a menu item');
+      await rowAction(found, ctx.text(step.menuItem), t);
+      return { output: found.index };
+    }
+    case 'click': {
+      // A cell (or row) with a record link opens the record.
+      const link = el.locator('a[href]').filter({ visible: true }).first();
+      if (await link.count()) await link.click({ timeout: t });
+      else await el.click({ timeout: t });
+      return { output: found.index };
+    }
+    case 'read':
+      return { output: await cellText(el) };
+    case 'assert':
+      return { output: await assertEventually(() => cellText(el), step, ctx, left()) };
+    default:
+      return genericAction(step, ctx, page, el, meta, left);
+  }
+}
+
 /** Interacts with a field or button resolved at run time from its semantic target. */
 export const uiAction: StepExecutor<UiActionStep> = {
   type: 'ui.action',
@@ -436,15 +582,28 @@ export const uiAction: StepExecutor<UiActionStep> = {
       throw new Error(`"${step.interaction}" needs a value`);
     const conn = ctx.requireActiveConnection();
     const page = await ctx.requirePage();
-    const meta = await ctx.metadata(conn);
+    const meta = (await ctx.isWebConnection(conn)) ? NO_METADATA : await ctx.metadata(conn);
     const t = step.waits.timeoutMs;
     // Leave headroom so our own errors (not found, assertion) beat the runner's step timeout.
     const deadline = Date.now() + t - 300;
     const left = () => Math.max(200, deadline - Date.now());
     // Frame scope: resolve inside the frame the step was recorded in.
-    const surface: Surface = step.frame ? await findFrame(page, step.frame, left()) : page;
-    if (step.frame) ctx.log(`in frame ${step.frame.url}`);
+    // Visualforce in Lightning (a VF tab or component): the page lives in its own frame.
+    const vfFrame =
+      !step.frame &&
+      pc.kind === 'vf' &&
+      pc.page &&
+      /^\/lightning\//.test(new URL(page.url()).pathname)
+        ? { url: `/apex/${pc.page}` }
+        : undefined;
+    const frame = step.frame ?? vfFrame;
+    const surface: Surface = frame ? await findFrame(page, frame, left()) : page;
+    if (frame) ctx.log(`in frame ${frame.url}`);
     const target: Target = step.target;
+    const po = target.kind === 'poField' ? await ctx.pageObject(target.pageObject.path) : undefined;
+    if (step.row || step.interaction === 'assertTable')
+      return tableAction(step, ctx, page, surface, po, meta, left);
+    if (step.interaction === 'rowAction') throw new Error('Row action needs a Row Scope');
     let loc: Locator;
     let handle: FieldHandle | null = null;
     if (target.kind === 'sfField') {
@@ -471,16 +630,23 @@ export const uiAction: StepExecutor<UiActionStep> = {
         `${describeTarget(target)} → ${handle.resolved.strategy} in ${handle.resolved.scope} (${handle.adapter.kind})`,
       );
     } else {
-      const r = await resolve(target, pc, surface, { metadata: meta, timeoutMs: left() });
+      const r = await resolve(target, pc, surface, {
+        metadata: meta,
+        timeoutMs: left(),
+        ...(po ? { pageObjectDef: po } : {}),
+      });
       loc = r.locator;
       ctx.log(`${describeTarget(target)} → ${r.strategy} in ${r.scope}`);
     }
+    const poEl =
+      po && target.kind === 'poField' ? poItem(po, target.pageObject.element ?? '') : null;
     ctx.lastElement = loc;
     if (step.waits.before === 'auto')
       await autoWait(loc, { timeoutMs: left(), pollMs: step.waits.pollMs });
     if (step.options.scrollIntoView)
       await loc.scrollIntoViewIfNeeded({ timeout: t }).catch(() => undefined);
     if (step.options.highlight) await highlight(loc);
+    if (poEl && !isPoTable(poEl)) return poAction(step, ctx, page, poEl, loc, meta, left);
     return handle
       ? fieldAction(step, ctx, page, handle, meta, left)
       : genericAction(step, ctx, page, loc, meta, left);

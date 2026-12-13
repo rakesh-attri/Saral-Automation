@@ -4,6 +4,7 @@ import { EnvironmentSchema } from './schemas/environment';
 import { ProjectSchema } from './schemas/project';
 import { TestCaseSchema } from './schemas/testCase';
 import { TestPlanSchema } from './schemas/testPlan';
+import { PageObjectSchema } from './schemas/pageObject';
 
 export const PROJECT_FILE = 'saral.project.yaml';
 
@@ -16,6 +17,7 @@ export const schemaForKind = {
   connection: ConnectionSchema,
   test: TestCaseSchema,
   plan: TestPlanSchema,
+  pageObject: PageObjectSchema,
 } satisfies Partial<Record<FileKind, z.ZodType>>;
 export type YamlKind = keyof typeof schemaForKind;
 
@@ -27,7 +29,7 @@ export function kindOf(relPath: string): FileKind | null {
   if (/^connections\/[^/]+\.ya?ml$/.test(p)) return 'connection';
   if (/^tests\/.+\.test\.ya?ml$/.test(p)) return 'test';
   if (/^plans\/[^/]+\.plan\.ya?ml$/.test(p)) return 'plan';
-  if (/^pageobjects\/.+\.po\.ts$/.test(p)) return 'pageObject';
+  if (/^pageobjects\/.+\.po\.ya?ml$/.test(p)) return 'pageObject';
   if (/^data\/.+\.(xlsx|csv|json)$/.test(p)) return 'data';
   return null;
 }

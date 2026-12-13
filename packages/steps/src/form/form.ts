@@ -10,6 +10,7 @@ import {
   SleepStepSchema,
   UiDialogStepSchema,
   UiCloseTabsStepSchema,
+  UiConsoleTabStepSchema,
   UiWindowStepSchema,
   UiPageMessageStepSchema,
   WaitUntilStepSchema,
@@ -116,6 +117,8 @@ interface Meta {
 interface Def {
   type: string;
   innerType?: z.ZodType;
+  /** `pipe` (preprocess): the schema after the transform. */
+  out?: z.ZodType;
   defaultValue?: unknown;
   shape?: Record<string, z.ZodType>;
   entries?: Record<string, string>;
@@ -152,6 +155,10 @@ export function formOf(
     else if (d.type === 'nullable') nullable = true;
     else if (d.type === 'default' || d.type === 'prefault') {
       if (dflt === undefined) dflt = d.defaultValue;
+    } else if (d.type === 'pipe' && d.out) {
+      // Preprocessed schemas (legacy migration): the form edits the output shape.
+      s = d.out;
+      continue;
     } else break;
     if (!d.innerType) break;
     s = d.innerType;
@@ -364,6 +371,7 @@ export const STEP_SCHEMAS: Record<StepType, z.ZodType> = {
   'ui.pageMessage': UiPageMessageStepSchema,
   'ui.window': UiWindowStepSchema,
   'ui.closeTabs': UiCloseTabsStepSchema,
+  'ui.consoleTab': UiConsoleTabStepSchema,
   if: IfStepSchema as unknown as z.ZodType,
   elseIf: ElseIfStepSchema as unknown as z.ZodType,
   else: ElseStepSchema as unknown as z.ZodType,

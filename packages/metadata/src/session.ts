@@ -172,5 +172,9 @@ export async function connect(
       throw new ConnectionError(
         `"${c.name}" runs as ${c.runAs.user} through "${c.runAs.via}": connect "${c.runAs.via}" and sign in as the user in a browser (the Engine and the Saral Recorder do this)`,
       );
+    case 'web':
+      throw new ConnectionError(
+        `"${c.name}" is a web connection to ${c.url}; it has no Salesforce API`,
+      );
   }
 }

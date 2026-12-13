@@ -20,6 +20,7 @@ export const OVERRIDE_FIELDS: Record<Connection['auth'], Field[]> = {
   ],
   oauthWeb: [LOGIN_URL, CLIENT_ID, SECRET_REF],
   oauthClientCredentials: [{ key: 'loginUrl', label: 'My Domain URL' }, CLIENT_ID, SECRET_REF],
+  web: [{ key: 'url', label: 'URL' }],
   runAs: [
     { key: 'runAs.user', label: 'Run as user' },
     { key: 'runAs.via', label: 'Admin connection' },

@@ -58,7 +58,24 @@ export const RawCaptureSchema = z.strictObject({
       area: z.enum(['header', 'modalFooter', 'form', 'other']),
     })
     .nullable(),
-  relatedList: z.strictObject({ title: z.string() }).nullable(),
+  relatedList: z
+    .strictObject({
+      title: z.string(),
+      /** Relationship API name from the View All link (`Contacts`). */
+      relationship: z.string().nullable().default(null),
+    })
+    .nullable(),
+  /** Row Scope: the clicked table row (or related-list tile): column labels, cell texts, column. */
+  row: z
+    .strictObject({
+      columns: z.array(z.string()),
+      cells: z.array(z.string()),
+      /** Index of the clicked cell; -1 = not in a cell. */
+      column: z.number().int(),
+      tiles: z.boolean(),
+    })
+    .nullable()
+    .default(null),
   modal: z.strictObject({ title: z.string() }).nullable(),
   /** Inside a list / related-list table row. */
   inTableRow: z.boolean(),

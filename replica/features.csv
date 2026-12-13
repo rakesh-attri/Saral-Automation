@@ -14,8 +14,8 @@ F012,Git merge-conflict resolution view,projects,could,yes,no,,M13
 F013,Explorer filters (recent / favourites / search),projects,could,yes,yes,"M9 explorer filter: name search, Recent, Favourites (per project, this computer)",M9
 F014,Editor tabs and side-by-side split editors,projects,should,yes,yes,M9 editor tabs and Split right,M9
 F015,Project validation / recompile (lint all files),projects,should,yes,yes,"M7.5 Validate Project (Studio header; project:validate): schema errors, connection names (steps, Run as user), fields against every Metadata Cache, legacy ids in files; results open the step. `saral lint` (CLI) in M11",M7.5
-F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,partial,"M8 Find Usages also for step types and variables (step menu), Reusable tests (Call Test, setup / teardown) and data files (data source, For Each, Write Excel, Read File) from the explorer; M7.5 fields and connections. Page objects come with M10",M10
-F017,Rename or move a page object updates every reference,projects,should,yes,no,,M10
+F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,yes,"Find Usages also for page objects and their elements (M10), on top of fields, connections, step types, variables, Reusable tests and data files",M10
+F017,Rename or move a page object updates every reference,projects,should,yes,yes,M10 Rename / Move in the page-object editor and Rename everywhere per element rewrite every test (tests with unsaved edits must be saved first),M10
 F018,Dark theme,projects,could,yes,no,,M12
 F019,Salesforce OAuth web-server flow connection,connections,must,yes,yes,M2 PKCE + loopback,done
 F020,Salesforce OAuth JWT bearer connection,connections,must,yes,yes,M2; e2e via unit tests only,done
@@ -28,9 +28,9 @@ F026,Experience Cloud / community user connection,connections,should,yes,partial
 F027,Legacy customer-portal user connection,connections,could,yes,no,,M10
 F028,Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13
 F029,Per-environment connection overrides,connections,must,yes,yes,M7.5 environments/<env>.yaml overrides: { <connection>: {…} } applied when the engine resolves a connection; Studio Connections → Per environment editor; renames/deletes keep overrides in sync,M7.5
-F030,Classic UI vs Lightning UI mode per connection,connections,should,yes,no,locators are Lightning-only; classic *layout* in Lightning works,M10
+F030,Classic UI vs Lightning UI mode per connection,connections,should,yes,partial,M10 connection `ui: classic` opens Salesforce Classic (UI switcher start page); label / name strategies cover Classic forms. Not run against the org: switching changes the user's UI preference,M10
 F031,Reuse one browser session across called tests,connections,should,yes,yes,M8 Call Test session: shared (default) reuses the caller's logged-in browsers and API sessions through a shared session pool; new opens and closes its own. Data rows share one browser too (e2e m8-flow-data: one browser for 5 rows and 5 calls),M8
-F032,Generic non-Salesforce web UI connection,connections,should,yes,no,,M10
+F032,Generic non-Salesforce web UI connection,connections,should,yes,yes,"M10 Web connection (`auth: web`, `url`): plain browser, no sign-in; page-object steps run on it (integration test)",M10
 F033,Database connection (Oracle PostgreSQL MySQL SQL Server DB2),connections,should,yes,no,,M13
 F034,Email connection Gmail (OAuth or app password),connections,should,yes,no,,M13
 F035,Email connection Exchange (EWS / IMAP),connections,could,yes,no,,M13
@@ -60,11 +60,11 @@ F058,Record navigation as Navigate / UI Page Context steps,builder,should,yes,ye
 F059,Record button clicks and store new record id,builder,should,yes,yes,M6.1,done
 F060,Refresh / reselect locators with ranked candidates,builder,must,yes,yes,M6 listCandidates + Test locator,done
 F061,Edit an existing step and re-run it (re-run an edited step),builder,should,yes,yes,M7.5 Re-run Step (builder:rerun): step tree action loads a ui.action into the Saral Recorder; Save / Save & Run (Enter) replace it in place as one undo entry and run it in the same browser,M7.5
-F062,Map an unknown element to a new page-object field from the builder,builder,must,yes,no,deferred from M6,M10
-F063,Record on non-Salesforce pages,builder,should,yes,no,,M10
+F062,Map an unknown element to a new page-object field from the builder,builder,must,yes,yes,"M10 New page-object element in the Saral Recorder: ranked id / label / text / CSS / shadow path / XPath / JS candidates, Test locator with match counts, Save to page object (e2e on the Visualforce page and the custom LWC)",M10
+F063,Record on non-Salesforce pages,builder,should,yes,partial,M10 the recorder captures Visualforce frames (cross-origin) and custom components into page objects; the Saral Recorder still starts from a Salesforce connection,M10
 F064,Debug inside the builder (breakpoints step to step back pause on error),builder,must,yes,yes,"M9 Debug runs in the Saral Recorder's open browser when it is open: breakpoints, step over / into, Step back (re-run to the step before), run to here, pause on failure",M9
 F065,Variables and step-output view in the builder,builder,should,yes,yes,"M7.5 Variables panel in the Saral Recorder: name, scope, value (Password variables ***) and the last step output; test parameters loaded into the session",M7.5
-F066,Add all (or all required) fields of a screen in one go,builder,could,yes,no,theirs is AI; ours can be metadata-driven,M10
+F066,Add all (or all required) fields of a screen in one go,builder,could,yes,yes,"M10 Add required fields in the Saral Recorder: required, editable layout fields from the Metadata Cache become set steps (unit-tested, not in an org e2e)",M10
 F067,Multi-select / group / drag / clone / disable / delete steps,editing,must,yes,yes,M7,done
 F068,Searchable step palette,editing,must,yes,yes,M7,done
 F069,Undo / redo,editing,must,yes,yes,M7 op log,done
@@ -87,13 +87,13 @@ F085,Assert field validation message / picklist options / focused / in view,ui s
 F086,Assert page messages (toasts / page errors),ui steps,should,yes,yes,"M7.5 type: ui.pageMessage (Page Message): toast (recorded in the page, so a closed toast still counts) or page error, assert operators, dismiss; e2e m7.5-ui-steps",M7.5
 F087,Fill many fields from a data row or list,ui steps,should,yes,yes,"M8 type: ui.fillFields (Fill Fields): sets every field whose API name or label matches a column of a row (default {DataRow}) or the mapped columns, as ui.action sets; e2e m8-flow-data",M8
 F088,Handle browser alert / confirm by expected message,ui steps,should,yes,yes,"M7.5 type: ui.dialog (Handle Dialog): accept / dismiss the next native dialog, expectedMessage check fails the raising step with both texts, promptText",M7.5
-F089,Row Scope on list views and related lists (row number or where-condition + auto-paginate),ui steps,must,yes,no,spec M10,M10
-F090,Assert table column values / visibility / heading,ui steps,should,yes,no,,M10
+F089,Row Scope on list views and related lists (row number or where-condition + auto-paginate),ui steps,must,yes,yes,"M10 Row Scope on list views, related lists (tiles on the record page, grid on View All) and page-object tables: where conditions or row number, cell, row action menu, scroll / page until found (e2e on saral-dev)",M10
+F090,Assert table column values / visibility / heading,ui steps,should,yes,yes,"M10 Table assert: column values, column visible, heading, row count",M10
 F091,Console apps (primary / secondary tab context; close leftover tabs),ui steps,should,yes,yes,"M7.5 page.consoleTab primary | subtab on UI Page Context; type: ui.closeTabs (Close Console Tabs, all | subtabs); e2e m7.5-console in the Sales Console",M7.5
-F092,Visualforce pages,ui steps,must,yes,no,spec M10,M10
-F093,Custom LWC components (shadow DOM),ui steps,must,yes,partial,open shadow pierced for standard components; no custom-component mapping,M10
-F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,no,,M10
-F095,Tooltip text assert (hover then read),ui steps,could,yes,partial,hover + read attribute works; no tooltip target,M10
+F092,Visualforce pages,ui steps,must,yes,yes,"M10 Visualforce pages in Lightning tabs: page context checks the frame, steps resolve inside it; page objects on the page (e2e)",M10
+F093,Custom LWC components (shadow DOM),ui steps,must,yes,yes,M10 custom LWC: shadowPath locators and Playwright shadow piercing for page-object elements and tables (e2e on a fixture component),M10
+F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,partial,M10 custom LWC mapped through page objects (shadowPath); Screen Flow / OmniStudio not tried,M10
+F095,Tooltip text assert (hover then read),ui steps,could,yes,yes,M10 Tooltip: Read attribute / Assert state `tooltip` hovers and reads the tooltip or title,M10
 F096,Screenshot area choice (field area vs full page),ui steps,could,yes,yes,"M9 options.screenshotArea: visible window, full page, step element",M9
 F097,Group step,control flow,must,yes,yes,M1/M7,done
 F098,If / Else,control flow,must,yes,yes,"M8 If / Else if / Else containers (siblings), one branch per chain; e2e m8-flow-data",M8
@@ -135,17 +135,17 @@ F133,SOQL query into a list,sf api,must,yes,yes,M5 sf.query,done
 F134,Anonymous Apex execute with output filter,sf api,should,yes,yes,"M8 type: sf.apexExecute; debug log captured through a short-lived trace flag, USER_DEBUG / all / regex filter; e2e m8-api",M8
 F135,Bulk API load from a data variable,sf api,should,yes,yes,M8 type: sf.bulk (Bulk API 2.0) insert / update / upsert / delete from a list variable; e2e m8-api,M8
 F136,Convert Lead step,sf api,could,yes,yes,M8 type: sf.convertLead; new records registered for cleanup; e2e m8-api,M8
-F137,Submit for approval / approve work item,sf api,could,yes,partial,M8 type: sf.approval submit / approve / reject (REST process/approvals). Unit-tested; not run against an org: the Dev org has no approval process,M8
+F137,Submit for approval / approve work item,sf api,could,yes,yes,M8 type: sf.approval submit / approve / reject (REST process/approvals). M10 e2e against the fixture Lead approval process (Pending → Approved),M8
 F138,Register records for automatic cleanup after the test,sf api,should,yes,yes,"M8 cleanup registry: Salesforce Create, Bulk Load insert, Convert Lead and Register Cleanup records deleted in reverse order when the test or row ends (cleanup: off to keep); e2e m8-api",M8
 F139,Extract an object's layout + field permissions to a spreadsheet,sf api,could,yes,no,,M13
 F140,Assert live layout against a saved spreadsheet,sf api,could,yes,no,,M13
 F141,Generate starter tests + data template per object,sf api,could,yes,no,,M13
-F142,Page objects for non-metadata pages,page objects,must,yes,partial,pageObject locator fallback + model ref; no editor or files,M10
-F143,Locator kinds (label id xpath css JS shadow-path),page objects,should,yes,partial,pageObject strategy accepts CSS/XPath/JS resolver,M10
-F144,Per-field value type and before/after waits in a page object,page objects,should,yes,no,,M10
-F145,Table mapping in page objects (table / row / header / columns),page objects,should,yes,no,,M10
-F146,Page-object folders / namespaces,page objects,could,yes,no,,M10
-F147,Page-object editor (form view + source view),page objects,should,yes,no,,M10
+F142,Page objects for non-metadata pages,page objects,must,yes,yes,"M10 page objects (`pageobjects/**/*.po.yaml`): elements and tables with ranked locators, frames, URL rule; page context kind pageObject",M10
+F143,Locator kinds (label id xpath css JS shadow-path),page objects,should,yes,yes,"M10 locator kinds id, label, text, css, xpath, js (script run only in the page) and shadowPath",M10
+F144,Per-field value type and before/after waits in a page object,page objects,should,yes,yes,"M10 per-element value type (text, number, checkbox, select, date, button, link) and before / after waits",M10
+F145,Table mapping in page objects (table / row / header / columns),page objects,should,yes,yes,"M10 page-object tables: locators, row / header / cell CSS, columns, Next control for paging",M10
+F146,Page-object folders / namespaces,page objects,could,yes,yes,M10 sub-folders under pageobjects/ are the folder (namespace); refs use the full path,M10
+F147,Page-object editor (form view + source view),page objects,should,yes,yes,M10 page-object editor with Form and Source views; both validate on save,M10
 F148,Unused page-object element cleaner,page objects,could,yes,no,,M13
 F149,Custom step types written in code (typed params + logger),extensibility,should,yes,no,our registry already supports it internally; no user-facing API,M13
 F150,Third-party libraries for custom steps,extensibility,could,yes,no,,M13

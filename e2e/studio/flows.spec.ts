@@ -551,3 +551,190 @@ test('F01-H4 close and reopen the project from Recent projects', async () => {
     .click();
   await expect(w.getByRole('button', { name: 'CreateLead.test.yaml' })).toBeVisible();
 });
+
+// ---- M10: page objects, Row Scope, Console Tab --------------------------------------------------
+
+const m10Tag = Date.now().toString(36);
+const poFile = () => join(projectDir, 'Studio Flows', 'pageobjects', 'SaralM10Page.po.yaml');
+
+test('M10-PO1 record a Visualforce element as a page-object element: Test locator, Save, Add & Run', async () => {
+  test.setTimeout(300_000);
+  // A fresh test with its own Saral Recorder.
+  await w.getByRole('banner').getByRole('button', { name: 'New Test' }).click();
+  const f = w.getByRole('form', { name: 'New test' });
+  await f.getByRole('textbox', { name: 'Name' }).fill('Page Objects');
+  await f.getByRole('textbox', { name: 'Folder under tests/' }).fill('m10');
+  await f.getByRole('checkbox', { name: 'Launch Saral Recorder' }).check();
+  await f.getByRole('button', { name: 'Create' }).click();
+  await expect(w.getByRole('heading', { name: 'Page Objects' })).toBeVisible();
+  // After a project reopen the dialog may not start it: use the header button then.
+  if (
+    !(await recorder()
+      .isVisible()
+      .catch(() => false))
+  )
+    await w.getByRole('button', { name: 'Launch Saral Recorder' }).click();
+  await expect(recorder().getByText(/Saral Recorder is running on/)).toBeVisible({
+    timeout: 120_000,
+  });
+  await sf?.close().catch(() => undefined);
+  sf = await chromium.connectOverCDP(`http://127.0.0.1:${s.debugPort}`);
+  await expect
+    .poll(() => sf.contexts()[0]?.pages().length ?? 0, { timeout: 60_000 })
+    .toBeGreaterThan(0);
+  // The recorder's tab on the org (not a blank or stale page).
+  await expect
+    .poll(
+      () =>
+        sf
+          .contexts()
+          .flatMap((c) => c.pages())
+          .some((x) => /^https:/.test(x.url())),
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+  p = sf
+    .contexts()
+    .flatMap((c) => c.pages())
+    .find((x) => /^https:/.test(x.url())) as Page;
+
+  await p.goto(new URL('/lightning/n/Saral_M10', p.url()).toString(), {
+    waitUntil: 'domcontentloaded',
+  });
+  const vf = p.frameLocator('iframe[name^="vfFrameId"], iframe[title="Saral Invoices"]').first();
+  // The Visualforce frame sometimes stalls on first load in the org: reload once.
+  await vf
+    .locator('#invRef')
+    .waitFor({ timeout: 45_000 })
+    .catch(async () => {
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await vf.locator('#invRef').waitFor({ timeout: 60_000 });
+    });
+  await recordViaMenu(vf.locator('#invRef'));
+  const form = recorder().getByRole('form', { name: 'New step' });
+  const po = form.getByRole('group', { name: 'New page-object element' });
+  await expect(po).toBeVisible({ timeout: 30_000 });
+  await expect(po.getByLabel('Page object path')).toHaveValue('pageobjects/SaralM10Page.po.yaml');
+  // Ranked candidates with their live match count; the id matches exactly one element.
+  await expect(po.getByLabel('Locator 1 value')).toHaveValue('invRef');
+  // The frame may still be settling: Test locator again until the id matches one element.
+  await expect(async () => {
+    await po.getByRole('button', { name: 'Test locator' }).click();
+    await expect(po.getByLabel('Locator 1 matches'))
+      .toHaveText('1', { timeout: 5_000 })
+      .catch(async (e: unknown) => {
+        console.log(
+          'test locator:',
+          await po
+            .getByRole('status')
+            .textContent()
+            .catch(() => '-'),
+        );
+        throw e;
+      });
+  }).toPass({ timeout: 60_000 });
+  await po.getByLabel('Element name').fill('reference');
+  await po.getByRole('button', { name: 'Save to page object' }).click();
+  await expect(form.getByText('pageobjects/SaralM10Page.po.yaml').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await form.getByLabel('Value', { exact: true }).fill(`PO ${m10Tag}`);
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect(recorder().getByRole('status').last()).toContainText(/^Done/, { timeout: 60_000 });
+  await expect(vf.locator('#invRef')).toHaveValue(`PO ${m10Tag}`);
+  await w
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  const po1 = await readFile(poFile(), 'utf8');
+  expect(po1).toContain('name: reference');
+  expect(po1).toContain('kind: id');
+});
+
+test('M10-ROW record a Lead list view cell as a Row Scope step', async () => {
+  test.setTimeout(240_000);
+  await p.goto(new URL('/lightning/o/Lead/list?filterName=AllOpenLeads', p.url()).toString(), {
+    waitUntil: 'domcontentloaded',
+  });
+  // The Lead recorded in F02 is in the list; its Company cell.
+  const cell = p
+    .locator('table tbody tr')
+    .filter({ hasText: lastName })
+    .locator('td[data-label="Company"]');
+  await cell.first().waitFor({ timeout: 60_000 });
+  await recordViaMenu(cell.first());
+  const form = recorder().getByRole('form', { name: 'New step' });
+  const rows = form.getByRole('group', { name: 'Row Scope' });
+  await expect(rows).toBeVisible({ timeout: 30_000 });
+  await expect(rows.getByLabel('Condition 1 column')).toHaveValue('Name');
+  await expect(rows.getByLabel('Condition 1 value')).toHaveValue(lastName);
+  await expect(rows.getByLabel('Cell column')).toHaveValue('Company');
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect(recorder().getByRole('status').last()).toContainText(/^Done/, { timeout: 60_000 });
+  await expect(
+    steps()
+      .getByText(/Row Scope|row where Name/)
+      .first(),
+  ).toBeVisible();
+  await w
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+});
+
+test('M10-PO2 page-object editor: form and source, Find Usages, rename everywhere', async () => {
+  await w.getByRole('button', { name: 'Close Saral Recorder' }).click();
+  await expect(recorder()).toHaveCount(0, { timeout: 60_000 });
+  await w.getByRole('banner').getByRole('button', { name: 'Reload' }).click();
+  await w.getByRole('button', { name: 'SaralM10Page.po.yaml' }).click();
+  const ed = w.getByRole('region', { name: 'Page object editor' });
+  await expect(ed.getByRole('group', { name: 'Element reference' })).toBeVisible();
+  await ed.getByRole('tab', { name: 'Source' }).click();
+  await expect(ed.getByLabel('Page object source')).toHaveValue(/name: reference/);
+  await ed.getByRole('tab', { name: 'Form' }).click();
+  await ed.getByRole('button', { name: 'Find Usages' }).first().click();
+  await expect(
+    w
+      .getByRole('region', { name: 'Usages of pageobjects/SaralM10Page.po.yaml' })
+      .getByText(/PageObjects/),
+  ).toBeVisible({ timeout: 15_000 });
+  const el = ed.getByRole('group', { name: 'Element reference' });
+  await el.getByRole('button', { name: 'Rename everywhere' }).click();
+  await el.getByLabel('New element name').fill('invoiceRef');
+  await el.getByRole('button', { name: 'Rename' }).click();
+  await expect(ed.getByText('Updated 1 test')).toBeVisible({ timeout: 15_000 });
+  const t = await readFile(
+    join(projectDir, 'Studio Flows', 'tests', 'm10', 'PageObjects.test.yaml'),
+    'utf8',
+  );
+  expect(t).toContain('element: invoiceRef');
+  expect(await readFile(poFile(), 'utf8')).toContain('name: invoiceRef');
+});
+
+test('M10-CON Console Tab from the Step Library', async () => {
+  await w
+    .getByRole('tree', { name: 'Project explorer' })
+    .getByRole('button', { name: 'PageObjects.test.yaml' })
+    .click();
+  const expand = w.getByRole('button', { name: 'Expand all' });
+  if (await expand.isEnabled()) await expand.click();
+  await row(/Page context: Lead/);
+  await w.getByRole('button', { name: 'Add step after' }).click();
+  const palette = w.getByRole('dialog', { name: 'Step palette' });
+  await palette.getByRole('searchbox', { name: 'Search steps' }).fill('Console Tab');
+  await palette.getByRole('option', { name: /^Console Tab/ }).click();
+  await expect(steps().getByText(/Switch to console tab/)).toBeVisible();
+  await w
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  await expect
+    .poll(
+      () =>
+        readFile(join(projectDir, 'Studio Flows', 'tests', 'm10', 'PageObjects.test.yaml'), 'utf8'),
+      {
+        timeout: 15_000,
+      },
+    )
+    .toMatch(/type: ui\.consoleTab/);
+});

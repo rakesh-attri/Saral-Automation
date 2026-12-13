@@ -21,6 +21,8 @@ export const INTERACTION_LABEL: Record<Interaction, string> = {
   dragTo: 'Drag to',
   readAttribute: 'Read attribute',
   assertState: 'Assert state',
+  rowAction: 'Row action',
+  assertTable: 'Assert table',
 };
 export const VALUE_TYPES: ValueType[] = [
   'text',

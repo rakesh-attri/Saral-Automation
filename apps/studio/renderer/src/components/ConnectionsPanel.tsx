@@ -23,6 +23,10 @@ interface Draft {
   user: string;
   /** Run as user into an Experience Cloud site (site name); empty = the Lightning app. */
   site: string;
+  /** Web connection URL. */
+  url: string;
+  /** Classic mode: which Salesforce UI the browser opens. */
+  ui: 'lightning' | 'classic';
 }
 
 const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
@@ -31,6 +35,7 @@ const SECRET_FIELDS: Record<Auth, { key: string; label: string }[]> = {
   oauthClientCredentials: [{ key: 'clientSecret', label: 'Consumer secret' }],
   sfCli: [],
   runAs: [],
+  web: [],
 };
 
 const AUTH_LABEL: Record<Auth, string> = {
@@ -39,6 +44,7 @@ const AUTH_LABEL: Record<Auth, string> = {
   oauthClientCredentials: 'OAuth client credentials',
   sfCli: 'Salesforce CLI alias',
   runAs: 'Run as user (through an admin connection)',
+  web: 'Web site (non-Salesforce, no sign-in)',
 };
 
 const empty: Draft = {
@@ -54,6 +60,8 @@ const empty: Draft = {
   via: '',
   user: '',
   site: '',
+  url: '',
+  ui: 'lightning',
 };
 
 function toDraft(d: ConnectionDto): Draft {
@@ -72,6 +80,8 @@ function toDraft(d: ConnectionDto): Draft {
     via: c.auth === 'runAs' ? c.runAs.via : '',
     user: c.auth === 'runAs' ? c.runAs.user : '',
     site: c.auth === 'runAs' ? (c.runAs.site ?? '') : '',
+    url: c.auth === 'web' ? c.url : '',
+    ui: c.ui,
   };
 }
 
@@ -81,8 +91,11 @@ function toConnection(d: Draft): Record<string, unknown> {
     auth: d.auth,
     loginUrl: d.loginUrl,
     apiVersion: d.apiVersion,
+    ...(d.ui === 'classic' ? { ui: 'classic' } : {}),
   };
   switch (d.auth) {
+    case 'web':
+      return { name: base.name, auth: 'web', url: d.url.trim() };
     case 'sfCli':
       return { ...base, alias: d.alias };
     case 'runAs':
@@ -326,15 +339,31 @@ export function ConnectionsPanel({ root, onFilesChanged, onOpenStep }: Props) {
               ))}
             </select>
           </label>
-          {d.auth !== 'sfCli' && d.auth !== 'runAs' && (
+          {d.auth === 'web' && (
+            <label>
+              URL <input value={d.url} onChange={set('url')} required placeholder="https://…" />
+            </label>
+          )}
+          {d.auth !== 'web' && (
+            <label>
+              Salesforce UI{' '}
+              <select value={d.ui} onChange={set('ui')} aria-label="Salesforce UI">
+                <option value="lightning">Lightning</option>
+                <option value="classic">Classic</option>
+              </select>
+            </label>
+          )}
+          {d.auth !== 'sfCli' && d.auth !== 'runAs' && d.auth !== 'web' && (
             <label>
               {d.auth === 'oauthClientCredentials' ? 'My Domain URL' : 'Login URL'}{' '}
               <input value={d.loginUrl} onChange={set('loginUrl')} required />
             </label>
           )}
-          <label>
-            API version <input value={d.apiVersion} onChange={set('apiVersion')} required />
-          </label>
+          {d.auth !== 'web' && (
+            <label>
+              API version <input value={d.apiVersion} onChange={set('apiVersion')} required />
+            </label>
+          )}
           {d.auth === 'sfCli' && (
             <label>
               CLI alias <input value={d.alias} onChange={set('alias')} required />
@@ -380,7 +409,7 @@ export function ConnectionsPanel({ root, onFilesChanged, onOpenStep }: Props) {
               </label>
             </>
           )}
-          {d.auth !== 'sfCli' && d.auth !== 'runAs' && (
+          {d.auth !== 'sfCli' && d.auth !== 'runAs' && d.auth !== 'web' && (
             <label>
               Client ID (consumer key){' '}
               <input value={d.clientId} onChange={set('clientId')} required />

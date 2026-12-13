@@ -1,0 +1,24 @@
+<template>
+  <lightning-card title="Saral Tasks">
+    <div class="slds-p-around_small">
+      <label class="note-label" for="note">Note</label>
+      <input class="note slds-input" id="note" aria-label="Task note" value={note} oninput={onNote} />
+      <button class="slds-button slds-button_brand add" onclick={add}>Add task</button>
+      <p class="count">{rows.length} tasks</p>
+      <table class="tasks slds-table">
+        <thead>
+          <tr><th>Task</th><th>Owner</th><th>State</th></tr>
+        </thead>
+        <tbody>
+          <template for:each={rows} for:item="r">
+            <tr key={r.id}>
+              <td>{r.task}</td>
+              <td>{r.owner}</td>
+              <td>{r.state}</td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </lightning-card>
+</template>

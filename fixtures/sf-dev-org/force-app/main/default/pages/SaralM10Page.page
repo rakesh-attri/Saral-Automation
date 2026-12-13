@@ -1,0 +1,52 @@
+<apex:page showHeader="false" sidebar="false" standardStylesheets="false" docType="html-5.0" title="Saral Invoices">
+  <h1>Saral Invoices</h1>
+  <p>
+    <label for="invRef">Reference</label>
+    <input id="invRef" name="ref" />
+  </p>
+  <p>
+    <label for="invKind">Kind</label>
+    <select id="invKind"><option>Standard</option><option>Rush</option></select>
+  </p>
+  <p>
+    <label><input type="checkbox" id="invPaid" /> Paid</label>
+    <span id="paidHelp" title="Tick when the invoice is paid">?</span>
+  </p>
+  <button type="button" id="invSave" onclick="saveInvoice()">Save invoice</button>
+  <p id="invResult"></p>
+  <table id="invLines">
+    <thead><tr><th>Number</th><th>Amount</th><th>Status</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <button type="button" id="invNext" onclick="showPage(page + 1)">Next</button>
+  <script>
+    // No less-than, greater-than or ampersand here: Visualforce parses the page as XML.
+    var page = 0;
+    function cell(row, text) {
+      var td = document.createElement('td');
+      td.textContent = text;
+      row.appendChild(td);
+    }
+    function showPage(p) {
+      page = p;
+      var body = document.querySelector('#invLines tbody');
+      body.innerHTML = '';
+      for (var i = 1; i !== 6; i++) {
+        var n = p * 5 + i;
+        var row = document.createElement('tr');
+        cell(row, 'INV-' + n);
+        cell(row, String(n * 10));
+        cell(row, n % 3 === 0 ? 'Paid' : 'Open');
+        body.appendChild(row);
+      }
+      document.getElementById('invNext').disabled = p === 3;
+    }
+    function saveInvoice() {
+      var kind = document.getElementById('invKind').value;
+      var paid = document.getElementById('invPaid').checked ? 'paid' : 'open';
+      document.getElementById('invResult').textContent =
+        'Saved ' + document.getElementById('invRef').value + ' (' + kind + ', ' + paid + ')';
+    }
+    showPage(0);
+  </script>
+</apex:page>

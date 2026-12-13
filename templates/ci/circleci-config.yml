@@ -1,0 +1,20 @@
+# SaralAutomation: run a Test Plan in CircleCI (M11). Copy into .circleci/config.yml.
+# Context or project env vars: SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY or
+# SARAL_SF_CLIENT_SECRET (+ SARAL_SF_AUTH=clientCredentials), SARAL_SF_LOGIN_URL.
+version: 2.1
+jobs:
+  saral:
+    docker:
+      - image: registry.example.com/saral-automation:latest # built from docker/Dockerfile
+        entrypoint: ['']
+    environment:
+      { SARAL_PLAN: regression, SARAL_ENV: dev, SARAL_CONNECTION: AdminDev, SARAL_WORKERS: '2' }
+    steps:
+      - checkout
+      - run: >-
+          saral run --plan "$SARAL_PLAN" --env "$SARAL_ENV" --browser chromium --headless
+          --connection-env "$SARAL_CONNECTION" --report html,junit,json --out results/ci
+      - store_test_results: { path: results/ci/junit.xml }
+      - store_artifacts: { path: results/ci, destination: saral-report }
+workflows:
+  saral: { jobs: [saral] }

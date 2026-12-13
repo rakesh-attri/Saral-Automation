@@ -1,0 +1,55 @@
+# SaralAutomation: run a Test Plan in GitHub Actions (M11).
+# Copy to .github/workflows/saral.yml in your project repository.
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   OAuth JWT:            SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY (PEM text)
+#   Client Credentials:   SARAL_SF_CLIENT_ID, SARAL_SF_CLIENT_SECRET, and set SARAL_SF_AUTH below
+#   Both:                 SARAL_SF_LOGIN_URL (https://login.salesforce.com, test.salesforce.com or
+#                         your My Domain URL; required for Client Credentials)
+#   Other secrets your tests use: SARAL_SECRET_<REF>_<KEY> (see docs/GLOSSARY.md, Secret env var)
+name: SaralAutomation
+on:
+  workflow_dispatch:
+    inputs:
+      plan: { description: Test plan, default: regression }
+      workers: { description: Parallel workers, default: '2' }
+  schedule:
+    - cron: '0 3 * * 1-5'
+env:
+  SARAL_IMAGE: ghcr.io/your-org/saral-automation:latest # built from docker/Dockerfile
+  SARAL_CONNECTION: AdminDev # connection name your tests use
+  SARAL_ENV: dev
+  SARAL_SF_AUTH: jwt # or clientCredentials
+jobs:
+  saral:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run test plan
+        env:
+          SARAL_SF_CLIENT_ID: ${{ secrets.SARAL_SF_CLIENT_ID }}
+          SARAL_SF_USERNAME: ${{ secrets.SARAL_SF_USERNAME }}
+          SARAL_SF_JWT_KEY: ${{ secrets.SARAL_SF_JWT_KEY }}
+          SARAL_SF_CLIENT_SECRET: ${{ secrets.SARAL_SF_CLIENT_SECRET }}
+          SARAL_SF_LOGIN_URL: ${{ secrets.SARAL_SF_LOGIN_URL }}
+        run: |
+          docker run --rm -v "$PWD:/work" \
+            -e SARAL_SF_AUTH -e SARAL_SF_CLIENT_ID -e SARAL_SF_USERNAME -e SARAL_SF_JWT_KEY \
+            -e SARAL_SF_CLIENT_SECRET -e SARAL_SF_LOGIN_URL \
+            "$SARAL_IMAGE" run --plan "${{ inputs.plan || 'regression' }}" --env "$SARAL_ENV" \
+            --browser chromium --headless --workers "${{ inputs.workers || '2' }}" \
+            --connection-env "$SARAL_CONNECTION" --report html,junit,json --out results/ci
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saral-report
+          path: |
+            results/ci/report.html
+            results/ci/junit.xml
+            results/ci/report.json
+            results/ci/cycle-*/**/screenshots/**
+      - name: Test summary
+        if: always()
+        uses: mikepenz/action-junit-report@v5
+        with: { report_paths: results/ci/junit.xml }

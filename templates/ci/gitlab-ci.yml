@@ -1,0 +1,24 @@
+# SaralAutomation: run a Test Plan in GitLab CI (M11). Copy into .gitlab-ci.yml.
+# CI/CD variables (masked): SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY (OAuth JWT,
+# a "File" variable is fine: then set SARAL_SF_JWT_KEY_FILE to it) or SARAL_SF_CLIENT_SECRET
+# (Client Credentials, set SARAL_SF_AUTH), SARAL_SF_LOGIN_URL.
+saral:
+  image:
+    name: registry.example.com/saral-automation:latest # built from docker/Dockerfile
+    entrypoint: ['']
+  variables:
+    SARAL_PLAN: regression
+    SARAL_ENV: dev
+    SARAL_CONNECTION: AdminDev
+    SARAL_SF_AUTH: jwt # or clientCredentials
+    SARAL_WORKERS: '2'
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"
+  script:
+    - saral run --plan "$SARAL_PLAN" --env "$SARAL_ENV" --browser chromium --headless
+      --connection-env "$SARAL_CONNECTION" --report html,junit,json --out results/ci
+  artifacts:
+    when: always
+    paths: [results/ci/report.html, results/ci/junit.xml, results/ci/report.json]
+    reports:
+      junit: results/ci/junit.xml

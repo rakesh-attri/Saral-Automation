@@ -1,0 +1,13 @@
+# SaralAutomation: run a Test Plan in Bitbucket Pipelines (M11). Copy into bitbucket-pipelines.yml.
+# Repository variables (secured): SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY or
+# SARAL_SF_CLIENT_SECRET (+ SARAL_SF_AUTH=clientCredentials), SARAL_SF_LOGIN_URL.
+image: registry.example.com/saral-automation:latest # built from docker/Dockerfile
+pipelines:
+  custom:
+    saral-regression:
+      - step:
+          name: Run test plan
+          script:
+            - saral run --plan regression --env dev --browser chromium --headless --workers 2
+              --connection-env AdminDev --report html,junit,json --out test-results/saral
+          artifacts: [test-results/saral/**]

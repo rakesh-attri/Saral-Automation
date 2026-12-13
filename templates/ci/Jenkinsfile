@@ -1,0 +1,42 @@
+// SaralAutomation: run a Test Plan in Jenkins (M11). Needs the Docker Pipeline and JUnit plugins.
+// Credentials (Manage Jenkins → Credentials): secret text saral-sf-client-id, saral-sf-username,
+// saral-sf-login-url, and either secret file saral-sf-jwt-key (OAuth JWT) or secret text
+// saral-sf-client-secret (Client Credentials, set SARAL_SF_AUTH = 'clientCredentials').
+pipeline {
+  agent any
+  parameters {
+    string(name: 'PLAN', defaultValue: 'regression', description: 'Test plan')
+    string(name: 'WORKERS', defaultValue: '2', description: 'Parallel workers')
+  }
+  environment {
+    SARAL_IMAGE = 'registry.example.com/saral-automation:latest' // built from docker/Dockerfile
+    SARAL_ENV = 'dev'
+    SARAL_CONNECTION = 'AdminDev'
+    SARAL_SF_AUTH = 'jwt'
+    SARAL_SF_CLIENT_ID = credentials('saral-sf-client-id')
+    SARAL_SF_USERNAME = credentials('saral-sf-username')
+    SARAL_SF_LOGIN_URL = credentials('saral-sf-login-url')
+  }
+  stages {
+    stage('Run test plan') {
+      steps {
+        withCredentials([file(credentialsId: 'saral-sf-jwt-key', variable: 'JWT_KEY_FILE')]) {
+          sh '''
+            docker run --rm -v "$WORKSPACE:/work" -v "$JWT_KEY_FILE:/run/secrets/sf.key:ro" \
+              -e SARAL_SF_AUTH -e SARAL_SF_CLIENT_ID -e SARAL_SF_USERNAME -e SARAL_SF_LOGIN_URL \
+              -e SARAL_SF_JWT_KEY_FILE=/run/secrets/sf.key \
+              "$SARAL_IMAGE" run --plan "$PLAN" --env "$SARAL_ENV" --browser chromium --headless \
+              --workers "$WORKERS" --connection-env "$SARAL_CONNECTION" \
+              --report html,junit,json --out results/ci
+          '''
+        }
+      }
+    }
+  }
+  post {
+    always {
+      junit allowEmptyResults: true, testResults: 'results/ci/junit.xml'
+      archiveArtifacts artifacts: 'results/ci/report.html, results/ci/junit.xml, results/ci/report.json', allowEmptyArchive: true
+    }
+  }
+}

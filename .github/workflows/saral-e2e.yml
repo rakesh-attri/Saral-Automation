@@ -1,0 +1,50 @@
+# This repository's own run of templates/ci/github-actions.yml (M11): builds the Docker image from
+# docker/Dockerfile, then runs the sample project's regression plan against the Dev org on Linux,
+# headless, with 2 workers. Manual only (Actions → SaralAutomation e2e → Run workflow).
+# Secrets: SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY, SARAL_SF_LOGIN_URL
+# (or SARAL_SF_CLIENT_SECRET with auth = clientCredentials).
+name: SaralAutomation e2e
+on:
+  workflow_dispatch:
+    inputs:
+      plan: { description: Test plan, default: regression }
+      workers: { description: Parallel workers, default: '2' }
+      auth: { description: 'Login: jwt or clientCredentials', default: jwt }
+env:
+  SARAL_IMAGE: saral-automation:ci
+  SARAL_CONNECTION: AdminDev
+  SARAL_ENV: dev
+jobs:
+  saral:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Docker image
+        run: docker build -t "$SARAL_IMAGE" -f docker/Dockerfile .
+      - name: Validate the project
+        run: docker run --rm -v "$PWD/fixtures/sample-project:/work" "$SARAL_IMAGE" validate
+      - name: Run test plan
+        env:
+          SARAL_SF_AUTH: ${{ inputs.auth }}
+          SARAL_SF_CLIENT_ID: ${{ secrets.SARAL_SF_CLIENT_ID }}
+          SARAL_SF_USERNAME: ${{ secrets.SARAL_SF_USERNAME }}
+          SARAL_SF_JWT_KEY: ${{ secrets.SARAL_SF_JWT_KEY }}
+          SARAL_SF_CLIENT_SECRET: ${{ secrets.SARAL_SF_CLIENT_SECRET }}
+          SARAL_SF_LOGIN_URL: ${{ secrets.SARAL_SF_LOGIN_URL }}
+        run: |
+          docker run --rm -v "$PWD/fixtures/sample-project:/work" \
+            -e SARAL_SF_AUTH -e SARAL_SF_CLIENT_ID -e SARAL_SF_USERNAME -e SARAL_SF_JWT_KEY \
+            -e SARAL_SF_CLIENT_SECRET -e SARAL_SF_LOGIN_URL \
+            "$SARAL_IMAGE" run --plan "${{ inputs.plan }}" --env "$SARAL_ENV" \
+            --browser chromium --headless --workers "${{ inputs.workers }}" \
+            --connection-env "$SARAL_CONNECTION" --report html,junit,json --out results/ci
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saral-report
+          path: |
+            fixtures/sample-project/results/ci/report.html
+            fixtures/sample-project/results/ci/junit.xml
+            fixtures/sample-project/results/ci/report.json

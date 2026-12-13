@@ -8,11 +8,11 @@ workaround, or visibly wrong · S4 cosmetic.
 
 ## Open
 
-| ID  | Sev | Title                                                             | Status               |
-| --- | --- | ----------------------------------------------------------------- | -------------------- |
-| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch  |
-| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch  |
-| B05 | S3  | Studio selection jumped to another file during a debug run        | watch — 0/3 on M9.5  |
+| ID  | Sev | Title                                                             | Status              |
+| --- | --- | ----------------------------------------------------------------- | ------------------- |
+| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
+| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
+| B05 | S3  | Studio selection jumped to another file during a debug run        | watch — 0/3 on M9.5 |
 
 ## Fixed
 

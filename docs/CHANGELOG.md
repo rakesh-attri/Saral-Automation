@@ -229,3 +229,23 @@
   - First pass: chromium 44 passed / 1 failed, chrome 44 / 1, edge 36 / 2, firefox 24 / 2 (21 skipped: Studio flows are Chromium-only). Every browser failed `m8-api` (the new Lead approval process now applied to its Lead); firefox failed the m10 Row Scope check (Lead deleted after the assertion); edge failed Studio M9 Run once (4-minute timeout).
   - Fixes: `m8-api` uses a Lead that meets the process criteria and approves it before Convert; m10 waits for the delete toast. Reruns: `m8-api` chromium pass; m10 Row Scope firefox and chromium pass; edge Studio flows + m10 + m8 23/23.
   - Robustness: 4 of 4 variants pass.
+
+## M11 — Test plans, CLI, parallel workers, Docker, CI templates (2026-12-14)
+
+- **Test plans** (`plans/<name>.plan.yaml`): nested Plan Folders with Test Instances (own name, row filter and settings), plan and folder setup / teardown tests, settings by nearest scope (instance > folder > plan, CLI flags win), tag filters, Retry override, Watchdog, SLAs and tag definitions (owner, area), **Test Cycles** (rerun failed or failed + not run) with a Consolidated report, and Notifications (Slack webhook, SMTP email).
+- **Engine**: `runTests` runs N **workers**, each test in its own browser context; a data-driven test's rows are shared out across the workers and merged back in order. `runPlan` resolves a plan and runs its cycles. Browser options (switches, Firefox prefs, window size), **proxy profiles** (`proxies/*.yaml`: http / socks / pac) and **remote grids** (Playwright, Selenium CDP, BrowserStack, LambdaTest, Sauce Labs). Config precedence: CLI > `SARAL_*` env vars > plan > project.
+- **Saral CLI** `saral` (bundled to `packages/cli/dist/saral.mjs`): `run` (tests / folders / globs / `--plan`, `--env --browser --headless --workers --retries --cycles --tags --report html,junit,json,csv --out --cache --proxy --watchdog`), `list`, `validate` (`lint`), `sync-metadata`, `serve` (Run trigger over HTTP). Exit codes 0 passed / 1 failed / 2 bad input / 3 could not run. `--connection-env` builds a connection from `SARAL_SF_*` (OAuth JWT or Client Credentials); `--secret` wins over `SARAL_SECRET_*` and the keychain.
+- **Reports**: groups by tag, owner, area and Plan Folder; SLA table (slow / SLA breach); Test Cycles table; per test the instance, attempts and cycle history.
+- **Docker image** (`docker/Dockerfile`, Playwright base) and **CI templates** (`templates/ci/`: GitHub Actions, Azure Pipelines, Jenkinsfile, GitLab CI, CircleCI, Bitbucket) running a plan headless with HTML + JUnit artifacts. `.github/workflows/saral-e2e.yml` runs the same steps in this repository (manual; first run after the merge to master).
+- **Studio**: plan editor (folders, instances, settings, cycles, tags, SLAs), *Run plan* with cycle progress and Consolidated report links, **Git panel** (clone, status badges, stage, commit, push, pull, branches), **Proxy profiles** with *Test proxy*, and **Record web page**: the Saral Recorder on a non-Salesforce URL with no connection file (elements become page-object elements).
+- **Decisions**: Classic mode marked skip (F030); Screen Flow / OmniStudio moved to M13 (F094).
+- **Fixtures**: data-driven `tests/lead/LeadRowsApi.test.yaml` (4 rows from `data/leads.csv`) and `plans/regression.plan.yaml` (2 workers, 1 retry, 1 cycle).
+- **Verified**: regression plan via the CLI on chromium with 2 workers against saral-dev (rows split across workers); the same plan in the Docker image on Linux headless with an OAuth JWT login (key file and PEM text); a test through a local Playwright grid; Studio e2e `m11-studio` (plan editor + Run plan, web recording).
+- **e2e**: `m11-ci` (regression plan through the built CLI, 2 workers, reports, rows on both workers) passes on chromium, chrome, edge and firefox; `m11-studio` (plan editor + Run plan; web recording) passes on chromium.
+- **Checks**: `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (98 files, 488 tests), `pnpm test:integration` (15 files, 80 tests). Full e2e (`--workers=1`, `SARAL_SF_CLI_ALIAS=saral-dev`) once per browser, then failures rerun:
+  - First pass: chromium 46 passed / 1 failed / 2 skipped, chrome 48 / 0 / 2, edge 40 / 1 / 2 (7 did not run after the failure), firefox 23 / 4 / 23 (Studio flows are Chromium-only).
+  - chromium: `m11-studio` web recording read the test file before Save finished writing it; the spec now waits for the file. Rerun: 2 / 2.
+  - edge: Studio flow M9 Run timed out (as in M10). Rerun of the Studio flows: 19 / 19.
+  - firefox: m5, m6, m6.1 (browser login: Lightning home loaded, `load` never fired) and m7.5 Console (field in the edit modal) failed. Rerun: m5, m6, m6.1 pass; m7.5 passes on its own rerun.
+  - Robustness: 4 of 4 variants pass.
+

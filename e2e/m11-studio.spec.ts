@@ -157,8 +157,10 @@ test('M11 Saral Recorder on a web page without a connection records a click', as
     .getByRole('toolbar', { name: 'Step actions' })
     .getByRole('button', { name: 'Save' })
     .click();
-  const yaml = await readFile(join(root, 'tests', 'web', 'PlaceOrder.test.yaml'), 'utf8');
-  expect(yaml).toContain('connection: Web');
+  const file = join(root, 'tests', 'web', 'PlaceOrder.test.yaml');
+  // Save writes the file asynchronously: wait until the recorded step is on disk.
+  await expect.poll(() => readFile(file, 'utf8'), { timeout: 15_000 }).toContain('connection: Web');
+  const yaml = await readFile(file, 'utf8');
   expect(yaml).toContain('kind: poField');
   expect(yaml).toContain('element: placeOrder');
   // No connection file was written for the web session.

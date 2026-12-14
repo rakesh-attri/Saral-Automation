@@ -177,10 +177,10 @@ F175,CLI runner (env browser plan tags report options),ci,must,yes,yes,M11 saral
 F176,Config precedence CLI > env var > project file,ci,should,yes,yes,M11 resolveRunConfig: CLI > SARAL_* env > plan > saral.project.yaml; secrets --secret > SARAL_SECRET_* > keychain,M11
 F177,Parallel workers,ci,should,yes,yes,"M11 N workers, own browser context per test, data rows shared out across workers; e2e 2 workers on saral-dev",M11
 F178,Docker image,ci,should,yes,yes,"M11 docker/Dockerfile on the Playwright base image; regression plan passed in it locally (JWT, 2 workers)",M11
-F179,GitHub Actions / Azure Pipelines / Jenkins / GitLab templates,ci,must,yes,yes,"M11 templates/ci: GitHub Actions, Azure Pipelines, Jenkinsfile, GitLab CI (JWT or Client Credentials, HTML + JUnit artifacts); GitHub run in this repo pending merge to master",M11
+F179,GitHub Actions / Azure Pipelines / Jenkins / GitLab templates,ci,must,yes,yes,"M11 templates/ci: GitHub Actions, Azure Pipelines, Jenkinsfile, GitLab CI (JWT or Client Credentials, HTML + JUnit artifacts); GitHub Actions run passed in this repo (saral-e2e)",M11
 F180,CircleCI / Bitbucket / Travis templates,ci,could,yes,partial,M11 CircleCI and Bitbucket templates; no Travis,M11
 F181,Dedicated Jenkins plugin,ci,could,yes,no,,M13
-F182,Linux headless execution,ci,must,yes,yes,M11 Linux headless: regression plan passed in the Linux Docker image; GitHub Actions run pending merge,M11
+F182,Linux headless execution,ci,must,yes,yes,"M11 Linux headless: regression plan passed in the Linux Docker image; passed in GitHub Actions (saral-e2e, run 49278765820)",M11
 F183,Metadata cache mode for CI (reuse / refresh / reload + path),ci,should,yes,yes,M11 --cache reuse / refresh / reload and --cache-dir (SARAL_CACHE_DIR),M11
 F184,Email results after a run (SMTP),ci,should,yes,yes,M11 plan notify.email over SMTP (nodemailer); unit-tested with a fake transport,M11
 F185,Remote-trigger a run via webhook,ci,could,yes,yes,"M11 saral serve: POST /runs with a bearer token, GET /runs/<id>",M11

@@ -6,7 +6,9 @@ ARG PLAYWRIGHT_VERSION=1.65.2
 
 FROM node:22-bookworm AS build
 WORKDIR /src
-RUN corepack enable
+# keytar (a dependency of @saral/metadata) builds from source when its prebuilt binary is unavailable.
+RUN apt-get update && apt-get install -y --no-install-recommends libsecret-1-dev \
+ && rm -rf /var/lib/apt/lists/* && corepack enable
 COPY . .
 RUN pnpm install --frozen-lockfile --filter "@saral/cli..." \
  && pnpm --filter @saral/cli build

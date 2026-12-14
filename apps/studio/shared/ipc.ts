@@ -2,6 +2,8 @@ import type {
   ActionMeta,
   PageObject,
   PoElement,
+  ProxyProfile,
+  TestPlan,
   PoLocator,
   ComponentKind,
   ComponentMeta,
@@ -200,6 +202,97 @@ export interface IpcContract {
   'reports:consolidate': { args: [root: string, dirs: string[]]; result: RunSummaryDto };
   /** Opens a report of a run with the OS; returns its path. */
   'reports:open': { args: [root: string, dir: string, format: ReportFormat]; result: string };
+  /** Plan editor (M11): read, save (validated with TestPlanSchema), New test plan, Run plan. */
+  'plan:read': { args: [root: string, relPath: string]; result: PlanDto };
+  'plan:save': { args: [root: string, relPath: string, plan: unknown]; result: PlanDto };
+  'plan:create': { args: [root: string, name: string]; result: string };
+  'plan:run': { args: [root: string, input: PlanRunInput]; result: RunInfoDto };
+  /** Git panel (M11): git in main with the user's credential helper; no credentials here. */
+  'git:status': { args: [root: string]; result: GitStatusDto };
+  /** Clones into `<parent>/<folder>` (parent picked with a folder dialog) and opens the project. */
+  'git:clone': { args: [url: string, folder: string]; result: ProjectSnapshot | null };
+  'git:stage': { args: [root: string, paths: string[]]; result: GitStatusDto };
+  'git:unstage': { args: [root: string, paths: string[]]; result: GitStatusDto };
+  'git:commit': { args: [root: string, message: string]; result: GitStatusDto };
+  'git:push': { args: [root: string]; result: GitStatusDto };
+  'git:pull': { args: [root: string]; result: GitStatusDto };
+  'git:branches': { args: [root: string]; result: GitBranchesDto };
+  'git:checkout': { args: [root: string, branch: string]; result: GitStatusDto };
+  'git:createBranch': { args: [root: string, branch: string]; result: GitStatusDto };
+  /** Proxy profiles (M11): `proxies/*.yaml`, the project's `proxy`, Test proxy. */
+  'proxy:list': { args: [root: string]; result: ProxyListDto };
+  'proxy:save': { args: [root: string, input: SaveProxyInput]; result: ProxyListDto };
+  'proxy:delete': { args: [root: string, name: string]; result: ProxyListDto };
+  'proxy:select': { args: [root: string, name: string | null]; result: ProxyListDto };
+  'proxy:test': { args: [root: string, name: string]; result: ProxyTestDto };
+  /** Saral Recorder on a web page: a Web session (no connection file) on `url`. */
+  'builder:launchWeb': {
+    args: [root: string, url: string, relPath: string];
+    result: BuilderStateDto;
+  };
+}
+
+/** A test plan as the Plan editor shows it: parsed (null on errors) and its YAML source. */
+export interface PlanDto {
+  path: string;
+  plan: TestPlan | null;
+  source: string;
+  error: string | null;
+}
+
+export interface PlanRunInput {
+  /** `plans/<name>.plan.yaml`. */
+  plan: string;
+  /** Run target picks; null / undefined = the plan's own setting. */
+  environment: string | null;
+  browser?: BrowserChoice | undefined;
+  headless?: boolean | undefined;
+}
+
+export interface GitFileStatus {
+  path: string;
+  status: 'M' | 'A' | 'D' | '?' | 'R' | 'U';
+  staged: boolean;
+}
+
+export interface GitStatusDto {
+  repo: boolean;
+  branch: string | null;
+  tracking: string | null;
+  ahead: number;
+  behind: number;
+  files: GitFileStatus[];
+}
+
+export interface GitBranchesDto {
+  current: string;
+  all: string[];
+}
+
+export interface ProxyDto {
+  path: string;
+  profile: ProxyProfile | null;
+  error: string | null;
+}
+
+export interface ProxyListDto {
+  proxies: ProxyDto[];
+  /** The project's proxy (`saral.project.yaml` `proxy`). */
+  selected: string | null;
+}
+
+export interface SaveProxyInput {
+  /** Validated with ProxyProfileSchema in main. */
+  profile: unknown;
+  /** Write-only `username` / `password` under the profile's secret ref: '' deletes. */
+  secrets: { username?: string; password?: string };
+  previousName?: string;
+}
+
+export interface ProxyTestDto {
+  ok: boolean;
+  url: string;
+  message: string;
 }
 
 export type BrowserChoice = 'chromium' | 'chrome' | 'edge' | 'firefox';
@@ -226,6 +319,10 @@ export interface RunInfoDto {
   debug: boolean;
   /** Debug inside the Saral Recorder: the connection whose open browser the run uses. */
   inRecorder?: string;
+  /** Row labels (Plan Folder · Test Instance) when they differ from the file. */
+  labels?: string[];
+  /** Run plan: the plan file. */
+  plan?: string;
 }
 
 export type RunDebugCommand =
@@ -253,8 +350,10 @@ export type { CompareRow, PauseInfo, ReportFormat, StepResult, TestResult };
 
 /** Pushed from main on `run:event`. */
 export type RunEventDto = { runId: string } & (
-  | { kind: 'testStart'; index: number; file: string }
+  | { kind: 'testStart'; index: number; file: string; label?: string }
   | { kind: 'testEnd'; index: number; result: TestResult }
+  /** Run plan: a Test Cycle starts over `tests` failed (or not run) tests. */
+  | { kind: 'cycle'; cycle: number; tests: number }
   | {
       kind: 'step';
       index: number;
@@ -265,7 +364,13 @@ export type RunEventDto = { runId: string } & (
     }
   | { kind: 'log'; index: number; message: string }
   | { kind: 'paused'; info: PauseInfo | null }
-  | { kind: 'end'; summary: RunSummaryDto; reports: Partial<Record<ReportFormat, string>> }
+  | {
+      kind: 'end';
+      summary: RunSummaryDto;
+      reports: Partial<Record<ReportFormat, string>>;
+      /** Run plan: number of Test Cycles run (the report is the Consolidated report). */
+      cycles?: number;
+    }
   | { kind: 'error'; message: string }
 );
 
@@ -595,6 +700,26 @@ export const bridgeChannels = {
   compareRuns: 'reports:compare',
   consolidateRuns: 'reports:consolidate',
   openReport: 'reports:open',
+  readPlan: 'plan:read',
+  savePlan: 'plan:save',
+  createPlan: 'plan:create',
+  runPlan: 'plan:run',
+  gitStatus: 'git:status',
+  gitClone: 'git:clone',
+  gitStage: 'git:stage',
+  gitUnstage: 'git:unstage',
+  gitCommit: 'git:commit',
+  gitPush: 'git:push',
+  gitPull: 'git:pull',
+  gitBranches: 'git:branches',
+  gitCheckout: 'git:checkout',
+  gitCreateBranch: 'git:createBranch',
+  listProxies: 'proxy:list',
+  saveProxy: 'proxy:save',
+  deleteProxy: 'proxy:delete',
+  selectProxy: 'proxy:select',
+  testProxy: 'proxy:test',
+  launchWebRecorder: 'builder:launchWeb',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;

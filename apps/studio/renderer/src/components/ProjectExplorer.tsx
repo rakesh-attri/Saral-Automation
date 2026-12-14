@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { FileKind } from '@saral/model';
-import type { ProjectFileDto } from '../../../shared/ipc';
+import type { GitFileStatus, ProjectFileDto } from '../../../shared/ipc';
+import { GIT_STATUS_LABEL } from './GitPanel';
 import { endExternalDrag, startTestDrag } from '../fieldDrag';
 
 const GROUPS: { label: string; kinds: FileKind[]; prefix: string }[] = [
@@ -57,6 +58,12 @@ interface Props {
   picked?: ReadonlySet<string> | undefined;
   onPick?: ((path: string) => void) | undefined;
   onFolderMenu?: ((path: string, x: number, y: number) => void) | undefined;
+  /** Git panel: status letter per project file (M, A, ?, D …). */
+  gitStatus?: ReadonlyMap<string, GitFileStatus['status']> | undefined;
+  /** Right-click a test plan → Run plan. */
+  onRunPlan?: ((path: string) => void) | undefined;
+  /** New test plan (button above the tree). */
+  onNewPlan?: (() => void) | undefined;
 }
 
 function FileRow({
@@ -70,6 +77,7 @@ function FileRow({
   onToggleFavourite,
   picked,
   onPick,
+  gitStatus,
   showPath = false,
 }: { f: ProjectFileDto; showPath?: boolean } & Omit<Props, 'files'>) {
   const name = f.path.split('/').pop() ?? f.path;
@@ -104,6 +112,15 @@ function FileRow({
         {recovered?.has(f.path) && (
           <span className="badge" aria-label="recovered changes" title="Recovered changes">
             ↺
+          </span>
+        )}
+        {gitStatus?.get(f.path) && (
+          <span
+            className={`git-badge git-${gitStatus.get(f.path) === '?' ? 'u' : gitStatus.get(f.path)}`}
+            aria-label={`git ${GIT_STATUS_LABEL[gitStatus.get(f.path) ?? ''] ?? ''}`}
+            title={`git: ${GIT_STATUS_LABEL[gitStatus.get(f.path) ?? ''] ?? ''}`}
+          >
+            {gitStatus.get(f.path)}
           </span>
         )}
         {f.hasError && (
@@ -193,7 +210,7 @@ export function ProjectExplorer(props: Props) {
     picked,
     onPick: onRun ? pick : undefined,
     onMenu:
-      onFindUsages || onRun
+      onFindUsages || onRun || props.onRunPlan
         ? (f: ProjectFileDto, x: number, y: number) => setMenu({ f, x, y })
         : undefined,
     onFolderMenu: onRunFolder
@@ -240,6 +257,11 @@ export function ProjectExplorer(props: Props) {
             </button>
           ))}
         </div>
+        {props.onNewPlan && (
+          <button className="link" onClick={props.onNewPlan}>
+            New test plan
+          </button>
+        )}
         {onRun && picked.size > 0 && (
           <div className="picked-bar">
             <button
@@ -306,6 +328,17 @@ export function ProjectExplorer(props: Props) {
                 }}
               >
                 Run
+              </li>
+            )}
+            {props.onRunPlan && menu.f.kind === 'plan' && (
+              <li
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  props.onRunPlan?.(menu.f.path);
+                }}
+              >
+                Run plan
               </li>
             )}
             {(menu.f.kind === 'test' || menu.f.kind === 'data' || menu.f.kind === 'pageObject') &&

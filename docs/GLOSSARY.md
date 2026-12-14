@@ -163,6 +163,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Docker image** | `docker/Dockerfile`, `saral-automation` | Linux image with the Saral CLI and its browsers, for CI (M11). |
 | **CI template** | `templates/ci/*` | Ready pipeline files for GitHub Actions, Azure Pipelines, Jenkins, GitLab CI, CircleCI and Bitbucket that run a plan and keep the HTML and JUnit reports (M11). |
 | **Git panel** | `GitPanel`, `git:*` IPC | Studio panel: clone a project, see file status in the explorer, stage, commit, push, pull and switch branch (M11). |
+| **Web recording** | `builder:launchWeb`, Studio *Record web page* | Saral Recorder session on a non-Salesforce URL typed in Studio, with no connection file: an in-memory web connection `Web` for that session only (M11). |
 
 ## Expression functions
 

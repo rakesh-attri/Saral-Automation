@@ -17,6 +17,8 @@ type LiveStatus = 'running' | 'passed' | 'failed' | 'skipped';
 
 export interface RunTestState {
   file: string;
+  /** Row label (Plan Folder · Test Instance, cycle) when it differs from the file. */
+  label?: string | undefined;
   live: Record<string, { status: LiveStatus; durationMs?: number; result?: StepResult }>;
   result: TestResult | null;
   logs: string[];
@@ -34,19 +36,32 @@ export interface RunState {
   reports: Partial<Record<ReportFormat, string>>;
   error: string | null;
   startedAt: number;
+  /** Run plan: the Test Cycle running (2 and up) and how many tests it reruns. */
+  cycle: { cycle: number; tests: number } | null;
+  /** Run plan: Test Cycles run, once finished. */
+  cycles: number | null;
 }
 
 export function newRun(info: RunInfoDto): RunState {
   return {
     info,
     state: 'running',
-    tests: info.tests.map((file) => ({ file, live: {}, result: null, logs: [], row: null })),
+    tests: info.tests.map((file, i) => ({
+      file,
+      label: info.labels?.[i],
+      live: {},
+      result: null,
+      logs: [],
+      row: null,
+    })),
     current: 0,
     paused: null,
     summary: null,
     reports: {},
     error: null,
     startedAt: Date.now(),
+    cycle: null,
+    cycles: null,
   };
 }
 
@@ -62,7 +77,11 @@ export function reduceRun(run: RunState, e: RunEventDto): RunState {
   };
   switch (e.kind) {
     case 'testStart': {
-      at(e.index);
+      // Test Cycles add rows for the tests they rerun.
+      while (tests.length <= e.index)
+        tests.push({ file: e.file, live: {}, result: null, logs: [], row: null });
+      const t = at(e.index);
+      if (t && e.label) t.label = e.label;
       return { ...run, tests, current: e.index };
     }
     case 'step': {
@@ -94,8 +113,17 @@ export function reduceRun(run: RunState, e: RunEventDto): RunState {
     }
     case 'paused':
       return { ...run, paused: e.info, state: e.info ? 'paused' : 'running' };
+    case 'cycle':
+      return { ...run, cycle: { cycle: e.cycle, tests: e.tests } };
     case 'end':
-      return { ...run, state: 'done', paused: null, summary: e.summary, reports: e.reports };
+      return {
+        ...run,
+        state: 'done',
+        paused: null,
+        summary: e.summary,
+        reports: e.reports,
+        cycles: e.cycles ?? null,
+      };
     case 'error':
       return { ...run, state: 'error', paused: null, error: e.message };
   }
@@ -225,10 +253,11 @@ function TestBlock({
     <details
       className="run-test"
       open={status !== 'passed' && status !== 'pending'}
-      aria-label={`Test ${t.file}`}
+      aria-label={`Test ${t.label ?? t.file}`}
     >
       <summary>
-        <span className={`run-step ${status.replace(' ', '')}`}>{status}</span> · {t.file}
+        <span className={`run-step ${status.replace(' ', '')}`}>{status}</span> ·{' '}
+        {t.label ?? t.file}
         {r && <span className="muted"> · {secs(r.durationMs)}</span>}
         {running && t.row && <span className="muted"> · data row {t.row}</span>}
       </summary>
@@ -461,6 +490,33 @@ function RunTab({
           </>
         )}
       </div>
+      {run.cycle && run.state !== 'done' && (
+        <p className="muted" role="status" aria-label="Test Cycle">
+          cycle {run.cycle.cycle}: rerunning {run.cycle.tests}
+        </p>
+      )}
+      {run.info.plan && run.state === 'done' && s && (
+        <p className="muted" aria-label="Consolidated report">
+          Consolidated report
+          {run.cycles ? ` (${run.cycles} cycle${run.cycles === 1 ? '' : 's'})` : ''}:{' '}
+          {(['html', 'junit', 'json'] as const)
+            .filter((f) => run.reports[f])
+            .map((f) => (
+              <button
+                key={f}
+                className="link"
+                title={run.reports[f]}
+                onClick={() =>
+                  void window.saral
+                    .openReport(root, s.outDir, f)
+                    .catch((e: unknown) => setNote(String(e)))
+                }
+              >
+                {f === 'html' ? 'HTML' : f === 'junit' ? 'JUnit' : 'JSON'}
+              </button>
+            ))}
+        </p>
+      )}
       {run.info.inRecorder && (
         <p className="muted">
           Debugging in the Saral Recorder&apos;s browser ({run.info.inRecorder})
@@ -494,7 +550,7 @@ function RunTab({
       <div className="run-body">
         <div className="run-tests">
           {run.tests.map((t, i) => (
-            <TestBlock key={t.file} run={run} t={t} index={i} root={root} />
+            <TestBlock key={`${i}:${t.file}`} run={run} t={t} index={i} root={root} />
           ))}
         </div>
         {run.paused && (

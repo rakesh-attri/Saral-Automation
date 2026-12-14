@@ -64,6 +64,27 @@ export interface TestResult {
   videos?: string[];
   /** The run was stopped before the test finished. */
   stopped?: boolean;
+  /** Plan runs: Test Instance label, Plan Folder path, tags, worker and attempts (M11). */
+  instance?: string;
+  folder?: string;
+  tags?: string[];
+  worker?: number;
+  /** Runs of this test in this run (1 + retries used). */
+  attempts?: number;
+  /** Setup / teardown tests of a plan or folder. */
+  phase?: 'setup' | 'test' | 'teardown';
+  sla?: { expectedMs?: number; maxMs?: number; breached: boolean; slow: boolean };
+  /** Test Cycles: the outcome in each cycle it ran (`failed`, `passed`, `notRun`). */
+  cycleHistory?: string[];
+}
+
+/** One pass of a plan run (Test Cycles): which tests ran and what they did. */
+export interface CycleSummary {
+  cycle: number;
+  runId: string;
+  outDir: string;
+  tests: string[];
+  totals: { tests: number; passed: number; failed: number; notRun: number };
 }
 
 /** Recorder refusals logged while a test was recorded (Saral Recorder status history). */
@@ -97,6 +118,13 @@ export interface RunReport {
   mergedFrom?: string[];
   /** Folder holding run.json and the reports. */
   outDir: string;
+  /** Parallel workers used. */
+  workers?: number;
+  /** Plan runs: the plan name and its Test Cycles (Consolidated report). */
+  plan?: string;
+  cycles?: CycleSummary[];
+  /** Tag definitions of the plan (report grouping by owner / area). */
+  tagDefinitions?: Record<string, { owner?: string; area?: string; description?: string }>;
 }
 
 /** Depth-first list of all step results. */

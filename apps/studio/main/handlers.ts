@@ -25,7 +25,10 @@ import {
 } from './pageObjects';
 import { previewData } from '@saral/engine';
 import { createRunHost, type RunHostDeps } from './runs';
-import type { RunDebugCommand, RunStartInput } from '../shared/ipc';
+import type { PlanRunInput, RunDebugCommand, RunStartInput } from '../shared/ipc';
+import { createPlan, readPlan, savePlan } from './plans';
+import { createGitService, type GitDeps } from './git';
+import { createProxyService } from './proxies';
 
 export interface RecentStore {
   list(): Promise<string[]>;
@@ -45,6 +48,9 @@ export interface HandlerDeps {
   docs?: DocumentStore;
   /** Run view host; `secrets` and `docs` are wired from the handlers' own services. */
   runs?: Omit<RunHostDeps, 'secrets' | 'docs'>;
+  git?: GitDeps;
+  /** Test proxy time limit (ms). */
+  proxyTimeoutMs?: number;
 }
 
 const noRecent: RecentStore = { list: async () => [], add: async () => undefined };
@@ -74,6 +80,12 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     ...deps.runs,
     secrets,
     docs,
+  });
+
+  const git = createGitService(deps.git);
+  const proxies = createProxyService({
+    secrets,
+    ...(deps.proxyTimeoutMs ? { timeoutMs: deps.proxyTimeoutMs } : {}),
   });
 
   const open = async (root: string) => {
@@ -204,5 +216,32 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'reports:compare': (root, a, b) => runs.compare(root, a, b),
     'reports:consolidate': (root, dirs) => runs.consolidate(root, dirs),
     'reports:open': (root, dir, format) => runs.openReport(root, dir, format),
+    'plan:read': (root, rel) => readPlan(root, rel),
+    'plan:save': (root, rel, plan) => savePlan(root, rel, plan),
+    'plan:create': (root, name) => createPlan(root, name),
+    'plan:run': (root, input) => runs.startPlan(root, input as PlanRunInput),
+    'git:status': (root) => git.status(root),
+    'git:clone': async (url, folder) => {
+      const parent = await pick('Choose a folder for the cloned project');
+      if (!parent) return null;
+      const dir = await git.clone(url, parent, folder);
+      if (!(await isProjectDir(dir)))
+        throw new Error(`Cloned into ${dir}, but it has no saral.project.yaml`);
+      return open(dir);
+    },
+    'git:stage': (root, paths) => git.stage(root, paths),
+    'git:unstage': (root, paths) => git.unstage(root, paths),
+    'git:commit': (root, message) => git.commit(root, message),
+    'git:push': (root) => git.push(root),
+    'git:pull': (root) => git.pull(root),
+    'git:branches': (root) => git.branches(root),
+    'git:checkout': (root, branch) => git.checkout(root, branch),
+    'git:createBranch': (root, branch) => git.createBranch(root, branch),
+    'proxy:list': (root) => proxies.list(root),
+    'proxy:save': (root, input) => proxies.save(root, input),
+    'proxy:delete': (root, name) => proxies.remove(root, name),
+    'proxy:select': (root, name) => proxies.select(root, name),
+    'proxy:test': (root, name) => proxies.test(root, name),
+    'builder:launchWeb': (root, url, rel) => builder.launchWeb(root, url, rel),
   };
 }

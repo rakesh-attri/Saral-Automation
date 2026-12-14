@@ -1,0 +1,11 @@
+name: regression
+description: Sample regression plan for CI (M11)
+environment: dev
+workers: 2
+retries: 1
+folders:
+  - name: Leads
+    tests: ['tests/**/*.test.yaml']
+cycles: { count: 1, rerun: failed }
+tagDefinitions:
+  smoke: { owner: QA, area: Sales, sla: { expectedMs: 60000, maxMs: 180000 } }

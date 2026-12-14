@@ -1,0 +1,42 @@
+# SaralAutomation: run a Test Plan in Azure Pipelines (M11).
+# Pipeline variables (mark secret): SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY
+# (OAuth JWT) or SARAL_SF_CLIENT_SECRET (Client Credentials, set SARAL_SF_AUTH), SARAL_SF_LOGIN_URL.
+trigger: none
+schedules:
+  - cron: '0 3 * * 1-5'
+    branches: { include: [main] }
+    always: true
+pool: { vmImage: ubuntu-latest }
+variables:
+  SARAL_IMAGE: myregistry.azurecr.io/saral-automation:latest # built from docker/Dockerfile
+  SARAL_PLAN: regression
+  SARAL_ENV: dev
+  SARAL_CONNECTION: AdminDev
+  SARAL_SF_AUTH: jwt # or clientCredentials
+  SARAL_WORKERS: 2
+steps:
+  - checkout: self
+  - script: |
+      docker run --rm -v "$(Build.SourcesDirectory):/work" \
+        -e SARAL_SF_AUTH -e SARAL_SF_CLIENT_ID -e SARAL_SF_USERNAME -e SARAL_SF_JWT_KEY \
+        -e SARAL_SF_CLIENT_SECRET -e SARAL_SF_LOGIN_URL -e SARAL_WORKERS \
+        "$(SARAL_IMAGE)" run --plan "$(SARAL_PLAN)" --env "$(SARAL_ENV)" --browser chromium \
+        --headless --connection-env "$(SARAL_CONNECTION)" --report html,junit,json --out results/ci
+    displayName: Run test plan
+    env:
+      SARAL_SF_CLIENT_ID: $(SARAL_SF_CLIENT_ID)
+      SARAL_SF_USERNAME: $(SARAL_SF_USERNAME)
+      SARAL_SF_JWT_KEY: $(SARAL_SF_JWT_KEY)
+      SARAL_SF_CLIENT_SECRET: $(SARAL_SF_CLIENT_SECRET)
+      SARAL_SF_LOGIN_URL: $(SARAL_SF_LOGIN_URL)
+  - task: PublishTestResults@2
+    condition: always()
+    inputs:
+      {
+        testResultsFormat: JUnit,
+        testResultsFiles: results/ci/junit.xml,
+        testRunTitle: SaralAutomation,
+      }
+  - task: PublishPipelineArtifact@1
+    condition: always()
+    inputs: { targetPath: results/ci, artifact: saral-report }

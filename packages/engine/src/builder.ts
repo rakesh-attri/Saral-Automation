@@ -36,7 +36,7 @@ import {
   type RawCapture,
 } from '@saral/recorder';
 import type { Page } from 'playwright';
-import { launchLoggedIn, type LoggedInBrowser } from './browser';
+import { launchLoggedIn, launchPersistent, type LoggedInBrowser } from './browser';
 import { MissingPassword, RunContext } from './context';
 import { launchAsUser, resolveRunAsUser } from './runAs';
 import type { ExprFunction } from './expr';
@@ -172,6 +172,13 @@ export class BuilderSession {
       const target = await resolveRunAsUser(admin.conn, opts.connection.runAs);
       browser = await launchAsUser(admin, target, launch);
       token = admin.session.accessToken;
+    } else if (opts.connection.auth === 'web') {
+      // Web recording: a plain browser at the URL, no Salesforce sign-in (M11).
+      const context = await launchPersistent(launch);
+      const page = context.pages()[0] ?? (await context.newPage());
+      await page.goto(opts.connection.url, { waitUntil: 'domcontentloaded' });
+      browser = { context, page };
+      token = '';
     } else {
       const { session } = await connect(opts.connection, opts.secrets, {
         projectRoot: opts.projectRoot,
@@ -211,7 +218,11 @@ export class BuilderSession {
           const page = frame.page();
           if (self) self.lastCapturePage = page;
           const c = (await self?.withObject(capture)) ?? capture;
-          const draft = await interpret(c, { metadata: opts.metadata, page });
+          const draft = await interpret(c, {
+            metadata: opts.metadata,
+            page,
+            web: opts.connection.auth === 'web',
+          });
           opts.onDraft(draft, capture);
         } catch (e) {
           opts.onError?.(redact((e as Error).message, [token]));
@@ -245,6 +256,7 @@ export class BuilderSession {
     // No live locator candidates: the click has already changed the page.
     const draft = await interpret(await this.withObject(capture), {
       metadata: this.opts.metadata,
+      web: this.opts.connection.auth === 'web',
     });
     if (draft.target.kind !== 'sfButton' && draft.target.kind !== 'sfAction') return;
     this.lastActionAt = Math.max(this.lastActionAt, at);

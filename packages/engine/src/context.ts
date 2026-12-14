@@ -28,6 +28,7 @@ import {
   launchLoggedIn,
   launchPersistent,
   launchWithCookies,
+  type LaunchExtras,
   profileName,
   type LoggedInBrowser,
 } from './browser';
@@ -62,6 +63,8 @@ export interface RunSettings {
   video?: 'off' | 'onFailure' | 'always';
   /** Session reuse: saved browser sessions per connection. */
   sessions?: SessionStore;
+  /** Browser options, proxy, remote grid. */
+  launch?: LaunchExtras;
 }
 
 export interface RunEvent {
@@ -449,6 +452,7 @@ export class RunContext {
         headless: this.settings.headless,
         ...(this.settings.browser ? { browser: this.settings.browser } : {}),
         ...(video !== 'off' ? { videoDir: join(this.settings.outDir, 'videos') } : {}),
+        ...(this.settings.launch ? { extras: this.settings.launch } : {}),
       };
       let b: LoggedInBrowser | null = null;
       this.pool.launches++;

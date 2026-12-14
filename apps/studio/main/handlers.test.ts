@@ -111,9 +111,10 @@ describe('IPC handlers', () => {
     const h = createHandlers({ getAppInfo: () => info });
     const rel = 'tests/lead/CreateLead.test.yaml';
     const q = { kind: 'field', object: 'Lead', field: 'Company' } as const;
-    const saved = await h['project:findUsages'](SAMPLE, q);
+    // The sample's API test (LeadRowsApi) sets Company too: keep CreateLead's usages.
+    const saved = (await h['project:findUsages'](SAMPLE, q)).filter((u) => u.path === rel);
     expect(saved.length).toBeGreaterThan(0);
-    expect(saved.every((u) => u.path === rel && u.stepId)).toBe(true);
+    expect(saved.every((u) => u.stepId)).toBe(true);
     const conn = await h['project:findUsages'](SAMPLE, { kind: 'connection', name: 'AdminDev' });
     expect(conn.some((u) => u.stepId === 's_1a00')).toBe(true);
     // Unsaved edit: delete the first usage; the search follows the open document.

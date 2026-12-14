@@ -12,6 +12,7 @@ import type { LocatorCandidate } from '@saral/locators';
 import type { Page } from 'playwright';
 import type { MetadataService, SecretStore } from '@saral/metadata';
 import {
+  ConnectionSchema,
   NavigateTargetSchema,
   PageContextSchema,
   UiActionStepSchema,
@@ -25,6 +26,7 @@ import {
   insertTopLevel,
   newStepId,
   setStepOption,
+  type Connection,
   type FrameScope,
   type PageContext,
   type PoLocator,
@@ -113,6 +115,18 @@ interface Active {
   lastOutput: { stepId: string; value: unknown } | null;
 }
 
+/** Connection name of a Saral Recorder session on a web page (not saved as a file). */
+export const WEB_CONNECTION = 'Web';
+
+/** Metadata service of a web session: every call fails (no Salesforce API). */
+export function noMetadata(url: string): MetadataService {
+  const fail = () => Promise.reject(new Error(`${url} is a web page: no Salesforce metadata`));
+  // Every method of MetadataService answers with the same rejection.
+  return new Proxy({} as MetadataService, {
+    get: (_t, key) => (key === 'then' ? undefined : fail),
+  });
+}
+
 const VAR_NAME = /^[A-Za-z_]\w*$/;
 const RECORD_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 
@@ -199,10 +213,27 @@ export function createBuilderHost(deps: BuilderDeps) {
   };
 
   return {
-    async launch(root: string, conn: string, relPath: string): Promise<BuilderStateDto> {
+    /**
+     * Saral Recorder on a web page with no connection file: an in-memory web connection
+     * (`Web`, `auth: web`) for this session only. Steps record against connection `Web`.
+     */
+    async launchWeb(root: string, url: string, relPath: string): Promise<BuilderStateDto> {
+      const u = url.trim();
+      if (!/^https?:\/\//i.test(u)) throw new Error('Enter a web address starting with http(s)://');
+      const connection = ConnectionSchema.parse({ name: WEB_CONNECTION, auth: 'web', url: u });
+      if (active) await this.close();
+      return this.launch(root, WEB_CONNECTION, relPath, connection);
+    },
+
+    async launch(
+      root: string,
+      conn: string,
+      relPath: string,
+      adHoc?: Connection,
+    ): Promise<BuilderStateDto> {
       const rel = testRelPath(relPath);
       if (active) {
-        if (active.root === root && active.connection === conn) {
+        if (active.root === root && active.connection === conn && !adHoc) {
           active.relPath = rel;
           await this.ensureConnect();
           return state(active);
@@ -210,9 +241,12 @@ export function createBuilderHost(deps: BuilderDeps) {
         await this.close();
       }
       const project = await loadProject(root);
-      const connection = Object.values(project.connections).find((c) => c.name === conn);
+      const connection = adHoc ?? Object.values(project.connections).find((c) => c.name === conn);
       if (!connection) throw new Error(`Connection "${conn}" not found`);
-      const metadata = await deps.metadata(root, conn);
+      // A web page has no Salesforce metadata: every lookup fails and the recorder falls back
+      // to page-object elements.
+      const metadata =
+        connection.auth === 'web' ? noMetadata(connection.url) : await deps.metadata(root, conn);
       // SARAL_BROWSER (CI, cross-browser runs) wins over the project's browser.
       const browserName = browserFromEnv() ?? project.project?.browser.name;
       const session = await start({

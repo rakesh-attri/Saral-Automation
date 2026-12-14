@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/out
+.git
+results
+test-results
+playwright-report
+apps/studio/out
+**/.saral

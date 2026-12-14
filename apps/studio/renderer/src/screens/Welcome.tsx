@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AppInfo, ProjectSnapshot } from '../../../shared/ipc';
+import { CloneForm } from '../components/GitPanel';
 
 interface Props {
   onOpened: (p: ProjectSnapshot) => void;
@@ -75,6 +76,10 @@ export function Welcome({ onOpened }: Props) {
             ))}
           </ul>
         )}
+      </section>
+      <section>
+        <h2>Clone project</h2>
+        <CloneForm onOpened={(s) => s && onOpened(s)} />
       </section>
     </main>
   );

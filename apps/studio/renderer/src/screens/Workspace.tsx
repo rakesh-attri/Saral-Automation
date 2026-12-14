@@ -23,6 +23,10 @@ import type { FileKind, ProjectProblem, Usage } from '@saral/model';
 import { DataFileViewer } from '../components/DataFileViewer';
 import { PageObjectEditor } from '../components/PageObjectEditor';
 import { UsageList } from '../components/MetadataExplorer';
+import { PlanEditor } from '../components/PlanEditor';
+import { GitPanel } from '../components/GitPanel';
+import { ProxyDialog } from '../components/ProxyDialog';
+import type { GitFileStatus, GitStatusDto } from '../../../shared/ipc';
 
 interface Props {
   project: ProjectSnapshot;
@@ -32,6 +36,7 @@ interface Props {
 
 const CONNECTIONS = '::connections';
 const METADATA_EXPLORER = '::metadata-explorer';
+const GIT = '::git';
 const BROWSERS: { id: BrowserChoice | ''; label: string }[] = [
   { id: '', label: 'Project browser' },
   { id: 'chromium', label: 'Chromium' },
@@ -140,6 +145,14 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [recentFiles, setRecentFiles] = useStored<string[]>(`saral.recent.${project.root}`, []);
   const [favourites, setFavourites] = useStored<string[]>(`saral.fav.${project.root}`, []);
   const dataFiles = project.files.filter((f) => f.kind === 'data').map((f) => f.path);
+  const testFiles = project.files.filter((f) => f.kind === 'test').map((f) => f.path);
+  // ---- Git panel, Proxy profiles, New test plan, web recording ---------------------------------
+  const [gitFiles, setGitFiles] = useState<ReadonlyMap<string, GitFileStatus['status']>>(new Map());
+  const [showProxies, setShowProxies] = useState(false);
+  const [newPlan, setNewPlan] = useState<string | null>(null);
+  const [webUrl, setWebUrl] = useState('');
+  const applyGit = (s: GitStatusDto) =>
+    setGitFiles(new Map(s.files.map((f) => [f.path, f.status])));
   const kind = project.files.find((f) => f.path === selected)?.kind;
   const stepId = selection.focus;
 
@@ -228,6 +241,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
     [],
   );
   useEffect(() => {
+    window.saral.gitStatus(project.root).then(applyGit, () => setGitFiles(new Map()));
+  }, [project.root, project.files]);
+  useEffect(() => {
     window.saral
       .listEnvironments(project.root)
       .then((es) => setEnvironments(es.map((e) => e.environment.name)))
@@ -253,6 +269,30 @@ export function Workspace({ project, onClose, onReload }: Props) {
           pauseOnFailure: false,
         }),
       );
+    } catch (e) {
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
+  };
+  /** Run plan: the Run target's environment / browser override the plan only when picked. */
+  const runPlan = async (plan: string) => {
+    try {
+      addRun(
+        await window.saral.runPlan(project.root, {
+          plan,
+          environment: runEnv || null,
+          ...(runBrowser ? { browser: runBrowser } : {}),
+        }),
+      );
+    } catch (e) {
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
+  };
+  const createPlan = async (name: string) => {
+    try {
+      const rel = await window.saral.createPlan(project.root, name);
+      setNewPlan(null);
+      await reload();
+      selectFile(rel);
     } catch (e) {
       setMessage({ text: String((e as Error).message ?? e), error: true });
     }
@@ -294,6 +334,17 @@ export function Workspace({ project, onClose, onReload }: Props) {
   };
 
   const reload = () => window.saral.openProject(project.root).then(onReload);
+
+  /** Saral Recorder on a web page: no connection file, an in-memory `Web` connection. */
+  const launchWeb = async (url: string, relPath: string) => {
+    setMessage({ text: `Launching Saral Recorder on ${url}…` });
+    try {
+      setBuilder(await window.saral.launchWebRecorder(project.root, url, relPath));
+      setMessage(null);
+    } catch (e) {
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
+  };
 
   const launch = async (conn: string, relPath: string) => {
     setMessage({ text: `Launching Saral Recorder on ${conn}…` });
@@ -419,10 +470,28 @@ export function Workspace({ project, onClose, onReload }: Props) {
             <button disabled={!launchConn} onClick={() => void launch(launchConn, selected)}>
               Launch Saral Recorder
             </button>
+            <input
+              aria-label="Web address to record"
+              placeholder="https://… (no connection)"
+              value={webUrl}
+              onChange={(e) => setWebUrl(e.target.value)}
+            />
+            <button
+              disabled={!/^https?:\/\/\S+/i.test(webUrl.trim())}
+              title="Saral Recorder on a web page, without a connection"
+              onClick={() => void launchWeb(webUrl.trim(), selected)}
+            >
+              Record web page
+            </button>
           </>
+        )}
+        {kind === 'plan' && selected && (
+          <button onClick={() => void runPlan(selected)}>Run plan</button>
         )}
         <button onClick={() => setSelected(CONNECTIONS)}>Connections</button>
         <button onClick={() => setSelected(METADATA_EXPLORER)}>Metadata Explorer</button>
+        <button onClick={() => setSelected(GIT)}>Git</button>
+        <button onClick={() => setShowProxies(true)}>Proxy profiles</button>
         <button
           onClick={() => {
             setProblems(null);
@@ -451,6 +520,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
           onFindUsages={findFileUsages}
           onRun={(tests, title) => void startRun(tests, title)}
           onRunFolder={(f) => void runFolder(f)}
+          onRunPlan={(p) => void runPlan(p)}
+          onNewPlan={() => setNewPlan('')}
+          gitStatus={gitFiles}
           recent={recentFiles}
           favourites={new Set(favourites)}
           onToggleFavourite={(p) =>
@@ -543,6 +615,21 @@ export function Workspace({ project, onClose, onReload }: Props) {
                 onFilesChanged={() => void reload()}
                 onOpenStep={openStep}
               />
+            ) : selected === GIT ? (
+              <GitPanel
+                root={project.root}
+                onStatus={applyGit}
+                onFilesChanged={() => void reload()}
+              />
+            ) : selected && kind === 'plan' ? (
+              <PlanEditor
+                key={selected}
+                root={project.root}
+                path={selected}
+                tests={testFiles}
+                environments={environments}
+                onRun={(p) => void runPlan(p)}
+              />
             ) : selected === METADATA_EXPLORER ? (
               <MetadataExplorer root={project.root} onOpenStep={openStep} />
             ) : selected && kind === 'test' ? (
@@ -625,6 +712,40 @@ export function Workspace({ project, onClose, onReload }: Props) {
                   </div>
                 </div>
               </div>
+            )}
+            {newPlan !== null && (
+              <div className="dialog-backdrop">
+                <form
+                  className="dialog"
+                  role="dialog"
+                  aria-label="New test plan"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void createPlan(newPlan);
+                  }}
+                >
+                  <label>
+                    Plan name{' '}
+                    <input
+                      aria-label="Plan name"
+                      placeholder="regression"
+                      value={newPlan}
+                      onChange={(e) => setNewPlan(e.target.value)}
+                    />
+                  </label>
+                  <div className="dialog-buttons">
+                    <button type="button" onClick={() => setNewPlan(null)}>
+                      Cancel
+                    </button>
+                    <button type="submit" disabled={!newPlan.trim()}>
+                      Create
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+            {showProxies && (
+              <ProxyDialog root={project.root} onClose={() => setShowProxies(false)} />
             )}
             {usages && (
               <UsageList

@@ -4,6 +4,11 @@ import { flatten, type Step } from '@saral/model';
 import type { SecretStore } from '@saral/metadata';
 import {
   RunControl,
+  loadPlan,
+  resolveLaunch,
+  resolvePlan,
+  resolveRunConfig,
+  runPlan,
   runTests,
   type LoggedInBrowser,
   type RunReport,
@@ -20,7 +25,9 @@ import {
   writeReports,
   type ReportFormat,
 } from '@saral/reporter';
+import { loadFile } from '@saral/model/node';
 import type {
+  PlanRunInput,
   RunDebugCommand,
   RunEventDto,
   RunInfoDto,
@@ -28,6 +35,7 @@ import type {
   RunSummaryDto,
 } from '../shared/ipc';
 import type { DocumentStore } from './documents';
+import { planRelPath } from './plans';
 
 export interface RunHostDeps {
   secrets: SecretStore;
@@ -35,6 +43,8 @@ export interface RunHostDeps {
   /** The Saral Recorder's open browser, if any: Debug runs in it (debug inside the recorder). */
   recorderBrowser?: () => { root: string; connection: string; browser: LoggedInBrowser } | null;
   emit: (e: RunEventDto) => void;
+  /** Environment for `SARAL_*` run settings (default `process.env`). */
+  env?: NodeJS.ProcessEnv;
   /** Opens a file with the OS (the HTML report in the default browser). */
   openPath?: (path: string) => Promise<void>;
 }
@@ -158,8 +168,128 @@ export function createRunHost(deps: RunHostDeps) {
     };
   }
 
+  /**
+   * Run plan: the Test Plan through the Engine (`runPlan`) with its Test Cycles. The Run target's
+   * environment and browser override the plan only when the user picked them. Events of later
+   * cycles get new indexes after the first pass, so each cycle's tests show as their own rows.
+   */
+  async function startPlan(root: string, input: PlanRunInput): Promise<RunInfoDto> {
+    const rel = planRelPath(root, input.plan);
+    // The run reads the files: unsaved test edits are saved first.
+    for (const d of deps.docs.dirty(root)) await deps.docs.save(root, d.relPath);
+    const plan = await loadPlan(root, rel);
+    const project = await loadFile(root, 'saral.project.yaml', 'project');
+    const config = resolveRunConfig(
+      {
+        ...(input.environment ? { environment: input.environment } : {}),
+        ...(input.browser ? { browser: input.browser } : {}),
+        ...(input.headless !== undefined ? { headless: input.headless } : {}),
+      },
+      plan,
+      project,
+      deps.env ?? process.env,
+    );
+    const cliOverrides = { environment: !!input.environment, browser: !!input.browser };
+    const items = await resolvePlan(root, plan, config, cliOverrides);
+    if (!items.some((i) => (i.phase ?? 'test') === 'test'))
+      throw new Error(`Test plan "${plan.name}" selects no tests`);
+    const launch = await resolveLaunch(root, {
+      project,
+      plan,
+      browser: config.browser,
+      secrets: deps.secrets,
+    });
+    const id = `run-${++seq}`;
+    const title = `Plan ${plan.name}`;
+    const control = new RunControl({ breakpoints: [] });
+    const tests = items.map((i) => i.test);
+    const run: ActiveRun = {
+      id,
+      root,
+      input: {
+        tests,
+        title,
+        environment: config.environment,
+        browser: config.browser,
+        debug: false,
+        breakpoints: [],
+        pauseOnFailure: false,
+      },
+      control,
+      originals: new Map(),
+      report: null,
+      done: Promise.resolve(null),
+    };
+    runs.set(id, run);
+    let cycle = 1;
+    let next = items.length;
+    const later = new Map<string, number>();
+    const index = (i: number) => {
+      if (cycle === 1 || i < 0) return i;
+      const k = `${cycle}:${i}`;
+      let g = later.get(k);
+      if (g === undefined) later.set(k, (g = next++));
+      return g;
+    };
+    const emit = (e: RunSetEvent) => {
+      const dto = toDto(id, e);
+      if ('index' in dto) {
+        const at = index(dto.index);
+        if (dto.kind === 'testStart' && cycle > 1)
+          deps.emit({ ...dto, index: at, label: `${dto.file} · cycle ${cycle}` });
+        else deps.emit({ ...dto, index: at });
+      } else deps.emit(dto);
+    };
+    run.done = runPlan({
+      projectRoot: root,
+      plan,
+      config,
+      cliOverrides,
+      registry: builtinRegistry(),
+      secrets: deps.secrets,
+      control,
+      trace: 'onFailure',
+      video: 'off',
+      ...(launch ? { launch } : {}),
+      onCycle: (c, n) => {
+        cycle = c;
+        if (c > 1) deps.emit({ runId: id, kind: 'cycle', cycle: c, tests: n });
+      },
+      onEvent: emit,
+    })
+      .then(async (report) => {
+        run.report = report;
+        const files = await writeReports(report);
+        deps.emit({
+          runId: id,
+          kind: 'end',
+          summary: summaryOf(report),
+          reports: files,
+          cycles: report.cycles?.length ?? 1,
+        });
+        return report;
+      })
+      .catch((e: unknown) => {
+        deps.emit({ runId: id, kind: 'error', message: String((e as Error).message ?? e) });
+        return null;
+      });
+    return {
+      runId: id,
+      title,
+      tests,
+      labels: items.map((i) =>
+        [i.group, i.instance ?? i.test, i.phase && i.phase !== 'test' ? `(${i.phase})` : '']
+          .filter(Boolean)
+          .join(' · '),
+      ),
+      debug: false,
+      plan: rel,
+    };
+  }
+
   return {
     start,
+    startPlan,
     stop: async (id: string) => {
       await get(id).control.stop();
       return null;

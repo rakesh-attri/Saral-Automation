@@ -1,0 +1,28 @@
+id: t_lead02
+name: Lead rows (API)
+description: >-
+  Data-driven: creates one Lead per row of data/leads.csv through the API and checks it.
+  With several workers the rows are shared out across them (M11). Cleanup deletes the Leads.
+tags: [smoke, lead, api]
+data: { file: data/leads.csv, session: perRow }
+steps:
+  - id: s_2a01
+    type: sf.create
+    connection: AdminDev
+    object: Lead
+    fields:
+      LastName: '{LastName} {UniqueId()}'
+      Company: '{Company}'
+      Status: '{Status}'
+    options: { saveTo: leadId }
+  - id: s_2a02
+    type: sf.query
+    connection: AdminDev
+    soql: "SELECT Company, Status FROM Lead WHERE Id = '{leadId}'"
+    options: { saveTo: rows }
+  - id: s_2a03
+    type: assert
+    actual: '{rows.0.Company} / {rows.0.Status}'
+    op: equals
+    expected: '{Company} / {Status}'
+    message: Lead saved with the row values

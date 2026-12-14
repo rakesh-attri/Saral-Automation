@@ -7,13 +7,13 @@ F005,Autosave drafts and crash recovery,projects,should,yes,yes,M7.1 drafts in .
 F006,Skip welcome and reopen last project,projects,could,yes,partial,recent list exists; no auto-reopen setting,M12
 F007,Import a project from a zip archive,projects,could,yes,no,,M12
 F008,Export a project to a zip archive,projects,could,yes,no,,M12
-F009,Clone a project from a Git remote (HTTPS or SSH),projects,should,yes,no,spec §8.1 clone from Git,M11
-F010,Git status shown in the explorer,projects,should,yes,no,spec §8.2,M11
-F011,Git stage / commit / push / switch branch from the IDE,projects,should,yes,no,,M11
+F009,Clone a project from a Git remote (HTTPS or SSH),projects,should,yes,yes,M11 Git panel: clone (URL + folder) from the Welcome screen; credentials via git credential helper,M11
+F010,Git status shown in the explorer,projects,should,yes,yes,M11 Git status badges (M/A/?/D/R/U) in the project explorer,M11
+F011,Git stage / commit / push / switch branch from the IDE,projects,should,yes,yes,M11 Git panel: stage / unstage / commit / push / pull / switch and create branch (simple-git),M11
 F012,Git merge-conflict resolution view,projects,could,yes,no,,M13
 F013,Explorer filters (recent / favourites / search),projects,could,yes,yes,"M9 explorer filter: name search, Recent, Favourites (per project, this computer)",M9
 F014,Editor tabs and side-by-side split editors,projects,should,yes,yes,M9 editor tabs and Split right,M9
-F015,Project validation / recompile (lint all files),projects,should,yes,yes,"M7.5 Validate Project (Studio header; project:validate): schema errors, connection names (steps, Run as user), fields against every Metadata Cache, legacy ids in files; results open the step. `saral lint` (CLI) in M11",M7.5
+F015,Project validation / recompile (lint all files),projects,should,yes,yes,"M7.5 Validate Project (Studio header; project:validate): schema errors, connection names (steps, Run as user), fields against every Metadata Cache, legacy ids in files; results open the step. `saral validate` / `saral lint` (CLI) since M11",M7.5
 F016,Find usages of a field / connection / reusable test / page object,projects,should,yes,yes,"Find Usages also for page objects and their elements (M10), on top of fields, connections, step types, variables, Reusable tests and data files",M10
 F017,Rename or move a page object updates every reference,projects,should,yes,yes,M10 Rename / Move in the page-object editor and Rename everywhere per element rewrite every test (tests with unsaved edits must be saved first),M10
 F018,Dark theme,projects,could,yes,no,,M12
@@ -28,7 +28,7 @@ F026,Experience Cloud / community user connection,connections,should,yes,partial
 F027,Legacy customer-portal user connection,connections,could,yes,no,,M10
 F028,Generic SSO via identity-provider login page + TOTP,connections,could,yes,no,,M13
 F029,Per-environment connection overrides,connections,must,yes,yes,M7.5 environments/<env>.yaml overrides: { <connection>: {…} } applied when the engine resolves a connection; Studio Connections → Per environment editor; renames/deletes keep overrides in sync,M7.5
-F030,Classic UI vs Lightning UI mode per connection,connections,should,yes,partial,M10 connection `ui: classic` opens Salesforce Classic (UI switcher start page); label / name strategies cover Classic forms. Not run against the org: switching changes the user's UI preference,M10
+F030,Classic UI vs Lightning UI mode per connection,connections,should,yes,skip,Skipped by decision (M11): M10 connection `ui: classic` opens Salesforce Classic (UI switcher start page); label / name strategies cover Classic forms. Not run against the org: switching changes the user's UI preference,M10
 F031,Reuse one browser session across called tests,connections,should,yes,yes,M8 Call Test session: shared (default) reuses the caller's logged-in browsers and API sessions through a shared session pool; new opens and closes its own. Data rows share one browser too (e2e m8-flow-data: one browser for 5 rows and 5 calls),M8
 F032,Generic non-Salesforce web UI connection,connections,should,yes,yes,"M10 Web connection (`auth: web`, `url`): plain browser, no sign-in; page-object steps run on it (integration test)",M10
 F033,Database connection (Oracle PostgreSQL MySQL SQL Server DB2),connections,should,yes,no,,M13
@@ -38,13 +38,13 @@ F036,Email connection Microsoft Graph incl. US-gov cloud,connections,should,yes,
 F037,REST connection (none basic API key OAuth CC password AWS SigV4),connections,should,yes,no,,M13
 F038,SOAP connection from a WSDL,connections,could,yes,no,,M13
 F039,Dynamics 365 / Power Apps / Dataverse connections,connections,could,yes,skip,outside our Salesforce-first scope,out
-F040,Remote browser grid (Selenium / Playwright grid),connections,should,yes,no,,M11
-F041,Cloud browser providers (BrowserStack LambdaTest Sauce Labs),connections,should,yes,no,,M11
+F040,Remote browser grid (Selenium / Playwright grid),connections,should,yes,yes,M11 plan / project `grid` kind playwright (verified against a local run-server) or selenium (CDP endpoint),M11
+F041,Cloud browser providers (BrowserStack LambdaTest Sauce Labs),connections,should,yes,partial,"M11 BrowserStack / LambdaTest / Sauce Labs endpoints from keychain or env secrets; unit-tested, not run against a vendor account",M11
 F042,Real-device clouds (Sauce real devices Perfecto AWS Device Farm),connections,could,yes,no,,M13
 F043,Vendor-hosted parallel execution grid,connections,could,yes,skip,their hosted infrastructure,out
-F044,Proxy profiles (HTTP SOCKS PAC) with connectivity test,settings,should,yes,no,spec §8.8,M11
+F044,Proxy profiles (HTTP SOCKS PAC) with connectivity test,settings,should,yes,yes,"M11 proxies/<name>.yaml http / socks / pac, Test proxy in Studio (CONNECT / SOCKS5 / PAC fetch), project / plan / --proxy",M11
 F045,Secrets kept out of project files,secrets,must,yes,yes,ours: OS keychain via keytar (theirs: encrypted file in project),done
-F046,Secrets from env vars in CI (CLI > env > project precedence),secrets,must,yes,yes,M7.5 EnvSecretStore: SARAL_SECRET_<REF>_<KEY> env vars win over the keychain (engine/CLI default); values read are redacted in logs and results; CLI flag layer in M11,M7.5
+F046,Secrets from env vars in CI (CLI > env > project precedence),secrets,must,yes,yes,M7.5 EnvSecretStore: SARAL_SECRET_<REF>_<KEY> env vars win over the keychain (engine/CLI default); values read are redacted in logs and results; CLI --secret layer added in M11,M7.5
 F047,Password-type variables masked in expressions logs and reports,secrets,should,yes,yes,"M7.5 Password variable { type: password, key } in test parameters / environment variables; value from the keychain (ref variables) or SARAL_SECRET_VARIABLES_<KEY>; *** in logs, step labels, outputs and result variables; Studio stores values (Connections panel)",M7.5
 F048,Org metadata cache,metadata,must,yes,yes,M3 SQLite per org,done
 F049,Reload cache: reconnect / refresh changed / reload all,metadata,must,yes,yes,M3,done
@@ -61,7 +61,7 @@ F059,Record button clicks and store new record id,builder,should,yes,yes,M6.1,do
 F060,Refresh / reselect locators with ranked candidates,builder,must,yes,yes,M6 listCandidates + Test locator,done
 F061,Edit an existing step and re-run it (re-run an edited step),builder,should,yes,yes,M7.5 Re-run Step (builder:rerun): step tree action loads a ui.action into the Saral Recorder; Save / Save & Run (Enter) replace it in place as one undo entry and run it in the same browser,M7.5
 F062,Map an unknown element to a new page-object field from the builder,builder,must,yes,yes,"M10 New page-object element in the Saral Recorder: ranked id / label / text / CSS / shadow path / XPath / JS candidates, Test locator with match counts, Save to page object (e2e on the Visualforce page and the custom LWC)",M10
-F063,Record on non-Salesforce pages,builder,should,yes,partial,M10 the recorder captures Visualforce frames (cross-origin) and custom components into page objects; the Saral Recorder still starts from a Salesforce connection,M10
+F063,Record on non-Salesforce pages,builder,should,yes,yes,M10 the recorder captures Visualforce frames (cross-origin) and custom components into page objects; the Saral Recorder still starts from a Salesforce connection; M11 Record web page with no connection (e2e m11-studio),M10
 F064,Debug inside the builder (breakpoints step to step back pause on error),builder,must,yes,yes,"M9 Debug runs in the Saral Recorder's open browser when it is open: breakpoints, step over / into, Step back (re-run to the step before), run to here, pause on failure",M9
 F065,Variables and step-output view in the builder,builder,should,yes,yes,"M7.5 Variables panel in the Saral Recorder: name, scope, value (Password variables ***) and the last step output; test parameters loaded into the session",M7.5
 F066,Add all (or all required) fields of a screen in one go,builder,could,yes,yes,"M10 Add required fields in the Saral Recorder: required, editable layout fields from the Metadata Cache become set steps (unit-tested, not in an org e2e)",M10
@@ -92,7 +92,7 @@ F090,Assert table column values / visibility / heading,ui steps,should,yes,yes,"
 F091,Console apps (primary / secondary tab context; close leftover tabs),ui steps,should,yes,yes,"M7.5 page.consoleTab primary | subtab on UI Page Context; type: ui.closeTabs (Close Console Tabs, all | subtabs); e2e m7.5-console in the Sales Console",M7.5
 F092,Visualforce pages,ui steps,must,yes,yes,"M10 Visualforce pages in Lightning tabs: page context checks the frame, steps resolve inside it; page objects on the page (e2e)",M10
 F093,Custom LWC components (shadow DOM),ui steps,must,yes,yes,M10 custom LWC: shadowPath locators and Playwright shadow piercing for page-object elements and tables (e2e on a fixture component),M10
-F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,partial,M10 custom LWC mapped through page objects (shadowPath); Screen Flow / OmniStudio not tried,M10
+F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,partial,M10 custom LWC mapped through page objects (shadowPath); Screen Flow / OmniStudio not tried; Screen Flow / OmniStudio moved to M13,M13
 F095,Tooltip text assert (hover then read),ui steps,could,yes,yes,M10 Tooltip: Read attribute / Assert state `tooltip` hovers and reads the tooltip or title,M10
 F096,Screenshot area choice (field area vs full page),ui steps,could,yes,yes,"M9 options.screenshotArea: visible window, full page, step element",M9
 F097,Group step,control flow,must,yes,yes,M1/M7,done
@@ -112,7 +112,7 @@ F110,Result scope per step (run / folder / test / group / step),control flow,sho
 F111,reusable tests with input / output parameters,control flow,must,yes,yes,"M8 Reusable test (reusable, inputs with default / required, outputs) and Call Test (inputs, output → variable); e2e Create Lead called per data row",M8
 F112,Call step created by dragging a reusable test,control flow,should,yes,yes,M8 Call by drag: a test dragged from the project explorer onto the step tree becomes a Call Test with its inputs and outputs; Studio flow F-data,M8
 F113,Test-level error mode (skip test / continue / inherit),control flow,should,yes,yes,M7.5 test onError: inherit | skip | continue (RunOptions.onError is the inherited value; default skip),M7.5
-F114,Setup and teardown tests per folder,control flow,should,yes,no,,M11
+F114,Setup and teardown tests per folder,control flow,should,yes,yes,"M11 plan and Plan Folder setup / teardown; a failed setup skips the folder, teardown always runs",M11
 F115,BDD Given / When / Then grouping steps,control flow,could,yes,no,spec M13+,M13
 F116,Disable a step,control flow,must,yes,yes,M7,done
 F117,Excel data source on a test or group,data,must,yes,yes,"M8 test data: { file: data/*.xlsx, sheet, range } (exceljs); For Each kind data",M8
@@ -154,36 +154,36 @@ F152,Abort a running test,running,must,yes,yes,M9 Stop closes the run's browsers
 F153,Run tab per run (step tree timings screenshots data),running,must,yes,yes,"M9 Run view tab per run: live step tree, durations, errors, screenshots, data rows, record ids",M9
 F154,Debug mode (breakpoints step forward/back run to here pause on error),running,must,yes,yes,"M9 breakpoints, Continue, Step over / into, Step back, Run to here, Pause, Pause on failure, Variables panel, Apply edits",M9
 F155,Auto-retry with per-step override,running,must,yes,yes,M5 retries,done
-F156,Global auto-retry override (CLI / env / variable),running,should,yes,no,,M11
+F156,Global auto-retry override (CLI / env / variable),running,should,yes,yes,"M11 Retry override: plan / folder / instance `retries`, --retries, SARAL_RETRIES",M11
 F157,Screenshots (never / on failure / always / before & after),running,must,yes,yes,M5,done
 F158,Environment and browser selector in the IDE,running,must,yes,yes,M9 Run target: environment and browser pickers in the Studio header,M9
 F159,Chrome / Edge / Firefox / headless browsers,running,must,yes,yes,"M7.5 launchPersistent: chromium / chrome / msedge channels and Firefox from project browser.name + headless; Engine, CLI runs and the Saral Recorder; one profile per browser; Lead e2e passed on all four",M7.5
-F160,Browser options (switches / prefs / window size),running,could,yes,no,,M11
-F161,Watchdog for frozen runs,running,should,yes,partial,step timeouts exist; no process watchdog,M11
+F160,Browser options (switches / prefs / window size),running,could,yes,yes,"M11 browser options: args, Firefox prefs, viewport, slowMo (project / plan)",M11
+F161,Watchdog for frozen runs,running,should,yes,yes,M11 Watchdog: watchdog.idleMs / --watchdog / SARAL_WATCHDOG_MS closes the test's browsers and fails it,M11
 F162,HTML / PDF run report,reporting,must,yes,yes,M9 HTML report (no PDF; print from the browser),M9
 F163,JUnit / xUnit XML,reporting,must,yes,yes,M9 JUnit XML (a testcase per test or data row),M9
 F164,CSV export of results,reporting,could,yes,yes,M9 results.csv per run (Export CSV in the Run view),M9
 F165,Salesforce record ids captured in the report,reporting,could,yes,yes,M9 record ids per test and per data row in the Run view and reports,M9
-F166,Report summary by tag / owner / functional area / SLA,reporting,could,yes,no,,M11
-F167,Consolidated report across rerun cycles,reporting,should,yes,no,,M11
+F166,Report summary by tag / owner / functional area / SLA,reporting,could,yes,yes,M11 report groups by tag / owner / area / Plan Folder and an SLA table,M11
+F167,Consolidated report across rerun cycles,reporting,should,yes,yes,M11 Consolidated report across Test Cycles (last result + cycle history per test),M11
 F168,Custom run-monitor hooks in code,reporting,could,yes,no,,M13
 F169,Playwright trace + video of failures,reporting,could,no,yes,M9 trace on failure (default in Studio runs) and video option; not scored,M9
-F170,Test plans with folders and test instances,plans,must,yes,partial,TestPlanSchema include/exclude/tags/env/browser/workers; no editor or runner,M11
-F171,Plan settings with folder / instance overrides,plans,should,yes,no,,M11
-F172,Tag and SLA definitions (owner area maintainer expected/max time),plans,should,yes,partial,step tags + plan tag filters; no SLA,M11
-F173,Test cycles (rerun failed / failed + skipped),plans,should,yes,no,,M11
+F170,Test plans with folders and test instances,plans,must,yes,yes,M11 Test Plans with nested Plan Folders and Test Instances; Studio plan editor; run from Studio and CLI,M11
+F171,Plan settings with folder / instance overrides,plans,should,yes,yes,M11 settings by nearest scope: Test Instance > Plan Folder > plan; CLI flags win,M11
+F172,Tag and SLA definitions (owner area maintainer expected/max time),plans,should,yes,yes,"M11 tagDefinitions (owner, area, SLA) and SLA expected / max (slow / SLA breach flags)",M11
+F173,Test cycles (rerun failed / failed + skipped),plans,should,yes,yes,"M11 Test Cycles: cycles.count + rerun failed / failedAndSkipped, --cycles, --rerun",M11
 F174,Environments with variables,plans,must,yes,yes,M1 environments/*.yaml,done
-F175,CLI runner (env browser plan tags report options),ci,must,yes,no,cli package is a stub,M11
-F176,Config precedence CLI > env var > project file,ci,should,yes,no,,M11
-F177,Parallel workers,ci,should,yes,no,workers field only,M11
-F178,Docker image,ci,should,yes,no,theirs is experimental,M11
-F179,GitHub Actions / Azure Pipelines / Jenkins / GitLab templates,ci,must,yes,no,spec §9,M11
-F180,CircleCI / Bitbucket / Travis templates,ci,could,yes,no,,M11
+F175,CLI runner (env browser plan tags report options),ci,must,yes,yes,M11 saral run / list / validate / sync-metadata / serve with --env --browser --headless --workers --tags --report --out; exit codes 0/1/2/3,M11
+F176,Config precedence CLI > env var > project file,ci,should,yes,yes,M11 resolveRunConfig: CLI > SARAL_* env > plan > saral.project.yaml; secrets --secret > SARAL_SECRET_* > keychain,M11
+F177,Parallel workers,ci,should,yes,yes,"M11 N workers, own browser context per test, data rows shared out across workers; e2e 2 workers on saral-dev",M11
+F178,Docker image,ci,should,yes,yes,"M11 docker/Dockerfile on the Playwright base image; regression plan passed in it locally (JWT, 2 workers)",M11
+F179,GitHub Actions / Azure Pipelines / Jenkins / GitLab templates,ci,must,yes,yes,"M11 templates/ci: GitHub Actions, Azure Pipelines, Jenkinsfile, GitLab CI (JWT or Client Credentials, HTML + JUnit artifacts); GitHub run in this repo pending merge to master",M11
+F180,CircleCI / Bitbucket / Travis templates,ci,could,yes,partial,M11 CircleCI and Bitbucket templates; no Travis,M11
 F181,Dedicated Jenkins plugin,ci,could,yes,no,,M13
-F182,Linux headless execution,ci,must,yes,partial,e2e runs headless locally; not proven in Linux CI,M11
-F183,Metadata cache mode for CI (reuse / refresh / reload + path),ci,should,yes,no,`saral cache refresh` deferred from M3,M11
-F184,Email results after a run (SMTP),ci,should,yes,no,,M11
-F185,Remote-trigger a run via webhook,ci,could,yes,no,,M11
+F182,Linux headless execution,ci,must,yes,yes,M11 Linux headless: regression plan passed in the Linux Docker image; GitHub Actions run pending merge,M11
+F183,Metadata cache mode for CI (reuse / refresh / reload + path),ci,should,yes,yes,M11 --cache reuse / refresh / reload and --cache-dir (SARAL_CACHE_DIR),M11
+F184,Email results after a run (SMTP),ci,should,yes,yes,M11 plan notify.email over SMTP (nodemailer); unit-tested with a fake transport,M11
+F185,Remote-trigger a run via webhook,ci,could,yes,yes,"M11 saral serve: POST /runs with a bearer token, GET /runs/<id>",M11
 F186,DevOps-tool hooks (Copado Gearset Flosum via CI webhook),ci,could,yes,no,covered by CI templates + docs,M13
 F187,Windows / macOS installers incl. silent install and Apple Silicon,packaging,must,yes,no,,M12
 F188,Auto-update,packaging,should,yes,no,,M12

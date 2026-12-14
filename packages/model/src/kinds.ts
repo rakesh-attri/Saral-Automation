@@ -5,11 +5,12 @@ import { ProjectSchema } from './schemas/project';
 import { TestCaseSchema } from './schemas/testCase';
 import { TestPlanSchema } from './schemas/testPlan';
 import { PageObjectSchema } from './schemas/pageObject';
+import { ProxyProfileSchema } from './schemas/proxy';
 
 export const PROJECT_FILE = 'saral.project.yaml';
 
 export type FileKind =
-  'project' | 'environment' | 'connection' | 'test' | 'plan' | 'pageObject' | 'data';
+  'project' | 'environment' | 'connection' | 'test' | 'plan' | 'pageObject' | 'proxy' | 'data';
 
 export const schemaForKind = {
   project: ProjectSchema,
@@ -18,6 +19,7 @@ export const schemaForKind = {
   test: TestCaseSchema,
   plan: TestPlanSchema,
   pageObject: PageObjectSchema,
+  proxy: ProxyProfileSchema,
 } satisfies Partial<Record<FileKind, z.ZodType>>;
 export type YamlKind = keyof typeof schemaForKind;
 
@@ -30,6 +32,7 @@ export function kindOf(relPath: string): FileKind | null {
   if (/^tests\/.+\.test\.ya?ml$/.test(p)) return 'test';
   if (/^plans\/[^/]+\.plan\.ya?ml$/.test(p)) return 'plan';
   if (/^pageobjects\/.+\.po\.ya?ml$/.test(p)) return 'pageObject';
+  if (/^proxies\/[^/]+\.ya?ml$/.test(p)) return 'proxy';
   if (/^data\/.+\.(xlsx|csv|json)$/.test(p)) return 'data';
   return null;
 }

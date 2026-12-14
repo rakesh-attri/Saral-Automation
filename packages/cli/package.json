@@ -7,10 +7,33 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node build.mjs",
+    "saral": "node dist/saral.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "esbuild": "^0.28.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@saral/engine": "workspace:*",
+    "@saral/metadata": "workspace:*",
+    "@saral/model": "workspace:*",
+    "@saral/reporter": "workspace:*",
+    "@saral/steps": "workspace:*",
+    "better-sqlite3": "^13.2.0",
+    "nodemailer": "^10.6.6",
+    "playwright": "^1.65.2"
+  },
+  "bin": {
+    "saral": "./dist/saral.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "optionalDependencies": {
+    "keytar": "^7.9.0"
   }
 }

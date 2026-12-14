@@ -249,3 +249,11 @@
   - firefox: m5, m6, m6.1 (browser login: Lightning home loaded, `load` never fired) and m7.5 Console (field in the edit modal) failed. Rerun: m5, m6, m6.1 pass; m7.5 passes on its own rerun.
   - Robustness: 4 of 4 variants pass.
 - **GitHub Actions** (`saral-e2e.yml`, after the merge): the first run failed at login (`invalid_client_id`: the `SARAL_SF_CLIENT_ID` secret held a different value); with the secret reset, the regression plan passed in the Docker image on ubuntu-latest (2 workers, OAuth JWT). The CLI now prints the failed step's error for a failed test.
+
+## M11.5 — Test pass, M0–M11 (2026-12-14)
+
+- **Test plan** `replica/test-plan.md` now covers M0–M11: 45 cases (19 Studio flows from M9.5 + 26 new for page objects, web recording, plans, tags, workers, Stop, Git, CLI and Docker).
+- **e2e**: `m11.5-studio` (F01-N1 create over an existing project, F06-H2 Include tags, F03-H3 Stop a plan run, G-H1 stage and commit in the Git panel) and `m11.5-cli-docker` (lint, `--tags`, plan with no tests, empty CSV, failing test + rerun cycle, no secret in output or reports, Docker image run with OAuth JWT and without credentials; Docker only with `SARAL_DOCKER=1`). `web.int.test.ts` adds a ranked page-object locator fallback.
+- **Results** on master @ fdaa056 against saral-dev, chromium: Studio flows 19/19, `m10-pages` 3/3, `m9-runner` 1/1, `m11.5-studio` 4/4, `m11.5-cli-docker` 8/8; `m11-ci` on firefox and edge pass; robustness 4 of 4. **No S1 or S2 bugs** (`replica/bugs.md`).
+- **Test fixes**: Studio flow M10-ROW searches the Lead list view for its row (K04: rows below the fold are not rendered); `scripts/e2e-cleanup.mjs` also removes `Rowtest %` Leads left by interrupted plan runs.
+- **Checks**: `pnpm lint` (eslint, brand:check; prettier clean on tracked files), `pnpm typecheck`, `pnpm test` (98 files, 489 tests).

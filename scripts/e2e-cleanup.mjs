@@ -26,6 +26,8 @@ const QUERIES = [
     'Lead',
     "SELECT Id FROM Lead WHERE (LastName LIKE 'M8 %' OR Company LIKE 'M8 %') AND IsConverted = false",
   ],
+  // M11: the sample project's data-driven Leads (data/leads.csv) left by interrupted plan runs.
+  ['Lead', "SELECT Id FROM Lead WHERE LastName LIKE 'Rowtest %' AND IsConverted = false"],
   ['Project__c', "SELECT Id FROM Project__c WHERE Name LIKE 'M4%'"],
   ['Account', "SELECT Id FROM Account WHERE Name LIKE 'M4 Lookup Target%' OR Name LIKE 'M8 %'"],
 ];

@@ -34,7 +34,14 @@ describe('Web connection', () => {
       name: 'Search',
       url: '^/portal$',
       elements: [
-        { name: 'query', locators: [{ kind: 'label', value: 'Search' }] },
+        // Ranked locators: the first matches nothing, the next one is used.
+        {
+          name: 'query',
+          locators: [
+            { kind: 'css', value: '#gone' },
+            { kind: 'label', value: 'Search' },
+          ],
+        },
         { name: 'go', locators: [{ kind: 'text', value: 'Go' }], valueType: 'button' },
         { name: 'result', locators: [{ kind: 'id', value: 'out' }] },
       ],

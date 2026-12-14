@@ -243,3 +243,29 @@ describe('saral serve (Run trigger)', () => {
     }
   });
 });
+
+describe('failure reasons', () => {
+  it('shows the failed step error when the test has none', async () => {
+    const { failReason } = await import('./notify');
+    const step = (status: string, message?: string, children: unknown[] = []) => ({
+      id: 's',
+      type: 'x',
+      label: 'l',
+      status,
+      startedAt: '',
+      durationMs: 0,
+      attempts: 1,
+      children,
+      ...(message ? { error: { name: 'E', message } } : {}),
+    });
+    const t = {
+      status: 'failed',
+      steps: [
+        step('failed', 'A child step failed', [
+          step('failed', 'Token request failed (invalid_client_id)'),
+        ]),
+      ],
+    };
+    expect(failReason(t as never)).toBe('Token request failed (invalid_client_id)');
+  });
+});

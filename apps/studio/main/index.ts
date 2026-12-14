@@ -99,6 +99,8 @@ function createWindow(): void {
     width: 1280,
     height: 800,
     title: 'SaralAutomation Studio',
+    icon: join(import.meta.dirname, '../../resources/icon.png'),
+    backgroundColor: '#f4f1ea',
     show: false,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),

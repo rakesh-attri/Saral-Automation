@@ -1,3 +1,4 @@
+import { Icon, SECTION_ICONS } from '../ui/Icon';
 import type { ReactNode } from 'react';
 import type { AssertOp, Interaction } from '@saral/model';
 import { ExpressionInput, expressionError } from './expressions';
@@ -52,7 +53,10 @@ export const FUNCTIONS = ['{UniqueId()}', '{TODAY}', '{DateAdd(TODAY, 3)}', '{Te
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details open className="builder-section">
-      <summary>{title}</summary>
+      <summary>
+        {SECTION_ICONS[title] && <Icon name={SECTION_ICONS[title]} />}
+        {title}
+      </summary>
       <div className="builder-section-body">{children}</div>
     </details>
   );

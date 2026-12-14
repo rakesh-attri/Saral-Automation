@@ -165,6 +165,20 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Git panel** | `GitPanel`, `git:*` IPC | Studio panel: clone a project, see file status in the explorer, stage, commit, push, pull and switch branch (M11). |
 | **Web recording** | `builder:launchWeb`, Studio *Record web page* | Saral Recorder session on a non-Salesforce URL typed in Studio, with no connection file: an in-memory web connection `Web` for that session only (M11). |
 
+## Visual identity
+
+Added in M11.6.
+
+| Term | Code / ids | Meaning |
+|---|---|---|
+| **Saffron ledger** | `design/tokens.json` | The SaralAutomation visual identity: warm paper neutrals, saffron accent, indigo ink, IBM Plex Sans and Plex Mono. |
+| **Design tokens** | `design/tokens.json`, `scripts/gen-tokens.mjs`, `--saral-*` CSS custom properties | Named colour roles, type, spacing, radius, elevation and motion values. Studio and the HTML report use only these, never raw colours. |
+| **Theme** | `data-theme="light" \| "dark"`, `uiState.theme` (`light` / `dark` / `system`) | Studio colour scheme, picked in the header; *System* follows the OS. |
+| **Saffron** | `--saral-accent` | The accent role: primary buttons, the active Saral Recorder tab, focus rings. |
+| **Ink** | `--saral-ink` | The indigo brand role: headings, the logo mark, selected tree rows. |
+| **Logo mark** | `apps/studio/resources/logo.svg`, `LogoMark` | Our own mark: a saffron ledger line ending in a play chevron on an indigo tile. |
+| **Icon** | `Icon`, `components/ui/Icon.tsx` | Studio icons, all from the Lucide open-licence set through one name map. |
+
 ## Expression functions
 
 Added in M7.5 (the earlier ones are listed in the spec, section 7):

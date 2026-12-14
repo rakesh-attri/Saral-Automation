@@ -6,3 +6,4 @@ pnpm-lock.yaml
 docs
 .saral-e2e-logs
 .claude
+packages/reporter/src/tokens.generated.ts

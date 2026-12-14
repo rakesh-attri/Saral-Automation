@@ -25,6 +25,9 @@ import { PageObjectEditor } from '../components/PageObjectEditor';
 import { UsageList } from '../components/MetadataExplorer';
 import { PlanEditor } from '../components/PlanEditor';
 import { GitPanel } from '../components/GitPanel';
+import { Icon } from '../components/ui/Icon';
+import { LogoMark } from '../components/ui/LogoMark';
+import { ThemeSwitch } from '../components/ui/ThemeSwitch';
 import { ProxyDialog } from '../components/ProxyDialog';
 import type { GitFileStatus, GitStatusDto } from '../../../shared/ipc';
 
@@ -417,11 +420,15 @@ export function Workspace({ project, onClose, onReload }: Props) {
 
   return (
     <div className={`workspace${builder ? ' with-builder' : ''}`}>
-      <header>
+      <header className="app-toolbar">
+        <LogoMark size={22} />
         <strong>{project.name}</strong>
         <span className="muted">{project.root}</span>
         <span className="spacer" />
-        <button onClick={() => setNewTest(true)}>New Test</button>
+        <button onClick={() => setNewTest(true)}>
+          <Icon name="newTest" />
+          New Test
+        </button>
         <span className="run-target" role="group" aria-label="Run target">
           <select
             aria-label="Run environment"
@@ -449,11 +456,18 @@ export function Workspace({ project, onClose, onReload }: Props) {
         </span>
         {kind === 'test' && selected && (
           <>
-            <button onClick={() => void startRun([selected], selected)}>Run</button>
-            <button onClick={() => void startRun([selected], selected, true)}>Debug</button>
+            <button className="primary" onClick={() => void startRun([selected], selected)}>
+              <Icon name="run" />
+              Run
+            </button>
+            <button onClick={() => void startRun([selected], selected, true)}>
+              <Icon name="debug" />
+              Debug
+            </button>
           </>
         )}
         <button aria-pressed={showRuns} onClick={() => setShowRuns(!showRuns)}>
+          <Icon name="runs" />
           Runs
         </button>
         {kind === 'test' && selected && !builder && (
@@ -509,6 +523,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
         </button>
         <button onClick={() => void reload()}>Reload</button>
         <button onClick={() => void closeProject()}>Close project</button>
+        <ThemeSwitch />
       </header>
       <aside>
         <ProjectExplorer

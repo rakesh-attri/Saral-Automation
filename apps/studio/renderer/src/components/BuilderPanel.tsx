@@ -1,3 +1,4 @@
+import { Icon } from './ui/Icon';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { LocatorCandidate } from '@saral/locators';
 import {
@@ -138,6 +139,7 @@ export function BuilderPanel({
     return (
       <aside className="builder-panel" aria-label="Saral Recorder">
         <header>
+          <Icon name="record" />
           <strong>Saral Recorder</strong>
           <span className="spacer" />
           <button onClick={onClose}>Close Saral Recorder</button>
@@ -241,6 +243,7 @@ export function BuilderPanel({
   return (
     <aside className="builder-panel" aria-label="Saral Recorder">
       <header>
+        <Icon name="record" />
         <strong>Saral Recorder</strong>
         <span className="muted">{builder.relPath}</span>
         <span className="spacer" />

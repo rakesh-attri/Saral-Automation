@@ -257,3 +257,12 @@
 - **Results** on master @ fdaa056 against saral-dev, chromium: Studio flows 19/19, `m10-pages` 3/3, `m9-runner` 1/1, `m11.5-studio` 4/4, `m11.5-cli-docker` 8/8; `m11-ci` on firefox and edge pass; robustness 4 of 4. **No S1 or S2 bugs** (`replica/bugs.md`).
 - **Test fixes**: Studio flow M10-ROW searches the Lead list view for its row (K04: rows below the fold are not rendered); `scripts/e2e-cleanup.mjs` also removes `Rowtest %` Leads left by interrupted plan runs.
 - **Checks**: `pnpm lint` (eslint, brand:check; prettier clean on tracked files), `pnpm typecheck`, `pnpm test` (98 files, 489 tests).
+
+## M11.6 — Visual identity: Saffron ledger (2026-12-14)
+
+- **Design tokens** in `design/tokens.json` (light and dark colour roles, IBM Plex Sans / Plex Mono type scale, 4px spacing, radius, elevation, motion). `pnpm tokens` generates `apps/studio/renderer/src/theme/tokens.css` and the HTML report's inlined CSS; `pnpm lint` fails if they are stale or if Studio CSS uses a raw colour (`scripts/no-raw-colors.mjs`).
+- **Contrast**: 53 text/background and UI pairs across both themes, 0 WCAG AA failures.
+- **Theme** switch (Light / Dark / System) in the Studio header.
+- **Icons** from Lucide (ISC) through one `Icon` map; **logo mark** (our own S-shaped ledger line with a play chevron) in the header, Welcome screen, window icon and report.
+- **Restyled** toolbar, project explorer, step tree, Saral Recorder sections, Run view, dialogs and the HTML report. Class names, roles and accessible names are unchanged.
+- Fonts bundled with `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono` (SIL OFL 1.1). Component specs: `design/components.md`.

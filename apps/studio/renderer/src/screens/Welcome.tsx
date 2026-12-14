@@ -1,3 +1,4 @@
+import { LogoMark } from '../components/ui/LogoMark';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AppInfo, ProjectSnapshot } from '../../../shared/ipc';
 import { CloneForm } from '../components/GitPanel';
@@ -37,7 +38,10 @@ export function Welcome({ onOpened }: Props) {
 
   return (
     <main className="welcome">
-      <h1>SaralAutomation Studio</h1>
+      <h1 className="brand-title">
+        <LogoMark size={36} />
+        SaralAutomation Studio
+      </h1>
       {info && (
         <p className="muted" data-testid="app-info">
           v{info.version} · Electron {info.versions.electron} · {info.platform}

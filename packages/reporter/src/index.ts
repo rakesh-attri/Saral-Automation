@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { RunReport, StepResult, TestResult } from '@saral/engine';
+import { TOKENS_CSS } from './tokens.generated';
 
 export const PACKAGE_NAME = '@saral/reporter';
 
@@ -42,21 +43,28 @@ function countSteps(steps: StepResult[]): { passed: number; failed: number; skip
 
 // ---- HTML ------------------------------------------------------------------------------------
 
-const CSS = `
-body{font:14px/1.45 system-ui,sans-serif;margin:0;color:#1d2433;background:#f6f7f9}
-header{background:#203a5c;color:#fff;padding:16px 24px}header h1{margin:0 0 4px;font-size:20px}
+// Saffron ledger design tokens (scripts/gen-tokens.mjs); the report follows the OS theme.
+const CSS = `${TOKENS_CSS}
+body{font:var(--saral-text-base)/1.45 var(--saral-font-sans);margin:0;color:var(--saral-text);background:var(--saral-bg)}
+header{background:var(--saral-surface);color:var(--saral-text);padding:16px 24px;border-bottom:2px solid var(--saral-ink);display:flex;gap:12px;align-items:center}
+header h1{margin:0 0 2px;font-size:20px;color:var(--saral-ink)}
 main{padding:16px 24px;max-width:1200px}
-.cards{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.card{background:#fff;border:1px solid #dde2ea;border-radius:6px;padding:10px 14px;min-width:110px}
+.cards{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.card{background:var(--saral-surface);border:1px solid var(--saral-border);border-radius:var(--saral-radius-lg);padding:10px 14px;min-width:110px;box-shadow:inset 3px 0 0 var(--saral-accent)}
 .card b{display:block;font-size:22px}
-table{border-collapse:collapse;background:#fff;width:100%;margin:8px 0}th,td{border:1px solid #dde2ea;padding:4px 8px;text-align:left;vertical-align:top}
-.passed{color:#17703a}.failed,.stopped{color:#b3261e}.skipped,.notrun{color:#6b7280}
-details{background:#fff;border:1px solid #dde2ea;border-radius:6px;margin:8px 0;padding:6px 10px}
+table{border-collapse:collapse;background:var(--saral-surface);width:100%;margin:8px 0}th,td{border:1px solid var(--saral-border);padding:4px 8px;text-align:left;vertical-align:top}
+th{background:var(--saral-surface-sunken);color:var(--saral-ink)}
+a{color:var(--saral-link)}
+.passed{color:var(--saral-success)}.failed,.stopped{color:var(--saral-danger)}.skipped,.notrun{color:var(--saral-text-muted)}
+details{background:var(--saral-surface);border:1px solid var(--saral-border);border-radius:var(--saral-radius-lg);margin:8px 0;padding:6px 10px}
 summary{cursor:pointer;font-weight:600}
 ul.steps{list-style:none;padding-left:18px;margin:4px 0}ul.steps li{margin:2px 0}
-.err{background:#fdecea;border-left:3px solid #b3261e;padding:4px 8px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:12px}
-.shots img{max-width:320px;border:1px solid #ccc;margin:4px 4px 0 0}
-.muted{color:#6b7280}code{font-family:ui-monospace,monospace}
+.err{background:var(--saral-danger-soft);border-left:3px solid var(--saral-danger);padding:4px 8px;white-space:pre-wrap;font-family:var(--saral-font-mono);font-size:12px}
+.shots img{max-width:320px;border:1px solid var(--saral-border);margin:4px 4px 0 0}
+.muted{color:var(--saral-text-muted)}code{font-family:var(--saral-font-mono)}
 `;
+
+/** Logo mark, inline so the report stays one file. */
+const LOGO = `<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#2e3470"/><path d="M7 24.5h12.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H19" fill="none" stroke="#e08a1e" stroke-width="3" stroke-linecap="round"/><path d="M21 6.5l5 4-5 4z" fill="#e08a1e"/></svg>`;
 
 function stepHtml(s: StepResult, base: string): string {
   const shots = s.screenshots.length
@@ -130,9 +138,9 @@ export function renderHtml(report: RunReport, base = report.outDir): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SaralAutomation report · ${esc(
     report.title,
   )}</title><style>${CSS}</style></head><body>
-<header><h1>SaralAutomation run report</h1><div>${esc(report.title)} · ${esc(
+<header>${LOGO}<div><h1>SaralAutomation run report</h1><div>${esc(report.title)} · ${esc(
     new Date(report.startedAt).toLocaleString('en-GB'),
-  )}</div></header>
+  )}</div></div></header>
 <main>
 <section aria-label="Summary"><div class="cards">
 <div class="card">Status<b class="${report.status}">${esc(report.status)}</b></div>

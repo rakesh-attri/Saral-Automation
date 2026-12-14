@@ -167,16 +167,26 @@ export interface InterpretOptions {
   metadata?: InterpreterMetadata | undefined;
   /** When given, locator candidates are evaluated live. */
   page?: Page | undefined;
+  /** Web recording (no Salesforce): every element is drafted as a page-object element (M11). */
+  web?: boolean | undefined;
 }
 
 /** Raw capture → draft step for the side panel. */
 export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Promise<DraftStep> {
-  const pageContext = parseUrl(c.url, c.modal);
+  // Web recording: the page is checked by the page object's URL rule, not a Salesforce URL.
+  const pageContext: PageContext = opts.web
+    ? { kind: 'pageObject', recordType: null }
+    : parseUrl(c.url, c.modal);
   let target = classify(c, pageContext);
+  if (opts.web && target.kind !== 'unknown')
+    target = {
+      kind: 'unknown',
+      description: `${c.tag}${c.label ? ` "${c.label}"` : c.text ? ` "${c.text.slice(0, 40)}"` : ''}`,
+    };
   // A click inside a table row (not on a field or a header button): Row Scope on that table.
   let row: RowScope | null = null;
   const inRow =
-    target.kind === 'unknown' ||
+    (target.kind === 'unknown' && !opts.web) ||
     target.kind === 'sfRelatedList' ||
     (target.kind === 'sfButton' && c.inTableRow);
   const rd = inRow ? rowDraft(c, pageContext, c.url) : null;

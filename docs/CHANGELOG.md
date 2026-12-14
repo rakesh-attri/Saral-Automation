@@ -248,4 +248,4 @@
   - edge: Studio flow M9 Run timed out (as in M10). Rerun of the Studio flows: 19 / 19.
   - firefox: m5, m6, m6.1 (browser login: Lightning home loaded, `load` never fired) and m7.5 Console (field in the edit modal) failed. Rerun: m5, m6, m6.1 pass; m7.5 passes on its own rerun.
   - Robustness: 4 of 4 variants pass.
-
+- **GitHub Actions** (`saral-e2e.yml`, after the merge): the first run failed at login (`invalid_client_id`: the `SARAL_SF_CLIENT_ID` secret held a different value); with the secret reset, the regression plan passed in the Docker image on ubuntu-latest (2 workers, OAuth JWT). The CLI now prints the failed step's error for a failed test.

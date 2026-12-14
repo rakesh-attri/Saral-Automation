@@ -3,6 +3,15 @@ import type { Notify } from '@saral/model';
 import type { RunReport } from '@saral/engine';
 import { summarize } from '@saral/reporter';
 
+/** Why a test failed: its own error, else the deepest failed step's error. */
+export function failReason(t: RunReport['tests'][number]): string {
+  if (t.error) return t.error.message;
+  const all = (steps: typeof t.steps): typeof t.steps =>
+    steps.flatMap((s) => [s, ...all(s.children)]);
+  const failed = all(t.steps).filter((s) => s.status === 'failed' && s.error);
+  return failed.at(-1)?.error?.message ?? 'failed';
+}
+
 /** Plain-text summary of a run (Slack message, email body, CLI output). */
 export function summaryText(r: RunReport, links: Partial<Record<string, string>> = {}): string {
   const t = r.totals;
@@ -19,9 +28,7 @@ export function summaryText(r: RunReport, links: Partial<Record<string, string>>
   if (failed.length)
     lines.push(
       'Failed:',
-      ...failed
-        .slice(0, 15)
-        .map((x) => `• ${x.instance ?? x.name}: ${x.error?.message ?? 'failed'}`),
+      ...failed.slice(0, 15).map((x) => `• ${x.instance ?? x.name}: ${failReason(x)}`),
     );
   const breaches = r.tests.filter((x) => x.sla?.breached);
   if (breaches.length)

@@ -1,4 +1,4 @@
-# Bugs: Studio flows, M0–M9
+# Bugs: Studio, CLI and Docker flows, M0–M11
 
 Found by `e2e/studio/flows.spec.ts` (real Studio window via Playwright `_electron`, Dev org `saral-dev`,
 chromium) on 2026-12-11. Plan: `replica/test-plan.md`.
@@ -13,6 +13,7 @@ workaround, or visibly wrong · S4 cosmetic.
 | K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
 | K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
 | B05 | S3  | Studio selection jumped to another file during a debug run        | watch — 0/3 on M9.5 |
+| K05 | —   | `m10-pages` Console Tab: browser login `ERR_NETWORK_CHANGED`      | known flaky — watch |
 
 ## Fixed
 
@@ -24,12 +25,22 @@ workaround, or visibly wrong · S4 cosmetic.
 | B04 | S3  | Clicking the only selected step deselects it                | this branch (see CHANGELOG) |
 | K03 | S3  | Edge: Studio flow F02-H1 captures Last Name as Lead Source  | `fix-k03` (see CHANGELOG)   |
 | B06 | S3  | Record ids missing in reports for ids like `00Qg…`          | `m9-runner`                 |
+| K04 | —   | Studio flow M10-ROW: Lead row below the list view's fold    | `m11.5-test` (test only)    |
 
 No S1 or S2 bugs were found.
 
 **M9.5 pass (2026-12-13, master @ 17ded21, chromium, `saral-dev`):** the full chain — create project →
 connect → Sync Metadata → record with the Saral Recorder → data-driven → run → debug → report — ran 3
 times, 15/15 cases each (45/45). No new bugs. B05 did not recur (0/3 runs logged `[B05]`); keep watching.
+
+**M11.5 pass (2026-12-14, master @ fdaa056, chromium unless noted, `saral-dev`):** 45 cases in
+`replica/test-plan.md`. Studio flows 19/19, `m10-pages` 3/3, `m9-runner` 1/1, `m11.5-studio` 4/4,
+`m11.5-cli-docker` 8/8 (incl. Docker DK-H1 / DK-N1), `m11-ci` on firefox and edge 1/1 each, robustness
+suite (see CHANGELOG). Covered by existing specs: F02-H3/H4, PO-H1/H2 (M10-PO1/PO2, `m11-studio`),
+F06-H1 (`m11-studio`), CLI-H1 (`m11-ci`), F07-H3 (F07-H1 + M9 Debug), F03-H4 (M9 Reports + Consolidated
+report), F04-H1 (`call-test.test.ts`), CLI-E1 precedence (`cli/index.test.ts`); PO-E1 added to
+`web.int.test.ts` (first ranked locator misses, the next is used). **No S1 or S2 bugs found**, so
+nothing product-side to fix. Two harness issues (K04 fixed, K05 watch), one "to check" item.
 
 ---
 
@@ -104,7 +115,24 @@ The recorder is unchanged in M8; Studio flows ran on Edge for the first time in 
   highlight, moved pointer, redrawn field, normal capture with no warning).
 - **Verified**: Studio flows 3 times on Edge and 3 times on Chrome, 12/12 each time, on 2026-12-12.
 
+### K04 · test only · fixed · Studio flow M10-ROW: Lead row below the list view's fold
+
+M10-ROW failed 4 runs in a row on 2026-12-14: the Lead recorded in F02 exists (checked through the API)
+but "All Open Leads" is sorted by Name and Lightning only renders the rows in view; 12 `Rowtest …` Leads
+(see "To check") sort before `Studio …` and pushed it off screen. The spec now types the name into the
+list's search box (placeholder ends in `…`, not `...`) and reloads if the list was cached. 19/19 after.
+
+### K05 · known flaky — watch · `m10-pages` Console Tab: `ERR_NETWORK_CHANGED`
+
+Browser login in `s_t01 Connect` failed with `net::ERR_NETWORK_CHANGED` once (2026-12-14); a local network
+change, passed on the rerun.
+
 ## To check (not reproduced as a product bug)
+
+- 12 `Rowtest …` Leads (from `fixtures/sample-project/data/leads.csv`) were left in `saral-dev`, created
+  2026-12-14 04:21. Auto cleanup ran correctly in every run tried (CLI single worker, plan with 2 workers,
+  a failing plan): the count stayed 12. Most likely runs that were killed mid-row (a test timeout closing
+  Studio). `scripts/e2e-cleanup.mjs` now also deletes `Rowtest %` Leads.
 
 - The first right-click on Company in a fresh New Lead modal was captured as Industry: the modal scrolled
   between Playwright aiming and clicking. The recorder takes the element actually right-clicked; a user

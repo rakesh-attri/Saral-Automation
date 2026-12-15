@@ -1,11 +1,11 @@
-# Test plan: Studio flows, M0–M9
+# Test plan: Studio, CLI and Docker flows, M0–M11
 
 Scope: the recon flows (`replica/recon.md`) that M0–M7.5 covers, driven through the real Studio window
 (Playwright `_electron`) against the Dev org `saral-dev`, on chromium. Spec: `e2e/studio/flows.spec.ts`.
 The Saral Recorder's browser is reached over the **Debug port** (`SARAL_DEBUG_PORT`) and used like a user:
 right-click → Add to test, then type in the Studio side panel.
 
-Out of scope here (later milestones): F06 plans and CI (M11), F08 Git (M10).
+Out of scope: F08 Git round-trip beyond the Studio commit (G-H1). Browser: chromium unless a case names another.
 
 Every case also checks that the Studio window logs no console errors.
 
@@ -30,3 +30,34 @@ Every case also checks that the Studio window logs no console errors.
 | F03-H1 | F03  | Run the recorded test from the Run view; editor tabs and split                              | happy    | automated |
 | F07-H2 | F07  | Debug the data-driven test: breakpoint, variable, continue, per-row HTML report (B05 watch) | happy    | automated |
 | F03-H2 | F03  | Reports: run history, compare two runs, consolidate                                         | happy    | automated |
+
+## M10–M11 cases (added for the M11.5 pass)
+
+| Case   | Flow | What (steps → expected)                                                                                                 | Kind     | Where  |
+| ------ | ---- | ----------------------------------------------------------------------------------------------------------------------- | -------- | ------ |
+| F01-H5 | F01  | New project → CLI alias `saral-dev` → Test connection → Sync Metadata → Org ID shown, Account/Lead listed               | happy    | Studio |
+| F01-N1 | F01  | Create a project in a folder that already holds one → clear error, nothing overwritten                                  | negative | Studio |
+| F02-H2 | F02  | Record on Salesforce: New Lead, 3 fields, Save, Add & Run each → steps pass, YAML has semantic targets only             | happy    | Studio |
+| F02-H3 | F02  | Record on a non-Salesforce web page: click, type, assert text → page-object refs saved, run passes                      | happy    | Studio |
+| F02-H4 | F02  | Unknown element → map to a page-object field from the Saral Recorder panel → element in `*.po.yaml`, step uses it       | happy    | Studio |
+| PO-H1  | M10  | Page-object editor: edit locators in form, switch to source and back, save → both views agree, schema-valid             | happy    | Studio |
+| PO-H2  | M10  | Rename / move a page object → every referencing test updated; Find Usages lists them                                    | happy    | Studio |
+| PO-E1  | M10  | Element whose first locator fails and second works → run falls back and passes                                          | edge     | Studio |
+| F04-H1 | F04  | Reusable test with in/out params called from another → values pass through; empty required param → clear error          | happy    | Studio |
+| F05-H2 | F05  | Data-driven test on a 3-row CSV, then a row filter → 3 (or filtered) iterations, per-row report                         | happy    | Studio |
+| F05-E1 | F05  | Data-driven test on an empty CSV → reported as "no rows", not passed                                                    | edge     | Studio |
+| F06-H1 | F06  | Plan: folder + 2 instances, tags, setup/teardown, 2 workers → Run plan → rows split across workers, setup/teardown once | happy    | Studio |
+| F06-H2 | F06  | Run the plan filtered by tag `smoke` → only tagged tests run                                                            | happy    | Studio |
+| F06-E1 | F06  | Rerun-failed cycle after one forced failure → only the failed test reruns; consolidated report                          | edge     | Studio |
+| F06-N1 | F06  | Plan with an unknown tag / missing test ref → validation error, no run                                                  | negative | Studio |
+| F03-H3 | F03  | Abort a running plan → run stops, report marks it aborted                                                               | edge     | Studio |
+| F07-H3 | F07  | Debug a failing step: breakpoint, step over, edit the step, re-run → edited step passes in place                        | happy    | Studio |
+| F03-H4 | F03  | Report: open HTML, failure screenshot, JUnit export, grouped by tag → files exist, counts match                         | happy    | Studio |
+| G-H1   | M11  | Git in Studio: init, status, commit → commit in `git log`                                                               | happy    | Studio |
+| CLI-H1 | F06  | `saral run <plan> --workers 2 --browser chromium --headless` → exit 0, HTML + JUnit written                             | happy    | CLI    |
+| CLI-N1 | F06  | Same plan with a forced failing test → exit ≠ 0, failed step's error printed                                            | negative | CLI    |
+| CLI-E1 | M11  | Secret precedence CLI flag > env var > project → CLI value wins; no secret in logs or report                            | edge     | CLI    |
+| CLI-H2 | M11  | `saral lint` on the project → no problems; broken YAML → file and line reported                                         | happy    | CLI    |
+| CLI-H3 | M11  | Same plan on firefox and edge, headless → passes                                                                        | happy    | CLI    |
+| DK-H1  | F06  | Build `docker/Dockerfile`, run the plan with OAuth JWT (key file) → exit 0, artifacts on the mounted volume             | happy    | Docker |
+| DK-N1  | F06  | Docker run without `SARAL_SF_*` env → clear auth error, exit ≠ 0, no secret echoed                                      | negative | Docker |

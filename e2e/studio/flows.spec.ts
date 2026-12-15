@@ -358,7 +358,13 @@ test('F-data build a data-driven test: data file, Test settings, Call Test by dr
     .poll(() => readFile(file, 'utf8').catch(() => ''), { timeout: 15_000 })
     .toMatch(/type: if/)
     .catch(async (e: unknown) => {
-      await w.screenshot({ path: test.info().outputPath('f-data-save.png') });
+      await p.screenshot({ path: test.info().outputPath('list-view.png') });
+      console.log(
+        'M10-ROW url',
+        p.url(),
+        'rows',
+        await p.locator('table tbody tr').allInnerTexts(),
+      );
       throw e;
     });
   const yaml = await readFile(file, 'utf8');
@@ -661,7 +667,25 @@ test('M10-ROW record a Lead list view cell as a Row Scope step', async () => {
     .locator('table tbody tr')
     .filter({ hasText: lastName })
     .locator('td[data-label="Company"]');
-  await cell.first().waitFor({ timeout: 60_000 });
+  // K04: the list renders only the rows in view (sorted by Name); other Leads in the org can push
+  // ours below the fold. Search the list for it, and reload if Lightning served a cached list.
+  await expect(async () => {
+    if (await cell.first().isVisible()) return;
+    const search = p.getByPlaceholder(/^Search this list/);
+    await search.fill(lastName);
+    await search.press('Enter');
+    const found = await cell
+      .first()
+      .waitFor({ timeout: 15_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!found) {
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      throw new Error(`"${lastName}" not in the Lead list yet`);
+    }
+  }).toPass({ timeout: 120_000 });
   await recordViaMenu(cell.first());
   const form = recorder().getByRole('form', { name: 'New step' });
   const rows = form.getByRole('group', { name: 'Row Scope' });

@@ -187,6 +187,17 @@ test('F02-H1 record the New Lead form: accept the navigation, set fields, save',
 
   let form = await capture((await scope()).getByLabel('Last Name'));
   await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('LastName');
+  // M11.6: the five Saral Recorder sections, by their stable test ids.
+  for (const [id, title] of [
+    ['location', 'Location'],
+    ['element', 'Element'],
+    ['action', 'Action'],
+    ['timing', 'Timing'],
+    ['behaviour', 'Behaviour'],
+  ] as const)
+    await expect(form.getByTestId(`recorder-section-${id}`).locator(':scope > summary')).toHaveText(
+      title,
+    );
   await form.getByRole('checkbox', { name: 'Wrap in new Page Context step' }).check();
   await form.getByLabel('Value', { exact: true }).fill(lastName);
   await form.getByLabel('Value', { exact: true }).press('Enter'); // Enter = Add & Run

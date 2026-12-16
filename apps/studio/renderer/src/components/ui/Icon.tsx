@@ -47,11 +47,11 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   );
 }
 
-/** Icon for a Saral Recorder section title, if it has one. */
-export const SECTION_ICONS: Record<string, IconName> = {
-  'Element Tree': 'elementTree',
-  'Element Info': 'elementInfo',
-  Action: 'action',
-  Waits: 'waits',
-  Options: 'options',
-};
+/** Icon for each Saral Recorder section, by section id. */
+export const SECTION_ICONS = {
+  location: 'elementTree',
+  element: 'elementInfo',
+  action: 'action',
+  timing: 'waits',
+  behaviour: 'options',
+} as const satisfies Record<string, IconName>;

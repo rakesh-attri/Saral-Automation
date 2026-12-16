@@ -33,7 +33,7 @@ Explorer / step tree rows
 Saral Recorder panel
   header    record icon, title in ink, 2px saffron rule
   sections  <details open> cards (radius lg, border); summary has a Lucide icon per section
-            (Element Tree, Element Info, Action, Waits, Options) and a saffron inset rule when open
+            (Location, Element, Action, Timing, Behaviour; `data-testid="recorder-section-<id>"`) and a saffron inset rule when open
   a11y      native details/summary keyboard behaviour kept
 
 Run view

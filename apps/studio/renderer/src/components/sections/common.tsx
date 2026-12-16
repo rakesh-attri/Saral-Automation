@@ -50,11 +50,26 @@ export const ASSERT_OPS: AssertOp[] = [
 ];
 export const FUNCTIONS = ['{UniqueId()}', '{TODAY}', '{DateAdd(TODAY, 3)}', '{TestCaseName()}'];
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** Saral Recorder section ids; `data-testid="recorder-section-<id>"` is the stable selector. */
+export type SectionId = keyof typeof SECTION_ICONS;
+
+export function Section({
+  id,
+  title,
+  children,
+}: {
+  id?: SectionId;
+  title: string;
+  children: ReactNode;
+}) {
   return (
-    <details open className="builder-section">
+    <details
+      open
+      className="builder-section"
+      data-testid={id ? `recorder-section-${id}` : undefined}
+    >
       <summary>
-        {SECTION_ICONS[title] && <Icon name={SECTION_ICONS[title]} />}
+        {id && <Icon name={SECTION_ICONS[id]} />}
         {title}
       </summary>
       <div className="builder-section-body">{children}</div>

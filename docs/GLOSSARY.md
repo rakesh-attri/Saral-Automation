@@ -53,9 +53,11 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 
 | Term | Code / ids | Meaning |
 |---|---|---|
-| **Element Tree** | `ElementTreeSection` | Where the step happens: page kind, object, mode, record type, breadcrumbs (modal, related list, frame). |
-| **Element Info** | `ElementInfoSection`, `ElementInfo` | What element: field picker, value type, metadata chips, locator candidates. |
-| **Action** | `InteractionSchema` values | What to do with the element; the list is filtered by target type. |
+| **Location** | `ElementTreeSection`, `data-testid="recorder-section-location"` | Section 1 (named *Element Tree* before M11.6). Where the step happens: page kind, object, mode, record type, breadcrumbs (modal, related list, frame). |
+| **Element** | `ElementInfoSection`, `ElementInfo`, `data-testid="recorder-section-element"` | Section 2 (named *Element Info* before M11.6). What element: field picker, value type, metadata chips, locator candidates. |
+| **Action** | `InteractionSchema` values, `data-testid="recorder-section-action"` | Section 3. What to do with the element; the list is filtered by target type. |
+| **Timing** | `WaitsSection`, `data-testid="recorder-section-timing"` | Section 4 (named *Waits* before M11.6): waits before and after the step. |
+| **Behaviour** | `OptionsSection`, `data-testid="recorder-section-behaviour"` | Section 5 (named *Options* before M11.6): how the step runs (screenshots, error handling, disabled and similar options). |
 | **Add** | | Save the drafted step without running it. |
 | **Add & Run** | `run: true` on `builder:add` | Save the drafted step, then execute it through the Engine in the same browser. Enter key. |
 | **Re-run Step** | `builder:rerun`, `ExistingStep` | Load an existing step into the side panel, edit it, then replace it in place and execute it again in the same browser (M7.5). The step tree action is *Re-run Step*; the side panel then shows **Save** (replace only) and **Save & Run** (replace and execute; Enter). One undo entry. |

@@ -55,7 +55,7 @@ const TEXT_OPS: readonly AssertOp[] = ['equals', 'contains', 'matches', 'notEqua
 type Errors = Record<string, string>;
 const err = (errors: Errors | undefined, key: string) => errors?.[key];
 
-// ① Element Tree ---------------------------------------------------------------------------
+// ① Location ---------------------------------------------------------------------------
 
 export function ElementTreeSection({
   page,
@@ -75,7 +75,7 @@ export function ElementTreeSection({
   onSelectPageContext?: (() => void) | undefined;
 }) {
   return (
-    <Section title="Element Tree">
+    <Section id="location" title="Location">
       {page ? (
         <p>
           <strong>Main page:</strong> {describePage(page)}{' '}
@@ -129,7 +129,7 @@ export function ElementTreeSection({
   );
 }
 
-// ② Element Info ----------------------------------------------------------------------------
+// ② Element ----------------------------------------------------------------------------
 
 export function ElementInfoSection({
   step,
@@ -155,7 +155,7 @@ export function ElementInfoSection({
   const [query, setQuery] = useState('');
   const target = step.target;
   return (
-    <Section title="Element Info">
+    <Section id="element" title="Element">
       {target.kind === 'sfField' ? (
         <>
           <label>
@@ -273,7 +273,7 @@ export function InteractionSection({
     : [step.interaction, ...interactions];
   const a = step.assertion;
   return (
-    <Section title="Action">
+    <Section id="action" title="Action">
       <label>
         Interaction
         <select
@@ -565,7 +565,7 @@ export function WaitsSection({
   const num = (k: 'timeoutMs' | 'pollMs', v: string, fallback: number) =>
     onChange({ ...waits, [k]: Math.max(1, Math.round(Number(v))) || fallback });
   return (
-    <Section title="Waits">
+    <Section id="timing" title="Timing">
       <WaitPhase phase="before" waits={waits} onChange={onChange} />
       <WaitPhase phase="after" waits={waits} onChange={onChange} />
       <label>
@@ -651,7 +651,7 @@ export function OptionsSection({
     onChange(v ? { ...rest, [k]: v } : rest);
   };
   return (
-    <Section title="Options">
+    <Section id="behaviour" title="Behaviour">
       <label>
         Screenshot
         <select

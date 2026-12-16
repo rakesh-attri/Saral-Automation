@@ -24,7 +24,7 @@ import {
 import { writeReports, type ReportFormat } from '@saral/reporter';
 import { builtinRegistry } from '@saral/steps';
 import { cliSecretStore, connectionFromEnv } from './secrets';
-import { failReason, sendNotifications, summaryText } from './notify';
+import { failReason, isFlaky, sendNotifications, summaryText } from './notify';
 
 export const PACKAGE_NAME = '@saral/cli';
 export const VERSION = '0.11.0';
@@ -302,7 +302,7 @@ async function runCommand(root: string, args: string[], f: Flags, io: Io): Promi
       onEvent: (e) => {
         if (e.kind === 'testEnd')
           progress(
-            `  ${e.result.status === 'passed' ? '✓' : '✗'} ${e.result.instance ?? e.result.name} (${(e.result.durationMs / 1000).toFixed(1)} s)${e.result.status === 'failed' ? ` — ${failReason(e.result)}` : ''}`,
+            `  ${e.result.status === 'passed' ? '✓' : '✗'} ${e.result.instance ?? e.result.name} (${(e.result.durationMs / 1000).toFixed(1)} s)${isFlaky(e.result) ? ` — flaky, passed on attempt ${e.result.attempts}` : ''}${e.result.status === 'failed' ? ` — ${failReason(e.result)}` : ''}`,
           );
       },
     });
@@ -331,7 +331,7 @@ async function runCommand(root: string, args: string[], f: Flags, io: Io): Promi
       onEvent: (e) => {
         if (e.kind === 'testEnd')
           progress(
-            `  ${e.result.status === 'passed' ? '✓' : '✗'} ${e.result.name} (${(e.result.durationMs / 1000).toFixed(1)} s)${e.result.status === 'failed' ? ` — ${failReason(e.result)}` : ''}`,
+            `  ${e.result.status === 'passed' ? '✓' : '✗'} ${e.result.name} (${(e.result.durationMs / 1000).toFixed(1)} s)${isFlaky(e.result) ? ` — flaky, passed on attempt ${e.result.attempts}` : ''}${e.result.status === 'failed' ? ` — ${failReason(e.result)}` : ''}`,
           );
       },
     });

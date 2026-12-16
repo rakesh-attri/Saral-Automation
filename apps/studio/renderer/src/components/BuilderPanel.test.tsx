@@ -6,6 +6,14 @@ import type { SaralBridge } from '../../../shared/ipc';
 import { BuilderPanel } from './BuilderPanel';
 import { BuilderRecording } from './BuilderRecording';
 
+const SECTIONS = [
+  ['location', 'Location'],
+  ['element', 'Element'],
+  ['action', 'Action'],
+  ['timing', 'Timing'],
+  ['behaviour', 'Behaviour'],
+] as const;
+
 const builder = {
   root: '/p',
   connection: 'AdminDev',
@@ -81,8 +89,10 @@ describe('BuilderPanel', () => {
         onClose={() => undefined}
       />,
     );
-    for (const s of ['Element Tree', 'Element Info', 'Action', 'Waits', 'Options'])
-      expect(screen.getByText(s)).toBeInTheDocument();
+    for (const [id, title] of SECTIONS)
+      expect(
+        screen.getByTestId(`recorder-section-${id}`).querySelector(':scope > summary'),
+      ).toHaveTextContent(title);
     expect(screen.getByText(/Lead · New/)).toBeInTheDocument();
     expect(screen.getByLabelText('Sub-context')).toHaveTextContent('Modal: New Lead');
     await screen.findByRole('option', { name: 'Company (Company)' });
@@ -230,7 +240,7 @@ describe('BuilderPanel · Re-run Step and assert modifiers', () => {
       />,
     );
     expect(screen.getByRole('form', { name: 'Re-run Step' })).toBeInTheDocument();
-    expect(screen.queryByText('Element Tree')).toBeNull();
+    expect(screen.queryByTestId('recorder-section-location')).toBeNull();
     expect(screen.getByRole('button', { name: 'Save & Run' })).toBeInTheDocument();
     const value = screen.getByDisplayValue('Open - Not Contacted');
     fireEvent.change(value, { target: { value: 'Working - Contacted' } });

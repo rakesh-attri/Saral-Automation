@@ -8,7 +8,7 @@ import { NotifySchema } from '@saral/model';
 import type { RunReport } from '@saral/engine';
 import { EXIT, PACKAGE_NAME, main, triggerServer, type Io } from './index';
 import { cliSecretStore, connectionFromEnv, parseSecretFlag } from './secrets';
-import { sendNotifications, summaryText } from './notify';
+import { isFlaky, sendNotifications, summaryText } from './notify';
 
 function io(env: NodeJS.ProcessEnv = {}, cwd = tmpdir()) {
   const out: string[] = [];
@@ -207,6 +207,24 @@ describe('notifications', () => {
     );
     expect(bad[0]).toMatch(/slack: failed/);
     expect(summaryText(report('passed'))).toMatch(/2 workers/);
+  });
+});
+
+describe('flaky tests', () => {
+  it('lists tests that passed on retry apart from failures', () => {
+    const r = report('failed');
+    // Only the fields summaryText reads.
+    r.tests = [
+      { name: 'Lead create', status: 'passed', attempts: 2 },
+      { name: 'Lead edit', status: 'passed', attempts: 1 },
+      { name: 'Lead delete', status: 'failed', attempts: 2, error: { message: 'boom' }, steps: [] },
+    ] as unknown as RunReport['tests'];
+    const text = summaryText(r);
+    expect(text).toMatch(/1 passed \(1 flaky\)/);
+    expect(text).toMatch(/Flaky \(passed on retry\):\n• Lead create \(2 attempts\)/);
+    expect(text).not.toMatch(/Lead edit/);
+    expect(text).toMatch(/Failed:\n• Lead delete/);
+    expect(isFlaky({ status: 'failed', attempts: 2 })).toBe(false);
   });
 });
 

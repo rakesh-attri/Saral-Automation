@@ -157,8 +157,8 @@ Shadow DOM: Playwright pierces open shadow roots; for synthetic-shadow LWC use t
 ```
 ┌──────────────── Studio (Electron) ────────────────┐
 │ Test editor      │  Builder side panel (React)    │
-│ (step tree)      │  ┌ Element Tree ┐            │
-│                  │  ├ Element Info  ┤            │
+│ (step tree)      │  ┌ Location     ┐            │
+│                  │  ├ Element       ┤            │
 │                  │  ├ Interaction    ┤  Add | Add & Run
 │                  │  ├ Waits          ┤            │
 │                  │  └ Options        ┘            │
@@ -197,18 +197,18 @@ fieldMeta = cache.field(X, Y)          → label, type, picklist values, require
 draft.valueType   = from fieldMeta.type
 draft.interaction = default for type/context (editable → set, read-only/view mode → read/assert, button → click)
 draft.value       = current DOM value (if any)
-draft.locatorCandidates = ranked list from locator engine (shown in Element Info ▸ advanced)
+draft.locatorCandidates = ranked list from locator engine (shown in Element ▸ advanced)
 ```
 
 ### 6.3 Side-panel sections — what each one does
 
-**① Element Tree** — *where* the step happens
+**① Location** (Element Tree before M11.6) — *where* the step happens
 - **Main page**: auto-filled ("Lead · New"); dropdown to switch between *Salesforce layout* (metadata) and *Page object*.
 - Page mode (New/Edit/View/Clone), record type, app.
 - Sub-context: modal, console sub-tab, related list, section, frame. Shown as breadcrumbs; editable.
 - "Wrap in new Page Context step" vs "Add to current Page Context step" (auto-decided: same page context → reuse).
 
-**② Element Info** — *what* element
+**② Element** (Element Info before M11.6) — *what* element
 - **Field name**: searchable dropdown of all fields of that object from the cache (label + API name), "Existing field" vs "New page object field".
 - **Value type**: derived from metadata (Text, Picklist, Boolean, Date, Lookup, Number…); overridable.
 - Read-only metadata chips: required, updateable, length, picklist values.
@@ -234,13 +234,13 @@ draft.locatorCandidates = ranked list from locator engine (shown in Element Info
 Plus per-interaction flags: **Leave field**, **Press Enter after**, **Type slowly** (char delay), **Clear before set**.
 Value editor accepts literals, `{Variable}`, functions (`{DateAdd(TODAY, 3)}`, `{UniqueId()}`), and data-row columns.
 
-**④ Waits** — *when*
+**④ Timing** (Waits before M11.6) — *when*
 - Before: Auto (recommended) / none / custom.
 - After: Auto / none / wait for page load / wait for element / wait for text / fixed sleep.
 - **Auto wait** = element attached + visible + enabled + stable, **and** "Lightning idle": no visible `lightning-spinner` / `.slds-spinner`, no pending XHR to `/aura` or `/webruntime` for N ms, and (if present) Aura's pending-action queue empty.
 - Timeout (ms), polling interval, "wait for field to refresh after set" (dependent picklists, formula updates).
 
-**⑤ Options** — *how to behave*
+**⑤ Behaviour** (Options before M11.6) — *how to behave*
 - Screenshot: never / on failure / always / before & after.
 - On failure: fail test / continue / retry N times (override project auto-retry).
 - Disabled, Description/Comment, Tags.

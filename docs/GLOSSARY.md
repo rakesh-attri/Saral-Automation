@@ -53,9 +53,11 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 
 | Term | Code / ids | Meaning |
 |---|---|---|
-| **Element Tree** | `ElementTreeSection` | Where the step happens: page kind, object, mode, record type, breadcrumbs (modal, related list, frame). |
-| **Element Info** | `ElementInfoSection`, `ElementInfo` | What element: field picker, value type, metadata chips, locator candidates. |
-| **Action** | `InteractionSchema` values | What to do with the element; the list is filtered by target type. |
+| **Location** | `ElementTreeSection`, `data-testid="recorder-section-location"` | Section 1 (named *Element Tree* before M11.6). Where the step happens: page kind, object, mode, record type, breadcrumbs (modal, related list, frame). |
+| **Element** | `ElementInfoSection`, `ElementInfo`, `data-testid="recorder-section-element"` | Section 2 (named *Element Info* before M11.6). What element: field picker, value type, metadata chips, locator candidates. |
+| **Action** | `InteractionSchema` values, `data-testid="recorder-section-action"` | Section 3. What to do with the element; the list is filtered by target type. |
+| **Timing** | `WaitsSection`, `data-testid="recorder-section-timing"` | Section 4 (named *Waits* before M11.6): waits before and after the step. |
+| **Behaviour** | `OptionsSection`, `data-testid="recorder-section-behaviour"` | Section 5 (named *Options* before M11.6): how the step runs (screenshots, error handling, disabled and similar options). |
 | **Add** | | Save the drafted step without running it. |
 | **Add & Run** | `run: true` on `builder:add` | Save the drafted step, then execute it through the Engine in the same browser. Enter key. |
 | **Re-run Step** | `builder:rerun`, `ExistingStep` | Load an existing step into the side panel, edit it, then replace it in place and execute it again in the same browser (M7.5). The step tree action is *Re-run Step*; the side panel then shows **Save** (replace only) and **Save & Run** (replace and execute; Enter). One undo entry. |
@@ -150,6 +152,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Tag definition** | plan `tagDefinitions: { <tag>: { owner, area, description } }` | Who owns a tag and which functional area it covers; the report groups results by tag, owner and area (M11). |
 | **SLA** | plan `sla: { expectedMs, maxMs }` (plan, folder, tag definition) | Time a test is expected to take and must not exceed. A test over `maxMs` is flagged *SLA breach* in the report (does not fail the test) (M11). |
 | **Worker** | plan `workers`, `saral run --workers N`, `packages/engine/src/pool.ts` | One of N parallel runners in a run. Each has its own browser context; data rows of a data-driven test are shared out across workers (M11). |
+| **Flaky test** | `isFlaky`, `flaky` in the CLI summary, HTML report and Playwright e2e summary | A test that failed, then passed when it was retried in the same run. Counted as passed but listed apart, so real failures stand out (M11.6). |
 | **Retry override** | plan `retries`, `--retries`, `SARAL_RETRIES` | Number of times a failed test is run again inside the same run; replaces the step and test retry settings for the whole run (M11). |
 | **Watchdog** | `watchdog: { idleMs }`, `--watchdog` | Ends a test (and its browser) that sends no step events for `idleMs`; the test fails with *Stopped by watchdog* (M11). |
 | **Config precedence** | `resolveRunConfig` | Run settings come from CLI flags first, then `SARAL_*` env vars, then the plan, then `saral.project.yaml` (M11). |
@@ -164,6 +167,20 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **CI template** | `templates/ci/*` | Ready pipeline files for GitHub Actions, Azure Pipelines, Jenkins, GitLab CI, CircleCI and Bitbucket that run a plan and keep the HTML and JUnit reports (M11). |
 | **Git panel** | `GitPanel`, `git:*` IPC | Studio panel: clone a project, see file status in the explorer, stage, commit, push, pull and switch branch (M11). |
 | **Web recording** | `builder:launchWeb`, Studio *Record web page* | Saral Recorder session on a non-Salesforce URL typed in Studio, with no connection file: an in-memory web connection `Web` for that session only (M11). |
+
+## Visual identity
+
+Added in M11.6.
+
+| Term | Code / ids | Meaning |
+|---|---|---|
+| **Saffron ledger** | `design/tokens.json` | The SaralAutomation visual identity: warm paper neutrals, saffron accent, indigo ink, IBM Plex Sans and Plex Mono. |
+| **Design tokens** | `design/tokens.json`, `scripts/gen-tokens.mjs`, `--saral-*` CSS custom properties | Named colour roles, type, spacing, radius, elevation and motion values. Studio and the HTML report use only these, never raw colours. |
+| **Theme** | `data-theme="light" \| "dark"`, `uiState.theme` (`light` / `dark` / `system`) | Studio colour scheme, picked in the header; *System* follows the OS. |
+| **Saffron** | `--saral-accent` | The accent role: primary buttons, the active Saral Recorder tab, focus rings. |
+| **Ink** | `--saral-ink` | The indigo brand role: headings, the logo mark, selected tree rows. |
+| **Logo mark** | `apps/studio/resources/logo.svg`, `LogoMark` | Our own mark: a saffron ledger line ending in a play chevron on an indigo tile. |
+| **Icon** | `Icon`, `components/ui/Icon.tsx` | Studio icons, all from the Lucide open-licence set through one name map. |
 
 ## Expression functions
 

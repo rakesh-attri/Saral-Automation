@@ -4,6 +4,14 @@ import { TestCaseSchema, TestDocument, TreeOpSchema, locate, type TestCase } fro
 import type { DocStateDto, SaralBridge } from '../../../../shared/ipc';
 import { TestViewer } from '../TestViewer';
 
+const SECTIONS = [
+  ['location', 'Location'],
+  ['element', 'Element'],
+  ['action', 'Action'],
+  ['timing', 'Timing'],
+  ['behaviour', 'Behaviour'],
+] as const;
+
 const lead = { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null } as const;
 const sample = (): TestCase =>
   TestCaseSchema.parse({
@@ -150,8 +158,10 @@ describe('properties panel', () => {
     await open();
     fireEvent.click(row('s_a2'));
     const form = props();
-    for (const s of ['Element Tree', 'Element Info', 'Action', 'Waits', 'Options'])
-      expect(within(form).getByText(s)).toBeInTheDocument();
+    for (const [id, title] of SECTIONS)
+      expect(
+        within(form).getByTestId(`recorder-section-${id}`).querySelector(':scope > summary'),
+      ).toHaveTextContent(title);
     expect(form).toHaveTextContent('Lead · New');
     expect(within(form).getByLabelText('Interaction')).toHaveDisplayValue('Set');
 

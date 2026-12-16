@@ -1,5 +1,6 @@
 {
   "name": "@saral/reporter",
+  "description": "SaralAutomation run reports (HTML, JSON, JUnit)",
   "version": "0.0.0",
   "private": true,
   "type": "module",

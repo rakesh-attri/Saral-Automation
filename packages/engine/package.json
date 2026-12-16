@@ -1,5 +1,6 @@
 {
   "name": "@saral/engine",
+  "description": "SaralAutomation run engine shared by Studio, the Saral Recorder and the CLI",
   "version": "0.0.0",
   "private": true,
   "type": "module",

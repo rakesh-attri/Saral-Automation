@@ -180,6 +180,9 @@ Added in M11.6.
 | **Saffron** | `--saral-accent` | The accent role: primary buttons, the active Saral Recorder tab, focus rings. |
 | **Ink** | `--saral-ink` | The indigo brand role: headings, the logo mark, selected tree rows. |
 | **Logo mark** | `apps/studio/resources/logo.svg`, `LogoMark` | Our own mark: a saffron ledger line ending in a play chevron on an indigo tile. |
+| **Brand kit** | `docs/brand/BRAND.md`, `design/brand/` | Name usage, tagline, logo files, colour, type and voice rules for SaralAutomation (M11.7). |
+| **Tagline** | `docs/brand/BRAND.md` | "Salesforce tests that survive the next layout change." Short form: "Record once. Run on every org." (M11.7). |
+| **UI-title denylist** | `scripts/denylist-ui.txt` | Words allowed as keys and identifiers but not as UI titles (for example *Waits*, *Options*); checked by `pnpm brand:check` (M11.7). |
 | **Icon** | `Icon`, `components/ui/Icon.tsx` | Studio icons, all from the Lucide open-licence set through one name map. |
 
 ## Expression functions

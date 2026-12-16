@@ -1,0 +1,5 @@
+# Words SaralAutomation must not use as UI titles (they are fine as YAML keys and identifiers).
+# Checked by `pnpm brand:check` in UI sources only (renderer, reporter, CLI help), and only as a
+# whole quoted string or element text: 'Waits', "Options", >Waits<. Our titles: docs/GLOSSARY.md.
+Waits
+Options

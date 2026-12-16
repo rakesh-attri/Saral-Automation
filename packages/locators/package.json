@@ -1,5 +1,6 @@
 {
   "name": "@saral/locators",
+  "description": "SaralAutomation run-time locator resolution from semantic targets",
   "version": "0.0.0",
   "private": true,
   "type": "module",

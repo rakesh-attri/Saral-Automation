@@ -1,5 +1,6 @@
 {
   "name": "saral-automation",
+  "description": "SaralAutomation: Salesforce test automation (workspace root)",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.21.0",

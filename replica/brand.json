@@ -1,0 +1,27 @@
+{
+  "name": "SaralAutomation",
+  "avoid": [
+    "Provar",
+    "ProvarX",
+    "NitroX",
+    "ProvarDX",
+    "Quality Hub",
+    "Test Builder",
+    "Test Palette",
+    "Org Browser",
+    "Org Cache",
+    "On Screen",
+    "With Row",
+    "Add & Do",
+    "Callable Test",
+    "Page Structure",
+    "Field Details",
+    "Interaction Type",
+    "Set By Index",
+    "Tab off",
+    "Callable",
+    "Add and Do"
+  ],
+  "domains": ["provartesting.com"],
+  "colors": []
+}

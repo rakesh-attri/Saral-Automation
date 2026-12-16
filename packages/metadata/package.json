@@ -1,5 +1,6 @@
 {
   "name": "@saral/metadata",
+  "description": "SaralAutomation Metadata Cache and org connections",
   "version": "0.0.0",
   "private": true,
   "type": "module",

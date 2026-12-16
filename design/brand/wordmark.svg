@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="96" viewBox="0 0 130 24">
+  <title>SaralAutomation</title>
+  <g transform="scale(0.75)">
+    <rect width="32" height="32" rx="7" fill="#2e3470"/>
+    <path d="M7 24.5h12.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H19" fill="none" stroke="#e08a1e" stroke-width="3" stroke-linecap="round"/>
+    <path d="M21 6.5l5 4-5 4z" fill="#e08a1e"/>
+  </g>
+  <text x="30" y="17" font-family="IBM Plex Sans, sans-serif" font-size="13" font-weight="600" fill="#2e3470">Saral<tspan fill="#e08a1e">Automation</tspan></text>
+</svg>

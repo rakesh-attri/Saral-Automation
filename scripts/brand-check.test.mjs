@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { check, findHits, globToRegExp, readList } from './brand-check.mjs';
+import { check, findHits, findUiTitleHits, globToRegExp, readList } from './brand-check.mjs';
 
 // Placeholder terms: the real list lives in scripts/denylist.txt.
 const terms = ['Foo Bar', 'Acme', 'Save & Go'];
@@ -21,6 +21,13 @@ describe('brand:check matcher', () => {
     expect(hit('fooBarred food bar unfoo bar')).toEqual([]);
     expect(hit('Acmeish acmes')).toEqual([]);
     expect(hit('AcmeX (Acme)')).toEqual(['Acme', 'Acme']);
+  });
+
+  it('flags UI-title words only as whole strings or element text', () => {
+    const ui = (text) => findUiTitleHits(text, ['Waits']).map((h) => h.match);
+    expect(ui(`label: 'Waits'`)).toEqual(['Waits']);
+    expect(ui('<h3>Waits</h3> "Waits"')).toEqual(['Waits', 'Waits']);
+    expect(ui(`step.waits; ['waits']; 'Waits before'; "Waits'`)).toEqual([]);
   });
 
   it('reads list files without comments and blanks', () => {

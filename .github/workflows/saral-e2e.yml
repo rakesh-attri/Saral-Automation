@@ -1,6 +1,6 @@
 # This repository's own run of templates/ci/github-actions.yml (M11): builds the Docker image from
 # docker/Dockerfile, then runs the sample project's regression plan against the Dev org on Linux,
-# headless, with 2 workers. Manual only (Actions → SaralAutomation e2e → Run workflow).
+# headless, one worker (all specs share one org; parallel sessions time out). Manual only (Actions → SaralAutomation e2e → Run workflow).
 # Secrets: SARAL_SF_CLIENT_ID, SARAL_SF_USERNAME, SARAL_SF_JWT_KEY, SARAL_SF_LOGIN_URL
 # (or SARAL_SF_CLIENT_SECRET with auth = clientCredentials).
 name: SaralAutomation e2e
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       plan: { description: Test plan, default: regression }
-      workers: { description: Parallel workers, default: '2' }
+      workers: { description: 'Parallel workers (1: the Dev org is shared)', default: '1' }
       auth: { description: 'Login: jwt or clientCredentials', default: jwt }
 env:
   SARAL_IMAGE: saral-automation:ci

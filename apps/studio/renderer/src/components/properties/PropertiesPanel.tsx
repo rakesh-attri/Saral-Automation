@@ -281,12 +281,12 @@ function GenericForm({
           <WaitsSection
             waits={step.waits}
             refresh={false}
-            onChange={(waits) => onChange({ ...step, waits } as Step, ['waits'], 'Waits')}
+            onChange={(waits) => onChange({ ...step, waits } as Step, ['waits'], 'Timing')}
           />
           <OptionsSection
             options={step.options}
             ui={step.type.startsWith('ui.')}
-            onChange={(options) => onChange({ ...step, options } as Step, ['options'], 'Options')}
+            onChange={(options) => onChange({ ...step, options } as Step, ['options'], 'Behaviour')}
           />
         </>
       )}
@@ -425,11 +425,11 @@ function ActionForm({
       />
       <WaitsSection
         waits={step.waits}
-        onChange={(waits) => onChange({ ...step, waits }, ['waits'], 'Waits')}
+        onChange={(waits) => onChange({ ...step, waits }, ['waits'], 'Timing')}
       />
       <OptionsSection
         options={step.options}
-        onChange={(options) => onChange({ ...step, options }, ['options'], 'Options')}
+        onChange={(options) => onChange({ ...step, options }, ['options'], 'Behaviour')}
       />
     </ExpressionContext.Provider>
   );

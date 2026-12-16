@@ -1,5 +1,6 @@
 {
   "name": "@saral/cli",
+  "description": "SaralAutomation CLI (saral): runs tests and plans headless",
   "version": "0.0.0",
   "private": true,
   "type": "module",

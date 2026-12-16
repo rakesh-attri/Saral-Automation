@@ -8,3 +8,5 @@ scripts/denylist.txt
 # Loads test files written before the vocabulary rename: the old ids must be spelled out.
 packages/model/src/legacy.ts
 packages/model/src/legacy.test.ts
+# Brand sweep config (replica/brand.json) lists the terms to avoid, like the denylist.
+replica/brand.json

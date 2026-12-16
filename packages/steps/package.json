@@ -1,5 +1,6 @@
 {
   "name": "@saral/steps",
+  "description": "SaralAutomation step types",
   "version": "0.0.0",
   "private": true,
   "type": "module",

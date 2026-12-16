@@ -66,6 +66,29 @@ export function findHits(text, terms) {
   return hits.sort((a, b) => a.index - b.index);
 }
 
+/** Paths whose text is shown to users, where UI-title words are checked. */
+export const UI_SOURCES = [
+  'apps/*/renderer/src/**',
+  'packages/reporter/src/**',
+  'packages/cli/src/**',
+].map(globToRegExp);
+
+/**
+ * Hits of UI-title `words` used as a whole quoted string or element text (`'Waits'`, `"Options"`,
+ * `>Waits<`), case-sensitive. Keys and identifiers such as `options` or `step.waits` do not hit.
+ */
+export function findUiTitleHits(text, words) {
+  const hits = [];
+  for (const word of words) {
+    const re = new RegExp(`(['"\`>])\\s*(${escapeRe(word)})\\s*(['"\`<])`, 'g');
+    for (const m of text.matchAll(re)) {
+      const pair = m[1] === '>' ? m[3] === '<' : m[1] === m[3];
+      if (pair) hits.push({ term: word, index: m.index + m[0].indexOf(word), match: word });
+    }
+  }
+  return hits.sort((a, b) => a.index - b.index);
+}
+
 function lineCol(text, index) {
   const before = text.slice(0, index);
   return { line: before.split('\n').length, col: index - before.lastIndexOf('\n') };
@@ -76,6 +99,7 @@ export function check(root) {
   const read = (p) => readFileSync(`${root}/${p}`, 'utf8');
   const terms = readList(read('scripts/denylist.txt'));
   const allow = readList(read('scripts/denylist-allow.txt')).map(globToRegExp);
+  const uiWords = readList(read('scripts/denylist-ui.txt'));
   const files = execFileSync(
     'git',
     ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -94,6 +118,11 @@ export function check(root) {
     for (const h of findHits(text, terms)) {
       const { line, col } = lineCol(text, h.index);
       problems.push(`${file}:${line}:${col} "${h.match}" (denylisted: ${h.term})`);
+    }
+    if (!UI_SOURCES.some((re) => re.test(file)) || /\.test\.[cm]?[jt]sx?$/.test(file)) continue;
+    for (const h of findUiTitleHits(text, uiWords)) {
+      const { line, col } = lineCol(text, h.index);
+      problems.push(`${file}:${line}:${col} UI title "${h.match}" (denylisted as a title)`);
     }
   }
   return problems;

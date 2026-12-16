@@ -15,6 +15,9 @@ RUN pnpm install --frozen-lockfile --filter "@saral/cli..." \
 
 FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
 ARG PLAYWRIGHT_VERSION
+LABEL org.opencontainers.image.title="SaralAutomation" \
+      org.opencontainers.image.description="SaralAutomation CLI runner: Salesforce tests that survive the next layout change." \
+      org.opencontainers.image.vendor="SaralAutomation"
 WORKDIR /opt/saral
 COPY --from=build /src/packages/cli/dist/saral.mjs ./saral.mjs
 RUN printf '{"name":"saral-runtime","private":true,"type":"module"}\n' > package.json \

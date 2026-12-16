@@ -266,3 +266,4 @@
 - **Icons** from Lucide (ISC) through one `Icon` map; **logo mark** (our own S-shaped ledger line with a play chevron) in the header, Welcome screen, window icon and report.
 - **Restyled** toolbar, project explorer, step tree, Saral Recorder sections, Run view, dialogs and the HTML report. Class names, roles and accessible names are unchanged.
 - Fonts bundled with `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono` (SIL OFL 1.1). Component specs: `design/components.md`.
+- **e2e** against saral-dev (2026-12-16, after the org login fix): Studio flows 19/19 (F01-H3, F02-H1 and all Saral Recorder flows), `m6.1-builder-nav`, `m7.5-recorder`, `m11-studio` Plan editor pass in the full 7-worker run. `m6-builder`, `m9-runner`, `m11-studio` web recording and `m11.5-studio` 4/4 hit 30 s step timeouts with 7 workers on one org and pass with `--workers=1`.

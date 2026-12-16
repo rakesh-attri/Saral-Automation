@@ -13,11 +13,15 @@ export function failReason(t: RunReport['tests'][number]): string {
 }
 
 /** Plain-text summary of a run (Slack message, email body, CLI output). */
+/** A test that passed only after a retry (attempts > 1). */
+export const isFlaky = (x: { status: string; attempts?: number }): boolean =>
+  x.status === 'passed' && (x.attempts ?? 1) > 1;
+
 export function summaryText(r: RunReport, links: Partial<Record<string, string>> = {}): string {
   const t = r.totals;
   const lines = [
     `${r.status === 'passed' ? 'PASSED' : r.status === 'stopped' ? 'STOPPED' : 'FAILED'} · ${r.title}`,
-    `${t.tests} tests · ${t.passed} passed · ${t.failed} failed · ${t.notRun} not run · ${(r.durationMs / 1000).toFixed(0)} s`,
+    `${t.tests} tests · ${t.passed} passed${flakyCount(r) ? ` (${flakyCount(r)} flaky)` : ''} · ${t.failed} failed · ${t.notRun} not run · ${(r.durationMs / 1000).toFixed(0)} s`,
     `Environment ${r.environment ?? '(none)'} · ${r.browser}${r.headless ? ' headless' : ''}${r.workers && r.workers > 1 ? ` · ${r.workers} workers` : ''}`,
   ];
   if (r.cycles && r.cycles.length > 1)
@@ -30,6 +34,12 @@ export function summaryText(r: RunReport, links: Partial<Record<string, string>>
       'Failed:',
       ...failed.slice(0, 15).map((x) => `• ${x.instance ?? x.name}: ${failReason(x)}`),
     );
+  const flaky = r.tests.filter(isFlaky);
+  if (flaky.length)
+    lines.push(
+      'Flaky (passed on retry):',
+      ...flaky.slice(0, 15).map((x) => `• ${x.instance ?? x.name} (${x.attempts} attempts)`),
+    );
   const breaches = r.tests.filter((x) => x.sla?.breached);
   if (breaches.length)
     lines.push(`SLA breaches: ${breaches.map((x) => x.instance ?? x.name).join(', ')}`);
@@ -39,6 +49,8 @@ export function summaryText(r: RunReport, links: Partial<Record<string, string>>
   for (const [k, v] of Object.entries(links)) if (v) lines.push(`${k}: ${v}`);
   return lines.join('\n');
 }
+
+const flakyCount = (r: RunReport): number => r.tests.filter(isFlaky).length;
 
 export interface NotifyDeps {
   fetch?: typeof fetch;

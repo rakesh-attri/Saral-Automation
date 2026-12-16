@@ -54,7 +54,7 @@ main{padding:16px 24px;max-width:1200px}
 table{border-collapse:collapse;background:var(--saral-surface);width:100%;margin:8px 0}th,td{border:1px solid var(--saral-border);padding:4px 8px;text-align:left;vertical-align:top}
 th{background:var(--saral-surface-sunken);color:var(--saral-ink)}
 a{color:var(--saral-link)}
-.passed{color:var(--saral-success)}.failed,.stopped{color:var(--saral-danger)}.skipped,.notrun{color:var(--saral-text-muted)}
+.passed{color:var(--saral-success)}.failed,.stopped{color:var(--saral-danger)}.skipped,.notrun{color:var(--saral-text-muted)}.flaky{color:var(--saral-warning)}
 details{background:var(--saral-surface);border:1px solid var(--saral-border);border-radius:var(--saral-radius-lg);margin:8px 0;padding:6px 10px}
 summary{cursor:pointer;font-weight:600}
 ul.steps{list-style:none;padding-left:18px;margin:4px 0}ul.steps li{margin:2px 0}
@@ -131,6 +131,7 @@ ${ids}${rows}${extras.length ? `<p>${extras.join(' · ')}</p>` : ''}
 /** Self-contained HTML report; screenshot paths are relative to `base` (the report folder). */
 export function renderHtml(report: RunReport, base = report.outDir): string {
   const t = report.totals;
+  const flaky = report.tests.filter((x) => x.status === 'passed' && (x.attempts ?? 1) > 1).length;
   const refusals = report.recorderRefusals ?? {};
   const totalRefusals = Object.values(refusals).reduce((a, b) => a + b, 0);
   const relFile = (f: string | null) =>
@@ -146,6 +147,7 @@ export function renderHtml(report: RunReport, base = report.outDir): string {
 <div class="card">Status<b class="${report.status}">${esc(report.status)}</b></div>
 <div class="card">Tests<b>${t.tests}</b></div>
 <div class="card">Passed<b class="passed">${t.passed}</b></div>
+${flaky ? `<div class="card">Flaky<b class="flaky">${flaky}</b><span class="muted">passed on retry</span></div>` : ''}
 <div class="card">Failed<b class="failed">${t.failed}</b></div>
 <div class="card">Not run<b class="notrun">${t.notRun}</b></div>
 <div class="card">Duration<b>${secs(report.durationMs)}</b></div>

@@ -9,6 +9,11 @@ on:
     inputs:
       plan: { description: Test plan, default: regression }
       workers: { description: 'Parallel workers (1: the Dev org is shared)', default: '1' }
+      retries:
+        {
+          description: 'Retries per failed test (passed on retry = flaky in the summary)',
+          default: '1',
+        }
       auth: { description: 'Login: jwt or clientCredentials', default: jwt }
 env:
   SARAL_IMAGE: saral-automation:ci
@@ -37,7 +42,7 @@ jobs:
             -e SARAL_SF_AUTH -e SARAL_SF_CLIENT_ID -e SARAL_SF_USERNAME -e SARAL_SF_JWT_KEY \
             -e SARAL_SF_CLIENT_SECRET -e SARAL_SF_LOGIN_URL \
             "$SARAL_IMAGE" run --plan "${{ inputs.plan }}" --env "$SARAL_ENV" \
-            --browser chromium --headless --workers "${{ inputs.workers }}" \
+            --browser chromium --headless --workers "${{ inputs.workers }}" --retries "${{ inputs.retries }}" \
             --connection-env "$SARAL_CONNECTION" --report html,junit,json --out results/ci
       - name: Keep the reports
         if: always()

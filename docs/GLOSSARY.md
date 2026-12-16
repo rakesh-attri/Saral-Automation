@@ -152,6 +152,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Tag definition** | plan `tagDefinitions: { <tag>: { owner, area, description } }` | Who owns a tag and which functional area it covers; the report groups results by tag, owner and area (M11). |
 | **SLA** | plan `sla: { expectedMs, maxMs }` (plan, folder, tag definition) | Time a test is expected to take and must not exceed. A test over `maxMs` is flagged *SLA breach* in the report (does not fail the test) (M11). |
 | **Worker** | plan `workers`, `saral run --workers N`, `packages/engine/src/pool.ts` | One of N parallel runners in a run. Each has its own browser context; data rows of a data-driven test are shared out across workers (M11). |
+| **Flaky test** | `isFlaky`, `flaky` in the CLI summary, HTML report and Playwright e2e summary | A test that failed, then passed when it was retried in the same run. Counted as passed but listed apart, so real failures stand out (M11.6). |
 | **Retry override** | plan `retries`, `--retries`, `SARAL_RETRIES` | Number of times a failed test is run again inside the same run; replaces the step and test retry settings for the whole run (M11). |
 | **Watchdog** | `watchdog: { idleMs }`, `--watchdog` | Ends a test (and its browser) that sends no step events for `idleMs`; the test fails with *Stopped by watchdog* (M11). |
 | **Config precedence** | `resolveRunConfig` | Run settings come from CLI flags first, then `SARAL_*` env vars, then the plan, then `saral.project.yaml` (M11). |

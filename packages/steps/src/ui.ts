@@ -17,6 +17,8 @@ import { ui as uiCloseTabsUi } from './ui-close-tabs/ui';
 import { ui as uiConsoleTabUi } from './ui-console-tab/ui';
 import { ui as uiWindowUi } from './ui-window/ui';
 import { ui as uiPageMessageUi } from './ui-page-message/ui';
+import { ui as uiCheckLayoutUi } from './ui-check-layout/ui';
+import { ui as uiCaptureLayoutUi } from './ui-capture-layout/ui';
 import { ui as waitUntilUi } from './wait-until/ui';
 import { ui as ifUi } from './if/ui';
 import { ui as elseIfUi } from './else-if/ui';
@@ -58,6 +60,8 @@ export {
   uiDialogUi,
   waitUntilUi,
   uiPageMessageUi,
+  uiCheckLayoutUi,
+  uiCaptureLayoutUi,
   uiWindowUi,
   uiCloseTabsUi,
   uiConsoleTabUi,
@@ -125,6 +129,8 @@ export const stepUis: readonly StepUi<Step>[] = [
   sleepUi,
   waitUntilUi,
   uiPageMessageUi,
+  uiCheckLayoutUi,
+  uiCaptureLayoutUi,
   uiWindowUi,
   uiCloseTabsUi,
   uiConsoleTabUi,

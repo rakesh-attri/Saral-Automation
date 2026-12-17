@@ -14,6 +14,7 @@ export * from './adapters';
 export * from './locale';
 export * from './deepQuery';
 export * from './frame';
+export * from './layout';
 
 export interface FieldHandle {
   resolved: Resolved;

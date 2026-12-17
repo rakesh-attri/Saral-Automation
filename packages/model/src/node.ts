@@ -118,6 +118,10 @@ export async function loadProject(root: string): Promise<LoadedProject> {
         case 'proxy':
           result.proxies[path] = await loadFile(root, path, 'proxy');
           break;
+        case 'layout':
+          // Layout baselines: validated here, read by Check Page Layout when it runs.
+          await loadFile(root, path, 'layout');
+          break;
         default:
           break;
       }

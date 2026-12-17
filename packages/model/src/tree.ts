@@ -134,7 +134,13 @@ export function withDisabled(step: Step, disabled: boolean): Step {
 
 /** Whether the subtree holds a UI action that is not already under its own Page Context. */
 function needsPage(step: Step): boolean {
-  if (step.type === 'ui.action' || step.type === 'ui.fillFields') return true;
+  if (
+    step.type === 'ui.action' ||
+    step.type === 'ui.fillFields' ||
+    step.type === 'ui.checkLayout' ||
+    step.type === 'ui.captureLayout'
+  )
+    return true;
   if (step.type === 'ui.pageContext') return false;
   if (isContainer(step)) return step.steps.some(needsPage);
   return false;
@@ -537,6 +543,8 @@ const TYPE_TITLES: Record<StepType, string> = {
   waitUntil: 'Wait until',
   'ui.pageMessage': 'Page Message',
   'ui.window': 'UI Window',
+  'ui.checkLayout': 'Check Page Layout',
+  'ui.captureLayout': 'Capture Page Layout',
   'ui.closeTabs': 'Close Console Tabs',
   'ui.consoleTab': 'Console Tab',
   if: 'If',
@@ -709,6 +717,8 @@ export function defaultStep(
     waitUntil: { condition: '{myVariable}', attempts: 10, intervalMs: 1000 },
     'ui.pageMessage': { source: 'toast', op: 'contains', expected: 'was created' },
     'ui.window': { action: 'newest' },
+    'ui.checkLayout': { source: 'metadata' },
+    'ui.captureLayout': { file: `layouts/${ctx.page?.object ?? 'Account'}.layout.yaml` },
     'ui.closeTabs': { connection, scope: 'all' },
     'ui.consoleTab': { connection, action: 'switch', tab: 'Home' },
     if: { condition: '{myVariable}', steps: [] },

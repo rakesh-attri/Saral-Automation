@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ApiNameSchema, NameSchema, StepIdSchema } from './common';
 import { migrateLegacyStep } from '../legacy';
 import { PageObjectRefSchema } from './pageObjectRef';
+import { LAYOUT_CHECKS } from '../layout';
 
 export const PageKindSchema = z.enum([
   'sfRecord',
@@ -468,6 +469,44 @@ export const UiWindowStepSchema = z.strictObject({
 });
 export type UiWindowStep = z.infer<typeof UiWindowStepSchema>;
 
+/** Check Page Layout: compares the record page's sections and fields with metadata, a Layout baseline file or a variable. */
+export const UiCheckLayoutStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.checkLayout'),
+  /** `metadata`: the page layout in the Metadata Cache; `file`: a Layout baseline file; `variable`: a baseline in a variable. */
+  source: z.enum(['metadata', 'file', 'variable']).default('metadata'),
+  /** Project path of the Layout baseline (expression), for `source: file`. */
+  file: z
+    .string()
+    .meta({ title: 'Baseline file', placeholder: 'layouts/Lead.layout.yaml' })
+    .optional(),
+  /** Expression that gives the baseline, for `source: variable`. */
+  variable: z.string().meta({ title: 'Variable', placeholder: '{LeadLayout}' }).optional(),
+  checks: z
+    .array(z.enum(LAYOUT_CHECKS))
+    .meta({ title: 'Checks' })
+    .default(['sections', 'fieldOrder', 'required', 'readOnly']),
+  /** Fields left out of the comparison (API name or label). */
+  ignoreFields: z.array(z.string()).meta({ title: 'Ignore fields' }).default([]),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'auto', after: 'none', timeoutMs: 30000 }),
+});
+export type UiCheckLayoutStep = z.infer<typeof UiCheckLayoutStepSchema>;
+
+/** Capture Page Layout: reads the record page's sections and fields into a Layout baseline file and/or a variable (`saveTo`). */
+export const UiCaptureLayoutStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('ui.captureLayout'),
+  /** Project path to write the Layout baseline to (expression); none: only the step output. */
+  file: z
+    .string()
+    .meta({ title: 'Baseline file', placeholder: 'layouts/Lead.layout.yaml' })
+    .optional(),
+  ...common,
+  waits: WaitsSchema.prefault({ before: 'auto', after: 'none', timeoutMs: 30000 }),
+});
+export type UiCaptureLayoutStep = z.infer<typeof UiCaptureLayoutStepSchema>;
+
 export const UiCloseTabsStepSchema = z.strictObject({
   ...stepBase,
   type: z.literal('ui.closeTabs'),
@@ -729,6 +768,8 @@ export type LeafStep =
   | WaitUntilStep
   | UiPageMessageStep
   | UiWindowStep
+  | UiCheckLayoutStep
+  | UiCaptureLayoutStep
   | UiCloseTabsStep
   | UiConsoleTabStep
   | FailStep
@@ -942,6 +983,8 @@ const StepUnion = z.discriminatedUnion('type', [
   WaitUntilStepSchema,
   UiPageMessageStepSchema,
   UiWindowStepSchema,
+  UiCheckLayoutStepSchema,
+  UiCaptureLayoutStepSchema,
   UiCloseTabsStepSchema,
   UiConsoleTabStepSchema,
   IfObject,
@@ -1009,6 +1052,8 @@ export const STEP_TYPES = [
   'waitUntil',
   'ui.pageMessage',
   'ui.window',
+  'ui.checkLayout',
+  'ui.captureLayout',
   'ui.closeTabs',
   'ui.consoleTab',
   'if',

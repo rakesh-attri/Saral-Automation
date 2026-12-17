@@ -13,6 +13,7 @@ const fixtures = join(root, 'fixtures', 'sf-dev-org');
 const src = join(fixtures, 'force-app', 'main', 'default');
 
 const LAYOUT = 'layouts/Lead-Lead Layout.layout-meta.xml';
+const DF_PAGE = 'flexipages/Lead_Dynamic_Forms.flexipage-meta.xml';
 const SIC = 'objects/Lead/fields/SICCode__c.field-meta.xml';
 const RT = 'objects/Lead/recordTypes/Saral_Partner.recordType-meta.xml';
 const BP = 'objects/Lead/businessProcesses/Saral_Lead_Process.businessProcess-meta.xml';
@@ -58,6 +59,23 @@ export const VARIANTS = {
     const col = out.indexOf('<layoutColumns>', anchor) + '<layoutColumns>'.length;
     out = out.slice(0, col) + m[0] + out.slice(col);
     return { files: { [LAYOUT]: out }, restore: { [LAYOUT]: xml } };
+  },
+  /** Dynamic Forms (Sales app Lead page): Phone moves to the top of "More Details". */
+  'df-move-field': () => {
+    const xml = read(DF_PAGE);
+    const item =
+      /\s*<itemInstances>\s*<fieldInstance>(?:(?!<\/itemInstances>)[\s\S])*?<fieldItem>Record\.Phone<\/fieldItem>[\s\S]*?<\/itemInstances>/;
+    const m = item.exec(xml);
+    if (!m) throw new Error('Phone not found on Lead_Dynamic_Forms');
+    let out = xml.replace(item, '');
+    // The first column facet of "More Details" is Facet-s2c1: its items come before its <name>.
+    const at = out.indexOf(
+      '<flexiPageRegions>',
+      out.lastIndexOf('</flexiPageRegions>', out.indexOf('<name>Facet-s2c1</name>')),
+    );
+    const start = at + '<flexiPageRegions>'.length;
+    out = out.slice(0, start) + m[0] + out.slice(start);
+    return { files: { [DF_PAGE]: out }, restore: { [DF_PAGE]: xml } };
   },
   'rename-section': () => {
     const xml = read(LAYOUT);

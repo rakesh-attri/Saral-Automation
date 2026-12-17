@@ -19,7 +19,8 @@ if (!alias) {
 }
 
 const wanted = process.argv.slice(2);
-const names = wanted.length ? wanted : Object.keys(VARIANTS);
+// `df-*` variants change the Sales app's Dynamic Forms page: the M13a layout e2e uses them.
+const names = wanted.length ? wanted : Object.keys(VARIANTS).filter((n) => !n.startsWith('df-'));
 const results = [];
 for (const name of names) {
   const variant = VARIANTS[name];

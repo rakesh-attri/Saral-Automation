@@ -12,8 +12,9 @@ import { launchStudio, type Studio } from './studio/studio';
  * M13a Studio flows against the Dev org: Getting started and Connect to Salesforce, the New Test
  * dialog (app Sales, start page Lead · New), the Docked Recorder (browser left, Recorder right,
  * saved split, undock / dock), recording Last Name / Company / Status + an assertion on Status,
- * Run test from the Docked Recorder, delete a step and run again, Run from here, and Capture
- * Page Layout added from the Step Library.
+ * Run test from the Docked Recorder, delete a step and run again, Run from here, Capture
+ * Page Layout added from the Step Library, and right-click "Check page layout" on the Sales app's
+ * Dynamic Forms Lead page (checked against the Lightning page's metadata).
  */
 const conn = connectionFromEnv();
 const alias = process.env['SARAL_SF_CLI_ALIAS'];
@@ -358,4 +359,33 @@ test('M13A-LAY1 Capture Page Layout from the Step Library, run from that step', 
   const baseline = await readFile(join(project(), 'layouts', 'Lead.layout.yaml'), 'utf8');
   expect(baseline).toContain('object: Lead');
   expect(baseline).toContain('field: Company');
+});
+
+test('M13A-LAY3 right-click Check page layout on the Dynamic Forms Lead page: added and passes', async () => {
+  test.setTimeout(300_000);
+  // The run above ended on the saved Lead (and may be in another app): open New Lead in the Sales
+  // app, which shows the Dynamic Forms page Lead_Dynamic_Forms.
+  const origin = new URL(p.url()).origin;
+  await p.goto(`${origin}/lightning/app/standard__LightningSales`, {
+    waitUntil: 'domcontentloaded',
+  });
+  await expect(p.locator('one-app-nav-bar')).toBeVisible({ timeout: 60_000 });
+  await p.goto(`${origin}/lightning/o/Lead/new`, { waitUntil: 'domcontentloaded' });
+  const company = (await scope()).getByLabel('Company');
+  await expect(company).toBeVisible({ timeout: 60_000 });
+  await company.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(500);
+  await recordViaMenu(company, 'checkLayout');
+  await expect(steps()).toContainText(/Check Page Layout/, { timeout: 30_000 });
+  // Builder status events show in the Docked Recorder's status line (above the panel).
+  await expect(
+    rw.getByRole('status').filter({ hasText: 'Check Page Layout passed' }).first(),
+  ).toBeVisible({ timeout: 120_000 });
+  await rw
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  await expect
+    .poll(() => readFile(testFile(), 'utf8'), { timeout: 15_000 })
+    .toContain('type: ui.checkLayout');
 });

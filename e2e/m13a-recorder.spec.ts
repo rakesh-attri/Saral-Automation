@@ -361,7 +361,7 @@ test('M13A-LAY1 Capture Page Layout from the Step Library, run from that step', 
   expect(baseline).toContain('field: Company');
 });
 
-test('M13A-LAY3 right-click Check page layout on the Dynamic Forms Lead page: added and passes', async () => {
+test('M13A-LAY3 open the Sales app (no landing Page Context recorded), right-click Check page layout on New Lead: added and passes', async () => {
   test.setTimeout(300_000);
   // The run above ended on the saved Lead (and may be in another app): open New Lead in the Sales
   // app, which shows the Dynamic Forms page Lead_Dynamic_Forms.
@@ -370,7 +370,20 @@ test('M13A-LAY3 right-click Check page layout on the Dynamic Forms Lead page: ad
     waitUntil: 'domcontentloaded',
   });
   await expect(p.locator('one-app-nav-bar')).toBeVisible({ timeout: 60_000 });
+  // Opening an app records no Page Context for its landing (home) page.
+  await expect.poll(() => p.url(), { timeout: 60_000 }).not.toContain('/lightning/app/');
+  await p.waitForTimeout(3000);
+  const homeStep = steps()
+    .getByRole('treeitem')
+    .filter({ hasText: /Page context: (sfHome|Home)/ });
+  await expect(homeStep).toHaveCount(0);
+  const newLead = steps()
+    .getByRole('treeitem')
+    .filter({ hasText: /^Navigate: new Lead/ });
+  const before = await newLead.count();
   await p.goto(`${origin}/lightning/o/Lead/new`, { waitUntil: 'domcontentloaded' });
+  // Going on from there is still recorded (Auto page steps).
+  await expect(newLead).toHaveCount(before + 1, { timeout: 30_000 });
   const company = (await scope()).getByLabel('Company');
   await expect(company).toBeVisible({ timeout: 60_000 });
   await company.scrollIntoViewIfNeeded();
@@ -388,4 +401,6 @@ test('M13A-LAY3 right-click Check page layout on the Dynamic Forms Lead page: ad
   await expect
     .poll(() => readFile(testFile(), 'utf8'), { timeout: 15_000 })
     .toContain('type: ui.checkLayout');
+  await expect(homeStep).toHaveCount(0);
+  expect(await readFile(testFile(), 'utf8')).not.toContain('kind: sfHome');
 });

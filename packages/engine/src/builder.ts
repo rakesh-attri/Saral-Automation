@@ -151,6 +151,8 @@ export class BuilderSession {
   private nav: NavState | null = null;
   /** Page changes until this time follow a replay (Lightning settling): baseline, not proposals. */
   private settleUntil = 0;
+  /** An `/lightning/app/…` URL went by since the last navigation was read. */
+  private appOpened = false;
   private navTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private prefixes: Promise<Map<string, string>> | null = null;
@@ -351,7 +353,11 @@ export class BuilderSession {
     const ctx = this.browser.context;
     const watch = (p: Page) =>
       p.on('framenavigated', (f) => {
-        if (f === p.mainFrame()) this.scheduleNav(p);
+        if (f !== p.mainFrame()) return;
+        // Opening an app passes `/lightning/app/…` and redirects to its landing page; the
+        // debounce below usually only sees the landing page, so remember the app URL here.
+        if (/\/lightning\/app\//.test(f.url())) this.appOpened = true;
+        this.scheduleNav(p);
       });
     for (const p of ctx.pages()) watch(p);
     ctx.on('page', (p) => {
@@ -410,8 +416,12 @@ export class BuilderSession {
             .then((o) => o.recordTypes.map((r) => ({ id: r.id, name: r.name })))
             .catch(() => [])
         : [];
+    const appOpened = this.appOpened;
+    // Still on the app URL (the redirect to its landing page is slow): keep it for that page.
+    if (!/\/lightning\/app\//.test(new URL(url).pathname)) this.appOpened = false;
     return proposeNavigation(url, {
       prev: this.nav,
+      appOpened,
       causedByAction,
       vars: this.ctx.vars.snapshot(),
       recordTypes,

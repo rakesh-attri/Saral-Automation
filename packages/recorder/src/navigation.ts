@@ -37,6 +37,12 @@ export interface ProposeOptions {
   recordTypes?: { id: string; name: string }[];
   /** Current Lightning app read from the nav bar. */
   app?: { name: string; label: string } | null;
+  /**
+   * An app was opened (`/lightning/app/…`) since the last change: the page is the app's landing
+   * page, so it is not proposed (Go To app replays to it). Only a switch to another app the user
+   * made is proposed, as Go To app.
+   */
+  appOpened?: boolean;
   newId?: () => string;
 }
 
@@ -128,8 +134,9 @@ export function proposeNavigation(
   const id = opts.newId ?? (() => `nav_${(++seq).toString(36)}_${Date.now().toString(36)}`);
   const prev = opts.prev;
 
+  const switched = !!opts.app && opts.app.name !== (prev?.app ?? null);
   // App switch (App Launcher): replay opens the app, which lands on its default page.
-  if (prev?.app && opts.app && opts.app.name !== prev.app && !opts.causedByAction) {
+  if (!opts.causedByAction && switched && opts.app && (prev?.app || opts.appOpened)) {
     const to: NavigateTarget = { kind: 'app', app: opts.app.name };
     return {
       state,
@@ -142,6 +149,9 @@ export function proposeNavigation(
       },
     };
   }
+  // The landing page of an app just opened (by the user or a Go To app step): no page step until
+  // the user acts on that page or goes on from it.
+  if (opts.appOpened) return { state, proposal: null };
   if (prev && samePage(prev.page, page) && (prev.recordId ?? null) === recordId)
     return { state, proposal: null };
   if (page.kind === 'sfApp') return { state, proposal: null };

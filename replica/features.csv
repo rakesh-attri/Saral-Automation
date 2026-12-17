@@ -137,8 +137,8 @@ F135,Bulk API load from a data variable,sf api,should,yes,yes,M8 type: sf.bulk (
 F136,Convert Lead step,sf api,could,yes,yes,M8 type: sf.convertLead; new records registered for cleanup; e2e m8-api,M8
 F137,Submit for approval / approve work item,sf api,could,yes,yes,M8 type: sf.approval submit / approve / reject (REST process/approvals). M10 e2e against the fixture Lead approval process (Pending → Approved),M8
 F138,Register records for automatic cleanup after the test,sf api,should,yes,yes,"M8 cleanup registry: Salesforce Create, Bulk Load insert, Convert Lead and Register Cleanup records deleted in reverse order when the test or row ends (cleanup: off to keep); e2e m8-api",M8
-F139,Extract an object's layout + field permissions to a spreadsheet,sf api,could,yes,no,,M13
-F140,Assert live layout against a saved spreadsheet,sf api,could,yes,no,,M13
+F139,Extract an object's layout + field permissions to a spreadsheet,sf api,could,yes,partial,"M13a Capture Page Layout saves the record page layout (sections, field order, required, read-only) as a YAML baseline; no spreadsheet or field permissions",M13a
+F140,Assert live layout against a saved spreadsheet,sf api,could,yes,partial,"M13a Check Page Layout asserts the live page against the page layout in the Metadata Cache or a saved YAML baseline (Dynamic Forms pages: baseline only); no spreadsheet",M13a
 F141,Generate starter tests + data template per object,sf api,could,yes,no,,M13
 F142,Page objects for non-metadata pages,page objects,must,yes,yes,"M10 page objects (`pageobjects/**/*.po.yaml`): elements and tables with ranked locators, frames, URL rule; page context kind pageObject",M10
 F143,Locator kinds (label id xpath css JS shadow-path),page objects,should,yes,yes,"M10 locator kinds id, label, text, css, xpath, js (script run only in the page) and shadowPath",M10
@@ -214,3 +214,8 @@ F212,Image validator,ai,could,yes,no,,M13
 F213,Agentforce agent API steps (start session / send message / assert),ai,should,yes,no,,M13
 F214,MCP server (inspect validate generate run root-cause),ai,should,yes,no,mcp package is a stub,M13
 F215,Migration prompts from other test tools,ai,could,yes,no,,M13
+F216,New Test dialog with Salesforce app picker and start page (first steps recorded),builder,should,no,yes,"M13a app from the Metadata Cache, start page object + New / List / Record; UI Connect + UI Navigate steps seeded and replayed when the Recorder opens",M13a
+F217,Docked Recorder: browser and Recorder side by side with a saved split,builder,should,no,yes,"M13a second Studio window on the right, browser moved left (window switches + CDP), split in ui-settings.json; Undock / Dock Recorder",M13a
+F218,Run the whole test or run from a step in the Recorder's browser,running,should,no,yes,M13a Run test / Run from here (testFromStep keeps UI Connect and the last UI Navigate),M13a
+F219,Getting started help and Connect to Salesforce prompt,projects,could,no,yes,M13a Welcome panel Connect → Sync Metadata → New Test → Record → Run; prompt when a project has no connection,M13a
+F220,Save detection by toast / record id in URL / record header with page and field errors,ui steps,should,no,yes,M13a waitForSaveOutcome shared by ui.action and the Recorder,M13a

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DraftStep } from '@saral/recorder';
 import type {
   BrowserChoice,
+  BuilderLaunchOptions,
   BuilderStateDto,
   ProjectSnapshot,
   RunInfoDto,
@@ -18,6 +19,7 @@ import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/B
 import type { NavProposal } from '@saral/recorder/navigation';
 import { NewTestDialog } from '../components/NewTestDialog';
 import { VariablesPanel } from '../components/VariablesPanel';
+import { StatusHistory, type StatusEntry } from '../components/StatusHistory';
 import { ValidateProjectResults } from '../components/ValidateProject';
 import type { FileKind, ProjectProblem, Usage } from '@saral/model';
 import { DataFileViewer } from '../components/DataFileViewer';
@@ -69,37 +71,6 @@ function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set];
 }
 
-function StatusHistory({
-  entries,
-}: {
-  entries: {
-    at: string;
-    text: string;
-    error: boolean;
-    refusal?: { test: string; field?: string };
-  }[];
-}) {
-  const refusals = entries.filter((e) => e.refusal).length;
-  return (
-    <details className="status-history" aria-label="Status history">
-      <summary>
-        Status history ({entries.length}) · Recorder refusals: {refusals}
-      </summary>
-      <ol>
-        {[...entries].reverse().map((e, i) => (
-          <li key={i} className={e.error ? 'error' : undefined}>
-            <span className="muted">{e.at}</span>{' '}
-            {e.refusal && (
-              <strong>Refused{e.refusal.field ? ` (${e.refusal.field})` : ''}: </strong>
-            )}
-            {e.text}
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
 export function Workspace({ project, onClose, onReload }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [newTest, setNewTest] = useState(false);
@@ -120,13 +91,12 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [recoveredNotice, setRecoveredNotice] = useState(true);
   const [closing, setClosing] = useState<string[] | null>(null);
   const [connections, setConnections] = useState<string[]>([]);
+  const [connectionsLoaded, setConnectionsLoaded] = useState(false);
   const [launchConn, setLaunchConn] = useState('');
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [proposals, setProposals] = useState<NavProposal[]>([]);
   /** Saral Recorder status history (newest last); refusals carry the field. */
-  const [statusLog, setStatusLog] = useState<
-    { at: string; text: string; error: boolean; refusal?: { test: string; field?: string } }[]
-  >([]);
+  const [statusLog, setStatusLog] = useState<StatusEntry[]>([]);
   const [offers, setOffers] = useState<SaveOffer[]>([]);
   /** Find Usages of a Reusable test or a data file (project explorer). */
   const [usages, setUsages] = useState<{ title: string; list: Usage[] | null } | null>(null);
@@ -154,6 +124,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [showProxies, setShowProxies] = useState(false);
   const [newPlan, setNewPlan] = useState<string | null>(null);
   const [webUrl, setWebUrl] = useState('');
+  /** Launch the Saral Recorder docked beside its browser (kept on this computer). */
+  const [dockedPref, setDockedPref] = useStored<boolean>('saral.recorderDocked', true);
+  const docked = !!builder?.docked;
   const applyGit = (s: GitStatusDto) =>
     setGitFiles(new Map(s.files.map((f) => [f.path, f.status])));
   const kind = project.files.find((f) => f.path === selected)?.kind;
@@ -208,6 +181,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
           setSelection(single(e.stepId));
           setMessage({ text: e.status });
           break;
+        case 'dock':
+          setBuilder((b) => (b ? { ...b, docked: e.docked } : b));
+          break;
         case 'status':
           setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
           setStatusLog((l) =>
@@ -233,8 +209,9 @@ export function Workspace({ project, onClose, onReload }: Props) {
         setConnections(names);
         setLaunchConn((c) => c || names[0] || '');
       })
-      .catch(() => setConnections([]));
-  }, [project.root]);
+      .catch(() => setConnections([]))
+      .finally(() => setConnectionsLoaded(true));
+  }, [project.root, project.files]);
 
   useEffect(
     () =>
@@ -349,10 +326,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
     }
   };
 
-  const launch = async (conn: string, relPath: string) => {
+  const launch = async (conn: string, relPath: string, opts: BuilderLaunchOptions = {}) => {
     setMessage({ text: `Launching Saral Recorder on ${conn}…` });
     try {
-      setBuilder(await window.saral.launchBuilder(project.root, conn, relPath));
+      setBuilder(await window.saral.launchBuilder(project.root, conn, relPath, opts));
       setMessage(null);
     } catch (e) {
       setMessage({ text: String((e as Error).message ?? e), error: true });
@@ -419,7 +396,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
   };
 
   return (
-    <div className={`workspace${builder ? ' with-builder' : ''}`}>
+    <div className={`workspace${builder && !docked ? ' with-builder' : ''}`}>
       <header className="app-toolbar">
         <LogoMark size={22} />
         <strong>{project.name}</strong>
@@ -481,9 +458,22 @@ export function Workspace({ project, onClose, onReload }: Props) {
                 <option key={c}>{c}</option>
               ))}
             </select>
-            <button disabled={!launchConn} onClick={() => void launch(launchConn, selected)}>
+            <button
+              disabled={!launchConn}
+              onClick={() =>
+                void launch(launchConn, selected, { docked: dockedPref, autoNav: dockedPref })
+              }
+            >
               Launch Saral Recorder
             </button>
+            <label className="check" title="Browser on the left, Recorder window on the right">
+              <input
+                type="checkbox"
+                checked={dockedPref}
+                onChange={(e) => setDockedPref(e.target.checked)}
+              />{' '}
+              Docked
+            </label>
             <input
               aria-label="Web address to record"
               placeholder="https://… (no connection)"
@@ -498,6 +488,19 @@ export function Workspace({ project, onClose, onReload }: Props) {
               Record web page
             </button>
           </>
+        )}
+        {builder && !docked && (
+          <button
+            title="Browser on the left, Recorder window on the right"
+            onClick={() =>
+              void window.saral
+                .dockRecorder()
+                .then(setBuilder)
+                .catch((e: unknown) => setMessage({ text: String(e), error: true }))
+            }
+          >
+            Dock Recorder
+          </button>
         )}
         {kind === 'plan' && selected && (
           <button onClick={() => void runPlan(selected)}>Run plan</button>
@@ -594,6 +597,14 @@ export function Workspace({ project, onClose, onReload }: Props) {
                 )}
               </div>
             )}
+            {connectionsLoaded && connections.length === 0 && selected !== CONNECTIONS && (
+              <div className="connect-prompt" role="note" aria-label="No connection">
+                <span>Connect this project to a Salesforce org to record and run tests.</span>
+                <button className="primary" onClick={() => setSelected(CONNECTIONS)}>
+                  Connect to Salesforce
+                </button>
+              </div>
+            )}
             {message && (
               <p
                 role={message.error ? 'alert' : 'status'}
@@ -616,11 +627,18 @@ export function Workspace({ project, onClose, onReload }: Props) {
               <NewTestDialog
                 root={project.root}
                 onCancel={() => setNewTest(false)}
+                onConnect={() => {
+                  setNewTest(false);
+                  setSelected(CONNECTIONS);
+                }}
                 onCreated={(rel, l) => {
                   setNewTest(false);
                   void reload().then(() => {
                     selectFile(rel);
-                    if (l) void launch(l.connection, rel);
+                    if (l) {
+                      const { connection, ...opts } = l;
+                      void launch(connection, rel, opts);
+                    }
                   });
                 }}
               />
@@ -828,7 +846,21 @@ export function Workspace({ project, onClose, onReload }: Props) {
           />
         )}
       </div>
-      {builder && (
+      {builder && docked && (
+        <div className="docked-banner" role="status" aria-label="Docked Recorder">
+          <span>
+            The Saral Recorder is docked beside its browser ({builder.connection} ·{' '}
+            {builder.relPath}).
+          </span>
+          <button onClick={() => void window.saral.dockRecorder()}>Show Recorder</button>
+          <button
+            onClick={() => void window.saral.undockRecorder().then((st) => st && setBuilder(st))}
+          >
+            Undock
+          </button>
+        </div>
+      )}
+      {builder && !docked && (
         <BuilderPanel
           key={draftSeq}
           builder={builder}

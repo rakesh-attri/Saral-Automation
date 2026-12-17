@@ -226,6 +226,8 @@ export interface StepTreeProps {
   onToggleBreakpoint?: ((id: string) => void) | undefined;
   /** The step a debug run is paused at. */
   pausedStepId?: string | null | undefined;
+  /** Last run's status per step (Docked Recorder): `running`, `passed`, `failed`, `skipped`. */
+  stepStatus?: Readonly<Record<string, string>> | undefined;
 }
 
 /** Where an outside drag dropped at `to` goes (or why it cannot). */
@@ -370,6 +372,7 @@ export function StepTree(p: StepTreeProps) {
       g?.problem && 'drop-bad',
       p.selection.focus === step.id && 'focus',
       p.pausedStepId === step.id && 'paused',
+      p.stepStatus?.[step.id] && `run-${p.stepStatus[step.id]}`,
     ]
       .filter(Boolean)
       .join(' ');

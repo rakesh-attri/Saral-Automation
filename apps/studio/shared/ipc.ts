@@ -26,6 +26,7 @@ import type {
   TestCase,
   Usage,
   UsageQuery,
+  StartPage,
 } from '@saral/model';
 import type { LocatorCandidate } from '@saral/locators';
 import type { PauseInfo, StepResult, TestResult } from '@saral/engine';
@@ -39,6 +40,8 @@ import type { DraftStep, NavProposal } from '@saral/recorder';
 export interface IpcContract {
   'app:getInfo': { args: []; result: AppInfo };
   'app:ping': { args: [message: string]; result: string };
+  /** Docked Recorder *Open in Studio*: brings the Studio window forward. */
+  'app:focusStudio': { args: []; result: null };
   'project:recent': { args: []; result: string[] };
   'project:pickAndOpen': { args: []; result: ProjectSnapshot | null };
   'project:open': { args: [root: string]; result: ProjectSnapshot };
@@ -102,6 +105,9 @@ export interface IpcContract {
     result: ReloadResultDto;
   };
   'test:create': { args: [root: string, input: NewTestInput]; result: string };
+  /** New Test dialog: folders under `tests/`, and *New folder*. */
+  'test:folders': { args: [root: string]; result: string[] };
+  'test:createFolder': { args: [root: string, folder: string]; result: string };
   'test:save': { args: [root: string, relPath: string, test: unknown]; result: TestCase };
   /** Open test documents (main holds them with their operation log; files change only on save). */
   'doc:open': { args: [root: string, relPath: string]; result: OpenDocResult };
@@ -117,9 +123,15 @@ export interface IpcContract {
   'doc:discardDraft': { args: [root: string, relPath: string]; result: null };
   'doc:drafts': { args: [root: string]; result: DraftSummaryDto[] };
   'builder:launch': {
-    args: [root: string, conn: string, relPath: string];
+    args: [root: string, conn: string, relPath: string, opts?: BuilderLaunchOptions];
     result: BuilderStateDto;
   };
+  /** Auto page steps: page changes add UI Navigate / Page Context steps without a proposal. */
+  'builder:setAutoNav': { args: [on: boolean]; result: BuilderStateDto };
+  /** Docked Recorder: opens the Recorder window on the right and moves the browser left. */
+  'recorder:dock': { args: []; result: BuilderStateDto };
+  /** Closes the Docked Recorder window; the panel returns to Studio. */
+  'recorder:undock': { args: []; result: BuilderStateDto | null };
   'builder:state': { args: []; result: BuilderStateDto | null };
   'builder:setTest': { args: [relPath: string]; result: BuilderStateDto };
   'builder:close': { args: []; result: null };
@@ -310,6 +322,10 @@ export interface RunStartInput {
   pauseOnFailure: boolean;
   trace?: 'off' | 'onFailure' | 'always' | undefined;
   video?: 'off' | 'onFailure' | 'always' | undefined;
+  /** Run in the Saral Recorder's open browser (Docked Recorder *Run test*), not a new one. */
+  inRecorder?: boolean | undefined;
+  /** Run from step: start at this step (one test only). */
+  fromStepId?: string | undefined;
 }
 
 export interface RunInfoDto {
@@ -397,6 +413,10 @@ export interface NewTestInput {
   folder: string;
   /** Adds a UI Connect step for this connection. */
   connection: string | null;
+  /** App to open (developer name or id): adds a UI Navigate to it (needs a connection). */
+  app?: string | null;
+  /** Start page: adds a UI Navigate to it (needs a connection). */
+  startPage?: StartPage | null;
 }
 
 export interface BuilderStateDto {
@@ -406,6 +426,20 @@ export interface BuilderStateDto {
   url: string;
   /** "Record clicks" toggle. */
   recordClicks: boolean;
+  /** Auto page steps toggle (M13a). */
+  autoNav?: boolean;
+  /** The Recorder runs in the Docked Recorder window (M13a). */
+  docked?: boolean;
+}
+
+/** Options of a Saral Recorder launch (New Test dialog, Docked Recorder). */
+export interface BuilderLaunchOptions {
+  /** Run the test's first UI Navigate steps after login, so the browser opens where the test starts. */
+  replay?: boolean;
+  /** Open in the Docked Recorder: browser on the left, Recorder window on the right. */
+  docked?: boolean;
+  /** Auto page steps (default: on when docked). */
+  autoNav?: boolean;
 }
 
 export interface BuilderAddInput {
@@ -463,7 +497,9 @@ export type BuilderEvent =
   | { kind: 'recorded'; relPath: string; stepId: string; status: string }
   /** A Save landed on a record: offer to store its id in a variable. */
   | { kind: 'saveOffer'; stepId: string; object: string; recordId: string }
-  | { kind: 'closed' };
+  | { kind: 'closed' }
+  /** The Docked Recorder window opened or closed (M13a). */
+  | { kind: 'dock'; docked: boolean };
 
 export const BUILDER_EVENT = 'builder:event';
 
@@ -626,6 +662,7 @@ export interface PageObjectDto {
 export const bridgeChannels = {
   getAppInfo: 'app:getInfo',
   ping: 'app:ping',
+  focusStudio: 'app:focusStudio',
   recentProjects: 'project:recent',
   pickAndOpenProject: 'project:pickAndOpen',
   openProject: 'project:open',
@@ -655,6 +692,8 @@ export const bridgeChannels = {
   metadataSearch: 'metadata:search',
   reloadMetadata: 'metadata:reload',
   createTest: 'test:create',
+  listTestFolders: 'test:folders',
+  createTestFolder: 'test:createFolder',
   saveTest: 'test:save',
   docOpen: 'doc:open',
   docApply: 'doc:apply',
@@ -670,6 +709,9 @@ export const bridgeChannels = {
   builderState: 'builder:state',
   builderSetTest: 'builder:setTest',
   closeBuilder: 'builder:close',
+  builderSetAutoNav: 'builder:setAutoNav',
+  dockRecorder: 'recorder:dock',
+  undockRecorder: 'recorder:undock',
   builderAdd: 'builder:add',
   builderRerun: 'builder:rerun',
   builderTestLocator: 'builder:testLocator',

@@ -48,6 +48,11 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Editor tabs** | `EditorTabs`, *Split right* | Open files as tabs above the editor; *Split right* shows a second tab beside the first (M9). |
 | **Explorer filter** | `ExplorerFilter`, *All* / *Recent* / *Favourites* | Filter the project explorer by name, to recently opened files, or to files starred as favourites (kept per project on this computer) (M9). |
 | **Object drop** | `application/x-saral-object`, `objectDropStep` | Drag an object from the Metadata Explorer onto the step tree: adds a Salesforce Create for it. A field dropped on a Salesforce Create / Update / Read step adds that field to the step (M8). |
+| **New Test dialog** | `NewTestDialog`, `test:create` (`app`, `startPage`), `test:createFolder` | Creates a test: name, folder (or *New folder* inline), connection, *App* (from the org's apps in the Metadata Cache), optional *Start page* and *Launch Saral Recorder*. With a connection it adds the first steps (UI Connect, UI Navigate to the app, UI Page Context for the start page) and the Recorder opens there (M13a). |
+| **Start page** | `startPage: { object, kind: new \| list \| record, recordId? }` | Where a new test starts recording: an object's New form, list view or a record (M13a). |
+| **Run from step** | `run:start` `fromStepId`, *Run from here* | Runs a test starting at the selected step: earlier top-level steps are skipped except UI Connect and the UI Page Context that holds the step (M13a). |
+| **Getting started** | `GettingStarted` | Panel on the Welcome screen with the five steps Connect → Sync Metadata → New Test → Record → Run (M13a). |
+| **Connect to Salesforce** | `ConnectPrompt` | Button shown when a project has no connection; opens *Add connection* in the Connections panel (M13a). |
 
 ## Saral Recorder side panel
 
@@ -62,6 +67,9 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Add & Run** | `run: true` on `builder:add` | Save the drafted step, then execute it through the Engine in the same browser. Enter key. |
 | **Re-run Step** | `builder:rerun`, `ExistingStep` | Load an existing step into the side panel, edit it, then replace it in place and execute it again in the same browser (M7.5). The step tree action is *Re-run Step*; the side panel then shows **Save** (replace only) and **Save & Run** (replace and execute; Enter). One undo entry. |
 | **Variables panel** | `VariablesPanel` | Lists the session's variables (name, scope, value) and the last step's output; password variables show masked (M7.5). |
+| **Docked Recorder** | `RecorderWindow`, `recorder:dock` / `recorder:undock` / `recorder:state` IPC, `#recorder` route | The Saral Recorder in its own compact window on the right of the screen, with the Salesforce browser on the left, side by side and sized to the screen. Shows the step tree, the five sections, *Save step* / *Save & Run*, *Run test* and *Run from here*. *Undock* puts the panel back into Studio; *Open in Studio* brings the main window forward (M13a). |
+| **Recorder split** | `recorderSplit` in `userData/ui-settings.json` | The share of the screen width the browser takes while the Recorder is docked (default 0.68). Kept when the user resizes the Docked Recorder (M13a). |
+| **Auto page steps** | `builder:setAutoNav` | While on, a page change in the Recorder's browser adds its UI Navigate / UI Page Context steps without a proposal card (M13a). |
 
 ## Steps and YAML
 
@@ -129,6 +137,10 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Convert Lead** | `type: sf.convertLead` | Converts a Lead through the API; output holds the new Account, Contact and Opportunity ids (M8). |
 | **Approval** | `type: sf.approval`, `action: submit \| approve \| reject` | Submits a record for approval, or approves / rejects its pending work item (M8). |
 | **Cleanup** | test `cleanup: auto \| off`; `type: sf.registerCleanup` | Records created by Salesforce Create, Bulk Load (insert) and Convert Lead, plus ids given to Register Cleanup (records made in the UI), are deleted in reverse order when the test (or data row) ends, unless `cleanup: off` (M8). |
+| **Save detection** | `waitForSaveOutcome` (`packages/engine/src/save.ts`), `via: toast \| url \| header` | After a click on Save, the first of these counts as saved: a success toast, the record id in the URL, or the record header with no form open. A page error box or a field error that stays counts as failed, with the messages. Used by the Engine and the Saral Recorder (M13a). |
+| **Check Page Layout** | `type: ui.checkLayout`, `source: metadata \| file \| variable`, `checks`, `ignoreFields` | UI step that reads the record page's sections and fields (order, required, read-only) and compares them with the layout in the Metadata Cache, a Layout baseline file or a variable. Every difference is listed in the step error and output (M13a). |
+| **Capture Page Layout** | `type: ui.captureLayout`, `file` | UI step that reads the record page's sections and fields and saves them as a Layout baseline file and/or (with `saveTo`) a variable (M13a). |
+| **Layout baseline** | `layouts/**/*.layout.yaml`, `LayoutBaselineSchema` | A saved record-page layout: object, mode, record type, and per section the fields in order with required and read-only (M13a). |
 
 ## Connections, environments and browsers
 

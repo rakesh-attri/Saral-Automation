@@ -5,7 +5,13 @@ import {
   autoWait,
   check,
   lightningIdle,
+  saveBaseline,
+  saveFailureMessage,
+  SAVE_ERRORS,
   toText,
+  waitForSaveOutcome,
+  type SaveBaseline,
+  type SaveOutcome,
   type RunContext,
   type StepExecutor,
   type StepOutcome,
@@ -27,7 +33,6 @@ import {
 } from '@saral/locators';
 import type { PageContext, PageObject, PoElement, Target, UiActionStep } from '@saral/model';
 import { findRow, rowAction, rowElement, tableValue } from './table';
-import { RECORD_URL } from '../ui-page-context/execute';
 import { describe, describeTarget, NEEDS_VALUE, schema } from './schema';
 
 const INPUT = 'input:not([type="hidden"]), textarea';
@@ -186,42 +191,21 @@ async function keysAfter(page: Page, step: UiActionStep): Promise<void> {
   if (step.flags.pressEnter) await page.keyboard.press('Enter');
 }
 
-export const SAVE_ERRORS =
-  'records-record-edit-error, .pageLevelErrors, .forceFormPageError, [role="dialog"] .slds-theme_error, lightning-input-field .slds-form-element__help, .slds-has-error .slds-form-element__help';
+export { SAVE_ERRORS };
 
 /**
- * After Save on a record form: waits for the record page (returns its id), or fails with the
- * form's error text.
+ * After Save on a record form: Save detection (toast, record id in the URL or record header,
+ * whichever comes first) → the record id; fails with the form's page / field errors.
  */
 export async function waitForSave(
   page: Page,
   pc: PageContext,
   timeoutMs: number,
-  beforeUrl: string,
-): Promise<string | null> {
-  const deadline = Date.now() + timeoutMs;
-  let errorSince = 0;
-  for (;;) {
-    const m = RECORD_URL.exec(new URL(page.url()).pathname);
-    const modal = (await activeScope(page)).kind === 'modal';
-    if (m?.[3] === 'view' && !modal && (pc.mode !== 'new' || page.url() !== beforeUrl))
-      return m[2] ?? null;
-    const errors = page.locator(SAVE_ERRORS).filter({ visible: true });
-    if ((await errors.count()) > 0) {
-      errorSince ||= Date.now();
-      if (Date.now() - errorSince > 1500) {
-        const text = (await errors.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
-        throw new Error(
-          `Save failed: ${[...new Set(text)].join(' | ') || 'the form shows errors'}`,
-        );
-      }
-    } else errorSince = 0;
-    if (Date.now() > deadline)
-      throw new Error(
-        `Record was not saved within ${timeoutMs} ms (still on ${new URL(page.url()).pathname})`,
-      );
-    await sleep(250);
-  }
+  base: SaveBaseline,
+): Promise<SaveOutcome & { ok: true }> {
+  const out = await waitForSaveOutcome(page, base, { mode: pc.mode ?? undefined, timeoutMs });
+  if (!out.ok) throw new Error(saveFailureMessage(out.errors));
+  return out;
 }
 
 /** Clicks, then confirms/cancels a native dialog or the confirmation modal it opens. */
@@ -289,18 +273,17 @@ async function genericAction(
         step.target.kind === 'sfButton' &&
         /^save(edit)?$/i.test(step.target.name) &&
         ['new', 'clone', 'edit'].includes(pc.mode ?? '');
-      const before = page.url();
+      const base = isSave ? await saveBaseline(page) : null;
       // A field shown as a link (Website, a lookup): clicking the field follows the link.
       const link =
         step.target.kind === 'sfField' ? loc.locator('a[href]').filter({ visible: true }) : null;
       if (link && (await link.count()) === 1) await link.click({ timeout: t });
       else await loc.click({ timeout: t });
-      if (!isSave) return {};
-      const id = await waitForSave(page, pc, left(), before);
-      if (id) {
-        ctx.setVar('LastRecordId', id);
-        ctx.log(`saved record ${id}`);
-      }
+      if (!isSave || !base) return {};
+      const saved = await waitForSave(page, pc, left(), base);
+      const id = saved.recordId;
+      if (id) ctx.setVar('LastRecordId', id);
+      ctx.log(`saved record${id ? ` ${id}` : ''} (${saved.via})`);
       return { output: id ?? undefined };
     }
     case 'clickAndConfirm':

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import { KeytarSecretStore } from '@saral/metadata';
 import { launchAsUser, launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
@@ -15,6 +15,41 @@ import {
 
 /** One browser per connection profile: a persistent profile dir can only be open once. */
 const browsers = new Map<string, LoggedInBrowser>();
+
+/** The Studio window (the Docked Recorder is placed on its display). */
+let studioWindow: BrowserWindow | null = null;
+
+const WEB_PREFERENCES = {
+  preload: join(import.meta.dirname, '../preload/index.cjs'),
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+} as const;
+
+/** Loads the renderer, at `hash` (`recorder`: the Docked Recorder view). */
+function loadRenderer(win: BrowserWindow, hash = ''): void {
+  const devUrl = process.env['ELECTRON_RENDERER_URL'];
+  if (devUrl) void win.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
+  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), hash ? { hash } : {});
+}
+
+/** The Docked Recorder window: compact, beside the Recorder's browser. */
+function createRecorderWindow(bounds: { x: number; y: number; width: number; height: number }) {
+  const win = new BrowserWindow({
+    ...bounds,
+    minWidth: 380,
+    title: 'Saral Recorder',
+    icon: join(import.meta.dirname, '../../resources/icon.png'),
+    backgroundColor: '#f4f1ea',
+    show: false,
+    webPreferences: WEB_PREFERENCES,
+  });
+  win.once('ready-to-show', () => win.show());
+  // Keep "Saral Recorder" as the window title (the renderer page has Studio's title).
+  win.on('page-title-updated', (e) => e.preventDefault());
+  loadRenderer(win, 'recorder');
+  return win;
+}
 
 /** Open test documents (unsaved edits live here until Save). */
 const docs = createDocumentStore({
@@ -46,6 +81,20 @@ function registerIpc(): void {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     docs,
+    focusStudio: () => {
+      if (!studioWindow || studioWindow.isDestroyed()) return;
+      if (studioWindow.isMinimized()) studioWindow.restore();
+      studioWindow.focus();
+    },
+    dock: {
+      settingsFile: join(app.getPath('userData'), 'ui-settings.json'),
+      workArea: () => {
+        const w = studioWindow && !studioWindow.isDestroyed() ? studioWindow : null;
+        const display = w ? screen.getDisplayMatching(w.getBounds()) : screen.getPrimaryDisplay();
+        return display.workArea;
+      },
+      createWindow: createRecorderWindow,
+    },
     recent: fileRecentStore(join(app.getPath('userData'), 'recent-projects.json')),
     metadata: {
       secrets,
@@ -102,13 +151,9 @@ function createWindow(): void {
     icon: join(import.meta.dirname, '../../resources/icon.png'),
     backgroundColor: '#f4f1ea',
     show: false,
-    webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+    webPreferences: WEB_PREFERENCES,
   });
+  studioWindow = win;
   win.once('ready-to-show', () => win.show());
   // Unsaved tests: Save all / Discard / Cancel before the window closes.
   let confirmed = false;
@@ -136,12 +181,12 @@ function createWindow(): void {
     });
   });
 
-  const devUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (devUrl) {
-    void win.loadURL(devUrl);
-  } else {
-    void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
-  }
+  win.on('closed', () => {
+    if (studioWindow === win) studioWindow = null;
+    // Studio closed: the Docked Recorder window goes too.
+    for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.close();
+  });
+  loadRenderer(win);
 }
 
 void app.whenReady().then(() => {

@@ -46,3 +46,13 @@ export async function takeToasts(page: Page): Promise<string[]> {
     })
     .catch(() => []);
 }
+
+/** Toast texts recorded since the last `takeToasts`, without clearing them. */
+export async function peekToasts(page: Page): Promise<string[]> {
+  return page
+    .evaluate(() => {
+      const w = window as unknown as { __saralToasts?: string[] };
+      return w.__saralToasts ? w.__saralToasts.slice() : [];
+    })
+    .catch(() => []);
+}

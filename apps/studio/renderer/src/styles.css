@@ -1065,3 +1065,95 @@ input[type='radio'] {
     transition: none !important;
   }
 }
+
+/* M13a — New Test dialog, Docked Recorder window, Getting started, Connect to Salesforce */
+.new-test-dialog {
+  width: 560px;
+  max-height: 90vh;
+  overflow: auto;
+}
+.new-test-dialog .field-row {
+  display: flex;
+  gap: var(--saral-space-2);
+  align-items: flex-end;
+}
+.new-test-dialog .field-row label {
+  flex: 1;
+}
+.new-test-dialog .start-page {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--saral-space-2);
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-md);
+  margin: var(--saral-space-2) 0;
+}
+.connect-prompt,
+.docked-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--saral-space-2);
+  align-items: center;
+  margin: var(--saral-space-2) 0;
+  padding: 6px 10px;
+  border: 1px solid var(--saral-accent);
+  background: var(--saral-accent-soft);
+  border-radius: var(--saral-radius-md);
+}
+.docked-banner {
+  grid-column: 1 / -1;
+  margin: 0;
+  border-radius: 0;
+}
+.getting-started ol {
+  display: grid;
+  gap: var(--saral-space-2);
+  padding-left: 1.4em;
+}
+.getting-started li strong {
+  display: block;
+  color: var(--saral-ink);
+}
+.recorder-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--saral-surface);
+}
+.recorder-window-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--saral-space-2);
+  align-items: center;
+  padding: var(--saral-space-2);
+  border-bottom: 1px solid var(--saral-border);
+}
+.recorder-window > p {
+  margin: 4px var(--saral-space-2);
+}
+.recorder-window-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.recorder-window-tree {
+  max-height: 45vh;
+  overflow: auto;
+  border-bottom: 1px solid var(--saral-border);
+}
+.recorder-window .builder-panel {
+  width: auto;
+  border-left: none;
+}
+.row.run-passed {
+  box-shadow: inset 3px 0 0 var(--saral-success);
+}
+.row.run-failed {
+  box-shadow: inset 3px 0 0 var(--saral-danger);
+}
+.row.run-running {
+  box-shadow: inset 3px 0 0 var(--saral-accent);
+}

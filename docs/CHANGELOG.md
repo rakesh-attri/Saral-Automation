@@ -277,3 +277,23 @@
 - Undo-history labels now read *Timing* / *Behaviour* (were *Waits* / *Options*).
 - `scripts/denylist.txt` adds two more feature terms of the incumbent. New `scripts/denylist-ui.txt` blocks *Waits* / *Options* as UI titles in renderer, report and CLI sources (`pnpm brand:check`).
 - Docker image gets OCI `LABEL`s; every package has a SaralAutomation `description`.
+
+## M13a — Saral Recorder UX, layout steps, Save detection (2026-12-17)
+
+- **Milestones**: the spec's M13 split now starts with M13a (this work); app testing, integrations, AI and extensibility move to M13b–M13e.
+- **New Test dialog**: folder picker with *New folder*, connection, *App* (the org's apps from the Metadata Cache), optional *Start page* (object + New / List / Record), *Launch Saral Recorder*, *Docked Recorder*. The test starts with UI Connect, UI Navigate to the app and UI Navigate to the start page. When the Recorder launches it replays those steps through the Engine, so the browser opens logged in, in the app, at the start page.
+- **Docked Recorder**: the browser opens on the left and a compact Recorder window on the right, sized to the screen's work area. The split is saved in `userData/ui-settings.json` and the browser follows when the window is resized. The window has the step tree (Step Library, delete, move, group, disable, Save), the five sections with Add / Add & Run / Save / Save & Run, *Run test*, *Run from here*, *Open in Studio* and *Undock*; Studio has *Dock Recorder*. While docked, *Auto page steps* records page changes without proposal cards. Runs from the Recorder use its open browser and mark each step passed / failed in the tree.
+- **Run from step** (`testFromStep`): runs from the selected step. It keeps the top-level UI Connect steps, the last UI Navigate before the step, and the containers that hold the step.
+- **Check Page Layout** (`ui.checkLayout`) and **Capture Page Layout** (`ui.captureLayout`) check a record page's sections, field order, required and read-only fields:
+  - Sources: the page layout in the Metadata Cache, a Layout baseline (`layouts/**/*.layout.yaml`, a new validated file kind) or a variable.
+  - Dynamic Forms pages can only be checked against a baseline.
+  - The DOM reader (`readPageLayout`, packages/locators) goes through Lightning's shadow trees with locators.
+- **Save detection** (`waitForSaveOutcome`, packages/engine): after Save, the first of a success toast, the record id in the URL or the record header counts as saved. Page errors and field errors (with the field label) that stay count as failed. `ui.action` and the Recorder's recorded Save both use it; a failed recorded Save now reports its errors.
+- **Help**: a *Getting started* panel on the Welcome screen (Connect → Sync Metadata → New Test → Record → Run). Workspaces and the New Test dialog show *Connect to Salesforce* when a project has no connection.
+- **e2e** against saral-dev (chromium):
+  - `m13a-recorder` (Studio, 6/6): Getting started and Connect; New Test with app Sales and start page Lead · New, docked; geometry, saved split, undock and dock; record Last Name / Company / Status + assert Status and Save; Run test; delete the assertion and run again; Run from here; Capture Page Layout from the Step Library.
+  - `m13a-layout` (1/1): Check Page Layout passes on New Lead against metadata and against a captured baseline. With the fixture `move-field` deployed, the baseline check fails on Phone while the metadata check passes; the layout is restored afterwards.
+  - Full `pnpm e2e` (serial org project): 62 passed, 4 skipped (opt-in), 0 failed. Existing Studio flows untick *Docked Recorder*.
+  - Robustness: 4 of 4 variants pass.
+- **Checks**: `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (103 files, 505 tests), `pnpm test:integration` (17 files, 90 tests).
+- **Not done**: no right-click *Check page layout* in the browser (use the Step Library). Layout baselines are YAML, not spreadsheets, and carry no field permissions (F139 / F140 partial).

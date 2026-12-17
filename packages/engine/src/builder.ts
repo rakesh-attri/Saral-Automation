@@ -43,6 +43,23 @@ import type { ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
 import { runStep, runSteps } from './runner';
+import { saveBaseline, saveFailureMessage, waitForSaveOutcome, type SaveBaseline } from './save';
+import { peekToasts } from './toasts';
+
+/** A browser window's position and size in screen pixels. */
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Launch switches that open a Chromium-family window at `b` (Firefox ignores them). */
+export function windowArgs(b: WindowBounds | undefined, browser?: BrowserName): string[] {
+  if (!b || browser === 'firefox') return [];
+  const r = (n: number) => Math.max(0, Math.round(n));
+  return [`--window-position=${r(b.x)},${r(b.y)}`, `--window-size=${r(b.width)},${r(b.height)}`];
+}
 
 export interface BuilderSessionOptions {
   connection: Connection;
@@ -59,6 +76,8 @@ export interface BuilderSessionOptions {
   /** Browser to launch; default `chromium`. */
   browser?: BrowserName;
   startPath?: string;
+  /** Docked Recorder: where the browser window opens (screen pixels; Chromium-family browsers). */
+  windowBounds?: WindowBounds;
   outDir: string;
   functions?: Record<string, ExprFunction>;
   onDraft: (draft: DraftStep, capture: RawCapture) => void;
@@ -84,7 +103,6 @@ export interface SavedRecord {
 /** Page change within this time after a recorded click / Add & Run counts as caused by it. */
 const ACTION_WINDOW_MS = 8000;
 const SAVE_BUTTON = /^save(edit)?$/i;
-const RECORD_VIEW = /\/lightning\/r\/(?:(\w+)\/)?([a-zA-Z0-9]{15,18})\/view/;
 
 /** Whether a draft is a Save on a new / edit / clone form (same rule as the ui.action executor). */
 export function isSaveDraft(d: Pick<DraftStep, 'target' | 'pageContext'>): boolean {
@@ -131,6 +149,8 @@ export class BuilderSession {
   /** A recorded click whose interpretation has not finished yet. */
   private clickInFlight: Promise<void> | null = null;
   private nav: NavState | null = null;
+  /** Page changes until this time follow a replay (Lightning settling): baseline, not proposals. */
+  private settleUntil = 0;
   private navTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private prefixes: Promise<Map<string, string>> | null = null;
@@ -159,6 +179,9 @@ export class BuilderSession {
       headless: opts.headless ?? false,
       ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.startPath ? { startPath: opts.startPath } : {}),
+      ...(opts.windowBounds
+        ? { extras: { args: windowArgs(opts.windowBounds, opts.browser) } }
+        : {}),
     };
     let browser: LoggedInBrowser;
     let token: string;
@@ -260,7 +283,16 @@ export class BuilderSession {
     });
     if (draft.target.kind !== 'sfButton' && draft.target.kind !== 'sfAction') return;
     this.lastActionAt = Math.max(this.lastActionAt, at);
-    const saved = isSaveDraft(draft) ? this.waitForSavedRecord(page, draft) : null;
+    // The click already happened: the baseline is the page the click was made on.
+    const saved = isSaveDraft(draft)
+      ? peekToasts(page).then((t) =>
+          this.waitForSavedRecord(page, draft, 30_000, {
+            url: capture.url,
+            toasts: t.length,
+            header: /\/lightning\/r\//.test(new URL(capture.url).pathname),
+          }),
+        )
+      : null;
     this.opts.onRecordedClick(draft, saved);
   }
 
@@ -287,29 +319,29 @@ export class BuilderSession {
     return url === c.url ? c : { ...c, url, frameUrl: c.frameUrl === c.url ? url : c.frameUrl };
   }
 
-  /** After a recorded Save: the record page with no form modal open → its id; null on timeout. */
+  /**
+   * After a recorded Save: Save detection (toast, record id in the URL or record header) → the
+   * saved record; null when the save failed (the errors go to `onError`) or timed out.
+   */
   async waitForSavedRecord(
     page: Page,
     draft: Pick<DraftStep, 'pageContext'>,
     timeoutMs = 30_000,
+    base?: SaveBaseline,
   ): Promise<SavedRecord | null> {
-    const before = page.url();
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline && !this.closed && !page.isClosed()) {
-      await new Promise((r) => setTimeout(r, 250));
-      const m = RECORD_VIEW.exec(new URL(page.url()).pathname);
-      if (!m?.[2]) continue;
-      // Edit forms open as a modal over the view page: wait for it to close (URL may not change).
-      if (draft.pageContext.mode === 'edit' && page.url() === before) {
-        const scope = await activeScope(page).catch(() => null);
-        if (!scope || scope.kind === 'modal') continue;
-      }
-      const recordId = m[2];
-      const object = m[1] ?? draft.pageContext.object ?? '';
-      this.ctx.setVar('LastRecordId', recordId);
-      return { object, recordId };
+    const baseline = base ?? (await saveBaseline(page));
+    const out = await waitForSaveOutcome(page, baseline, {
+      mode: draft.pageContext.mode ?? undefined,
+      timeoutMs,
+      stopped: () => this.closed,
+    });
+    if (!out.ok) {
+      if (!this.closed && !page.isClosed()) this.opts.onError?.(saveFailureMessage(out.errors));
+      return null;
     }
-    return null;
+    if (!out.recordId) return null;
+    this.ctx.setVar('LastRecordId', out.recordId);
+    return { object: out.object ?? draft.pageContext.object ?? '', recordId: out.recordId };
   }
 
   // ---- navigation recording -----------------------------------------------------------------
@@ -346,6 +378,8 @@ export class BuilderSession {
       const causedByAction = this.busy || Date.now() - this.lastActionAt < ACTION_WINDOW_MS;
       const r = await this.readNav(p, causedByAction);
       this.nav = r.state;
+      // Right after a replay (or during one) the page is where the replayed steps put it.
+      if (this.busy || Date.now() < this.settleUntil) return;
       if (r.proposal) this.opts.onNavigation(r.proposal);
     } catch (e) {
       this.opts.onError?.(`Navigation recording: ${(e as Error).message}`);
@@ -449,6 +483,53 @@ export class BuilderSession {
         ? `Done${resolved ? ` · ${resolved}` : ''} (${result.durationMs} ms)`
         : `Failed: ${result.error?.message ?? 'unknown error'}`;
     return { result, status };
+  }
+
+  /**
+   * Runs page-changing top-level steps (the UI Navigate steps a new test starts with) through the
+   * Engine. The page they end on becomes the navigation baseline, not a proposal.
+   */
+  async replay(steps: Step[]): Promise<StepResult[]> {
+    const out: StepResult[] = [];
+    this.busy = true;
+    try {
+      for (const step of steps) {
+        const r = await runStep(step, this.ctx);
+        out.push(r);
+        if (r.status === 'failed') break;
+      }
+    } finally {
+      this.busy = false;
+      this.lastActionAt = 0;
+      this.settleUntil = Date.now() + 4000;
+      if (this.navTimer) clearTimeout(this.navTimer);
+      this.navTimer = null;
+      this.nav = (await this.readNav(this.page, false).catch(() => ({ state: this.nav }))).state;
+    }
+    return out;
+  }
+
+  /** Moves and sizes the browser window (Docked Recorder). Chromium-family only; false otherwise. */
+  async setWindowBounds(b: WindowBounds): Promise<boolean> {
+    if (this.opts.browser === 'firefox' || this.closed) return false;
+    try {
+      const cdp = await this.browser.context.newCDPSession(this.page);
+      const { windowId } = (await cdp.send('Browser.getWindowForTarget')) as { windowId: number };
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+      await cdp.send('Browser.setWindowBounds', {
+        windowId,
+        bounds: {
+          left: Math.round(b.x),
+          top: Math.round(b.y),
+          width: Math.round(b.width),
+          height: Math.round(b.height),
+        },
+      });
+      await cdp.detach().catch(() => undefined);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Re-evaluates the strategy chain for the target on the current page. */

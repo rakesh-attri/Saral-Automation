@@ -2,6 +2,7 @@ import { LogoMark } from '../components/ui/LogoMark';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AppInfo, ProjectSnapshot } from '../../../shared/ipc';
 import { CloneForm } from '../components/GitPanel';
+import { GettingStarted } from '../components/GettingStarted';
 
 interface Props {
   onOpened: (p: ProjectSnapshot) => void;
@@ -52,6 +53,7 @@ export function Welcome({ onOpened }: Props) {
           {error}
         </p>
       )}
+      <GettingStarted />
       <section>
         <h2>New project</h2>
         <form onSubmit={create}>

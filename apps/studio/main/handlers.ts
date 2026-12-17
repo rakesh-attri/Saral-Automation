@@ -6,13 +6,20 @@ import {
   ReloadModeSchema,
 } from '@saral/model';
 import { createProject, isProjectDir } from '@saral/model/node';
-import type { AppInfo, IpcHandlers } from '../shared/ipc';
+import type {
+  AppInfo,
+  BuilderEvent,
+  BuilderLaunchOptions,
+  BuilderStateDto,
+  IpcHandlers,
+} from '../shared/ipc';
 import { readTest, snapshotProject } from './project';
 import { createConnectionService, type ConnectionDeps } from './connections';
 import { MemorySecretStore } from '@saral/metadata';
 import { createMetadataManager, type MetadataDeps } from './metadata';
 import { createBuilderHost, type BuilderDeps } from './builder';
-import { createTest, saveTest } from './tests';
+import { createRecorderDock, type RecorderDock, type RecorderDockDeps } from './recorderWindow';
+import { createTest, createTestFolder, listTestFolders, saveTest } from './tests';
 import { createDocumentStore, type DocumentStore } from './documents';
 import { findProjectUsages } from './usages';
 import { validateProjectFiles } from './validate';
@@ -37,6 +44,8 @@ export interface RecentStore {
 
 export interface HandlerDeps {
   getAppInfo: () => AppInfo;
+  /** Brings the Studio window forward (Docked Recorder *Open in Studio*). */
+  focusStudio?: () => void;
   /** Shows a native folder picker; resolves to null when cancelled. */
   pickDirectory?: (title: string) => Promise<string | null>;
   recent?: RecentStore;
@@ -51,6 +60,8 @@ export interface HandlerDeps {
   git?: GitDeps;
   /** Test proxy time limit (ms). */
   proxyTimeoutMs?: number;
+  /** Docked Recorder window (Electron); none in tests without windows. */
+  dock?: Omit<RecorderDockDeps, 'onBrowserBounds' | 'onClosed'>;
 }
 
 const noRecent: RecentStore = { list: async () => [], add: async () => undefined };
@@ -65,14 +76,51 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
   );
   const svc = md.service;
   const docs = deps.docs ?? createDocumentStore({ emit: () => undefined });
+  const emitBuilder = (e: BuilderEvent) => deps.builder?.emit(e);
   const builder = createBuilderHost({
     profileRoot: '.saral-builder-profiles',
-    emit: () => undefined,
     ...deps.builder,
+    // The Recorder's browser closed: the Docked Recorder window goes with it.
+    emit: (e) => {
+      if (e.kind === 'closed') dock?.close();
+      emitBuilder(e);
+    },
     secrets: deps.connections?.secrets ?? deps.metadata?.secrets ?? new MemorySecretStore(),
     metadata: svc,
     docs,
   });
+
+  const dock: RecorderDock | null = deps.dock
+    ? createRecorderDock({
+        ...deps.dock,
+        onBrowserBounds: (b) => void builder.setWindowBounds(b),
+        onClosed: () => {
+          builder.setDocked(false);
+          emitBuilder({ kind: 'dock', docked: false });
+        },
+      })
+    : null;
+
+  /** Saral Recorder launch; docked: browser on the left at the saved split, Recorder window right. */
+  const launchRecorder = async (
+    root: string,
+    conn: string,
+    rel: string,
+    opts: BuilderLaunchOptions = {},
+  ): Promise<BuilderStateDto> => {
+    const layout = opts.docked && dock ? await dock.layout() : null;
+    const st = await builder.launch(root, conn, rel, undefined, {
+      ...(opts.replay ? { replay: true } : {}),
+      ...(opts.autoNav !== undefined ? { autoNav: opts.autoNav } : {}),
+      docked: !!layout,
+      ...(layout ? { windowBounds: layout.browser } : {}),
+    });
+    if (layout && dock) {
+      await dock.open();
+      emitBuilder({ kind: 'dock', docked: true });
+    }
+    return st;
+  };
 
   const runs = createRunHost({
     emit: () => undefined,
@@ -96,6 +144,10 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
 
   return {
     'app:getInfo': () => deps.getAppInfo(),
+    'app:focusStudio': () => {
+      deps.focusStudio?.();
+      return null;
+    },
     'app:ping': (message) => `pong: ${message}`,
     'project:recent': () => recent.list(),
     'project:open': (root) => open(root),
@@ -162,6 +214,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       return r;
     },
     'test:create': (root, input) => createTest(root, input),
+    'test:folders': (root) => listTestFolders(root),
+    'test:createFolder': (root, folder) => createTestFolder(root, folder),
     'test:save': (root, rel, test) => saveTest(root, rel, test),
     'doc:open': (root, rel) => docs.open(root, rel),
     'doc:apply': (root, rel, op) => docs.apply(root, rel, op),
@@ -173,7 +227,21 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'doc:restoreDraft': (root, rel) => docs.restoreDraft(root, rel),
     'doc:discardDraft': (root, rel) => docs.discardDraft(root, rel),
     'doc:drafts': (root) => docs.drafts(root),
-    'builder:launch': (root, conn, rel) => builder.launch(root, conn, rel),
+    'builder:launch': (root, conn, rel, opts) => launchRecorder(root, conn, rel, opts),
+    'builder:setAutoNav': (on) => builder.setAutoNav(on),
+    'recorder:dock': async () => {
+      if (!dock) throw new Error('The Docked Recorder needs the Studio app window');
+      const st = builder.setDocked(true);
+      const l = await dock.open();
+      await builder.setWindowBounds(l.browser);
+      emitBuilder({ kind: 'dock', docked: true });
+      return { ...st, docked: true };
+    },
+    'recorder:undock': () => {
+      dock?.close();
+      const st = builder.state();
+      return st ? { ...builder.setDocked(false), docked: false } : null;
+    },
     'builder:state': () => builder.state(),
     'builder:setTest': (rel) => builder.setTest(rel),
     'builder:close': async () => {

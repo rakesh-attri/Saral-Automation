@@ -43,6 +43,8 @@ import type { ExprFunction } from './expr';
 import type { ExecutorRegistry } from './registry';
 import type { StepResult } from './result';
 import { runStep, runSteps } from './runner';
+import { saveBaseline, saveFailureMessage, waitForSaveOutcome, type SaveBaseline } from './save';
+import { peekToasts } from './toasts';
 
 export interface BuilderSessionOptions {
   connection: Connection;
@@ -84,7 +86,6 @@ export interface SavedRecord {
 /** Page change within this time after a recorded click / Add & Run counts as caused by it. */
 const ACTION_WINDOW_MS = 8000;
 const SAVE_BUTTON = /^save(edit)?$/i;
-const RECORD_VIEW = /\/lightning\/r\/(?:(\w+)\/)?([a-zA-Z0-9]{15,18})\/view/;
 
 /** Whether a draft is a Save on a new / edit / clone form (same rule as the ui.action executor). */
 export function isSaveDraft(d: Pick<DraftStep, 'target' | 'pageContext'>): boolean {
@@ -260,7 +261,16 @@ export class BuilderSession {
     });
     if (draft.target.kind !== 'sfButton' && draft.target.kind !== 'sfAction') return;
     this.lastActionAt = Math.max(this.lastActionAt, at);
-    const saved = isSaveDraft(draft) ? this.waitForSavedRecord(page, draft) : null;
+    // The click already happened: the baseline is the page the click was made on.
+    const saved = isSaveDraft(draft)
+      ? peekToasts(page).then((t) =>
+          this.waitForSavedRecord(page, draft, 30_000, {
+            url: capture.url,
+            toasts: t.length,
+            header: /\/lightning\/r\//.test(new URL(capture.url).pathname),
+          }),
+        )
+      : null;
     this.opts.onRecordedClick(draft, saved);
   }
 
@@ -287,29 +297,29 @@ export class BuilderSession {
     return url === c.url ? c : { ...c, url, frameUrl: c.frameUrl === c.url ? url : c.frameUrl };
   }
 
-  /** After a recorded Save: the record page with no form modal open → its id; null on timeout. */
+  /**
+   * After a recorded Save: Save detection (toast, record id in the URL or record header) → the
+   * saved record; null when the save failed (the errors go to `onError`) or timed out.
+   */
   async waitForSavedRecord(
     page: Page,
     draft: Pick<DraftStep, 'pageContext'>,
     timeoutMs = 30_000,
+    base?: SaveBaseline,
   ): Promise<SavedRecord | null> {
-    const before = page.url();
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline && !this.closed && !page.isClosed()) {
-      await new Promise((r) => setTimeout(r, 250));
-      const m = RECORD_VIEW.exec(new URL(page.url()).pathname);
-      if (!m?.[2]) continue;
-      // Edit forms open as a modal over the view page: wait for it to close (URL may not change).
-      if (draft.pageContext.mode === 'edit' && page.url() === before) {
-        const scope = await activeScope(page).catch(() => null);
-        if (!scope || scope.kind === 'modal') continue;
-      }
-      const recordId = m[2];
-      const object = m[1] ?? draft.pageContext.object ?? '';
-      this.ctx.setVar('LastRecordId', recordId);
-      return { object, recordId };
+    const baseline = base ?? (await saveBaseline(page));
+    const out = await waitForSaveOutcome(page, baseline, {
+      mode: draft.pageContext.mode ?? undefined,
+      timeoutMs,
+      stopped: () => this.closed,
+    });
+    if (!out.ok) {
+      if (!this.closed && !page.isClosed()) this.opts.onError?.(saveFailureMessage(out.errors));
+      return null;
     }
-    return null;
+    if (!out.recordId) return null;
+    this.ctx.setVar('LastRecordId', out.recordId);
+    return { object: out.object ?? draft.pageContext.object ?? '', recordId: out.recordId };
   }
 
   // ---- navigation recording -----------------------------------------------------------------

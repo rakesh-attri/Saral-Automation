@@ -1,11 +1,16 @@
-import { assertValue, check, takeToasts, type StepExecutor } from '@saral/engine';
+import {
+  assertValue,
+  check,
+  SAVE_ERRORS,
+  takeToasts,
+  TOAST,
+  type StepExecutor,
+} from '@saral/engine';
 import type { UiPageMessageStep } from '@saral/model';
 import type { Page } from 'playwright';
-import { SAVE_ERRORS } from '../ui-action/execute';
 import { describe, schema } from './schema';
 
-/** Lightning toasts (the notification container in the page corner). */
-export const TOAST = '.forceToastMessage, .slds-notify_toast, .toastMessage';
+export { TOAST };
 const TOAST_CLOSE = 'button[title="Close"], .toastClose, .slds-notify__close button';
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

@@ -41,7 +41,13 @@ export interface RunHostDeps {
   secrets: SecretStore;
   docs: DocumentStore;
   /** The Saral Recorder's open browser, if any: Debug runs in it (debug inside the recorder). */
-  recorderBrowser?: () => { root: string; connection: string; browser: LoggedInBrowser } | null;
+  recorderBrowser?: () => {
+    root: string;
+    connection: string;
+    browser: LoggedInBrowser;
+    /** Runs the test run with the Recorder's recording muted. */
+    whileRunning?: <T>(fn: () => Promise<T>) => Promise<T>;
+  } | null;
   emit: (e: RunEventDto) => void;
   /** Environment for `SARAL_*` run settings (default `process.env`). */
   env?: NodeJS.ProcessEnv;
@@ -113,8 +119,9 @@ export function createRunHost(deps: RunHostDeps) {
       pauseOnFailure: input.debug && input.pauseOnFailure,
       ...(runTo ? { runTo } : {}),
     });
-    // Debug inside the Saral Recorder: its live browser, left open after the run.
-    const rec = input.debug ? deps.recorderBrowser?.() : null;
+    // Debug, or Run test from the Docked Recorder: the Recorder's live browser, left open after
+    // the run, with recording muted while the run drives it.
+    const rec = input.debug || input.inRecorder ? deps.recorderBrowser?.() : null;
     const inRecorder = rec && rec.root === root ? rec : null;
     const run: ActiveRun = {
       id,
@@ -127,23 +134,26 @@ export function createRunHost(deps: RunHostDeps) {
     };
     runs.set(id, run);
     const emit = (e: RunSetEvent) => deps.emit(toDto(id, e));
-    run.done = runTests({
-      projectRoot: root,
-      tests,
-      title: input.title,
-      environment: input.environment,
-      registry: builtinRegistry(),
-      secrets: deps.secrets,
-      control,
-      ...(input.browser ? { browserName: input.browser } : {}),
-      ...(input.headless !== undefined ? { headless: input.headless } : {}),
-      trace: inRecorder ? 'off' : (input.trace ?? 'onFailure'),
-      ...(inRecorder
-        ? { browser: { connection: inRecorder.connection, browser: inRecorder.browser } }
-        : {}),
-      video: input.video ?? 'off',
-      onEvent: emit,
-    })
+    const mute = inRecorder?.whileRunning ?? (<T>(fn: () => Promise<T>) => fn());
+    run.done = mute(() =>
+      runTests({
+        projectRoot: root,
+        tests,
+        title: input.title,
+        environment: input.environment,
+        registry: builtinRegistry(),
+        secrets: deps.secrets,
+        control,
+        ...(input.browser ? { browserName: input.browser } : {}),
+        ...(input.headless !== undefined ? { headless: input.headless } : {}),
+        trace: inRecorder ? 'off' : (input.trace ?? 'onFailure'),
+        ...(inRecorder
+          ? { browser: { connection: inRecorder.connection, browser: inRecorder.browser } }
+          : {}),
+        video: input.video ?? 'off',
+        onEvent: emit,
+      }),
+    )
       .then(async (report) => {
         run.report = report;
         const files = await writeReports(report);

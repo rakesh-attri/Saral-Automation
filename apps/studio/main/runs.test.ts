@@ -36,7 +36,7 @@ async function project() {
   return dir;
 }
 
-function host() {
+function host(extra: Partial<Parameters<typeof createRunHost>[0]> = {}) {
   const events: RunEventDto[] = [];
   const opened: string[] = [];
   const docs = createDocumentStore({ emit: () => undefined });
@@ -45,11 +45,55 @@ function host() {
     docs,
     emit: (e) => events.push(e),
     openPath: async (p) => void opened.push(p),
+    ...extra,
   });
   return { h, events, opened, docs };
 }
 
 const base = { environment: null, debug: false, breakpoints: [], pauseOnFailure: false };
+
+describe('run host: Run test from the Docked Recorder (M12a-1)', () => {
+  it("runs in the Recorder's browser by default with recording muted; Fresh browser does not", async () => {
+    const root = await project();
+    const muted: boolean[] = [];
+    let mutedNow = false;
+    let mutes = 0;
+    const whileRunning = async <T>(fn: () => Promise<T>): Promise<T> => {
+      mutes++;
+      mutedNow = true;
+      try {
+        return await fn();
+      } finally {
+        mutedNow = false;
+      }
+    };
+    const { h, events } = host({
+      recorderBrowser: () => ({
+        root,
+        connection: 'AdminDev',
+        // The Recorder's open browser; these steps never touch the page.
+        browser: { context: { on: () => undefined }, page: { on: () => undefined } } as never,
+        whileRunning,
+      }),
+      emit: (e) => {
+        if (e.kind === 'step') muted.push(mutedNow);
+        events.push(e);
+      },
+    });
+    const tests = ['tests/a/Pass.test.yaml'];
+    const info = await h.start(root, { ...base, tests, title: 'Pass', inRecorder: true });
+    expect(info.inRecorder).toBe('AdminDev');
+    expect((await h.wait(info.runId))?.totals.passed).toBe(1);
+    expect(mutes).toBe(1);
+    expect(muted.length).toBeGreaterThan(0);
+    expect(muted.every(Boolean)).toBe(true);
+
+    const fresh = await h.start(root, { ...base, tests, title: 'Pass', inRecorder: false });
+    expect(fresh.inRecorder).toBeUndefined();
+    await h.wait(fresh.runId);
+    expect(mutes).toBe(1);
+  });
+});
 
 describe('run host (Run view)', () => {
   it('runs a folder, streams events, writes the reports; Rerun failed, history, compare, consolidate', async () => {

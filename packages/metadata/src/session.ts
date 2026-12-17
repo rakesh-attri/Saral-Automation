@@ -48,6 +48,7 @@ export async function requestToken(
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
     body: new URLSearchParams(form).toString(),
+    signal: AbortSignal.timeout(60_000),
   });
   const text = await res.text();
   let body: Record<string, unknown> = {};

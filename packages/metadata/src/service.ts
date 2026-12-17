@@ -261,6 +261,14 @@ export class MetadataService {
     return progress;
   }
 
+  /**
+   * Sync always drops the app list (apps carry no LastModifiedDate); fetch it again right away so
+   * the New Test dialog reads it from the cache. A failure here leaves it to the next read.
+   */
+  private async refetchApps(): Promise<void> {
+    await this.components('app').catch(() => undefined);
+  }
+
   async reload(mode: ReloadMode): Promise<ReloadResult> {
     this.api = null; // every mode starts with a fresh session
     const startedAt = new Date().toISOString();
@@ -272,6 +280,7 @@ export class MetadataService {
       const invalidated = this.cache.cachedObjectNames();
       this.cache.clear();
       await this.listObjects();
+      await this.refetchApps();
       this.cache.setMeta('lastSync', startedAt);
       return { mode, invalidated, components: ['app', 'flexipage', 'lwc', 'aura', 'vf'] };
     }
@@ -303,6 +312,7 @@ export class MetadataService {
     }
     for (const o of byTooling) this.cache.invalidateObject(o);
     for (const k of components) this.cache.invalidateComponents(k);
+    await this.refetchApps();
     this.cache.setMeta('lastSync', startedAt);
     return { mode, invalidated: [...invalidated].sort(), components: [...components] };
   }

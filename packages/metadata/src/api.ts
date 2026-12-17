@@ -28,16 +28,44 @@ interface QueryPage<T> {
   nextRecordsUrl?: string;
 }
 
+/** Default time limit of one metadata request (ms). */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
+/**
+ * Rejects when `p` has not settled within `ms`. A request on a dropped connection can otherwise
+ * stay pending for good, and every later caller de-duplicated onto it waits with it.
+ */
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new ApiError(`${what} timed out after ${Math.round(ms / 1000)} s`)),
+      ms,
+    );
+  });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
+
 /** Wraps a jsforce connection; `request` resolves paths against the instance URL. */
-export function sfApiFromConnection(conn: SfConnection, apiVersion: string): SfApi {
+export function sfApiFromConnection(
+  conn: SfConnection,
+  apiVersion: string,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): SfApi {
   const base = `/services/data/v${apiVersion}`;
   const request = async <T>(url: string): Promise<T> => {
+    const what = `GET ${url.replace(/[?&]q=.*/, '')}`;
     try {
-      return await conn.request<T>({ method: 'GET', url });
+      return await withTimeout(
+        Promise.resolve(conn.request<T>({ method: 'GET', url })),
+        timeoutMs,
+        what,
+      );
     } catch (e) {
+      if (e instanceof ApiError) throw e;
       const err = e as { errorCode?: string; message?: string; statusCode?: number };
       throw new ApiError(
-        `GET ${url.replace(/[?&]q=.*/, '')} failed: ${err.errorCode ?? ''} ${err.message ?? String(e)}`.trim(),
+        `${what} failed: ${err.errorCode ?? ''} ${err.message ?? String(e)}`.trim(),
         err.statusCode,
       );
     }

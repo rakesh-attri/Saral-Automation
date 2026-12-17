@@ -18,6 +18,9 @@ import { LogoMark } from '../components/ui/LogoMark';
  * with Add / Add & Run / Save / Save & Run, Run test and Run from here, all through the same
  * IPC as Studio. Edits land in the same open test document, so both windows stay in step.
  */
+/** *Fresh browser*: Run test opens a new browser instead of driving the Recorder's own. */
+const FRESH_KEY = 'saral.recorderFreshBrowser';
+
 export function RecorderApp() {
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -31,6 +34,7 @@ export function RecorderApp() {
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [varsSeq, setVarsSeq] = useState(0);
   const [run, setRun] = useState<RunState | null>(null);
+  const [fresh, setFresh] = useState(() => localStorage.getItem(FRESH_KEY) === 'true');
 
   useEffect(() => {
     void window.saral
@@ -105,11 +109,14 @@ export function RecorderApp() {
         debug: false,
         breakpoints: [],
         pauseOnFailure: false,
-        inRecorder: true,
+        inRecorder: !fresh,
         ...(fromStepId ? { fromStepId } : {}),
       });
       setRun(newRun(info));
-      setMessage({ text: fromStepId ? 'Running from the selected step…' : 'Running the test…' });
+      const where = fresh ? 'in a fresh browser' : 'in this browser';
+      setMessage({
+        text: `${fromStepId ? 'Running from the selected step' : 'Running the test'} ${where}…`,
+      });
     } catch (e) {
       setMessage({ text: String((e as Error).message ?? e), error: true });
     }
@@ -151,6 +158,21 @@ export function RecorderApp() {
         >
           Run from here
         </button>
+        <label
+          className="check"
+          title="Run in a new browser instead of the Saral Recorder's browser"
+        >
+          <input
+            type="checkbox"
+            checked={fresh}
+            disabled={running}
+            onChange={(e) => {
+              setFresh(e.target.checked);
+              localStorage.setItem(FRESH_KEY, String(e.target.checked));
+            }}
+          />{' '}
+          Fresh browser
+        </label>
         {running && run && (
           <button onClick={() => void window.saral.runStop(run.info.runId)}>Stop</button>
         )}

@@ -322,7 +322,7 @@ export interface RunStartInput {
   pauseOnFailure: boolean;
   trace?: 'off' | 'onFailure' | 'always' | undefined;
   video?: 'off' | 'onFailure' | 'always' | undefined;
-  /** Run in the Saral Recorder's open browser (Docked Recorder *Run test*), not a new one. */
+  /** Run in the Saral Recorder's open browser (Docked Recorder *Run test*, the default there); false: a fresh browser. */
   inRecorder?: boolean | undefined;
   /** Run from step: start at this step (one test only). */
   fromStepId?: string | undefined;

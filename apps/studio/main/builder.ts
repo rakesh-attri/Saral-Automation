@@ -91,6 +91,8 @@ export interface BuilderLike {
   loadParameters?(params: Record<string, VariableValue>): Promise<void>;
   /** Runs the test's first UI Navigate steps through the Engine (optional in fakes). */
   replay?(steps: Step[]): Promise<{ status: string; error?: { message: string } | undefined }[]>;
+  /** Runs `fn` with recording muted (a test run in this browser; optional in fakes). */
+  whileRunning?<T>(fn: () => Promise<T>): Promise<T>;
   /** Docked Recorder: moves the browser window (optional in fakes). */
   setWindowBounds?(b: WindowBounds): Promise<boolean>;
   close(): Promise<void>;
@@ -169,6 +171,14 @@ export function createBuilderHost(deps: BuilderDeps) {
     if (!active) throw new Error('The Saral Recorder is not running');
     return active;
   };
+
+  /** The latest Add: what it was given, the step it created, and whether it has answered. */
+  interface PendingAdd {
+    selectedId: string | null;
+    stepId: string | null;
+    settled: boolean;
+  }
+  let lastAdd: PendingAdd | null = null;
 
   /** Runs file edits one at a time: each reads, edits and saves the test file. */
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
@@ -553,6 +563,8 @@ export function createBuilderHost(deps: BuilderDeps) {
             connection: active.connection,
             // A real session is a BuilderSession, whose browser is a LoggedInBrowser.
             browser: active.session.browser as unknown as LoggedInBrowser,
+            whileRunning: <T>(fn: () => Promise<T>): Promise<T> =>
+              active?.session.whileRunning ? active.session.whileRunning(fn) : fn(),
           }
         : null,
 
@@ -571,6 +583,20 @@ export function createBuilderHost(deps: BuilderDeps) {
 
     /** Add (save) or Add & Run (save, then run through the engine in the Builder browser). */
     add(input: BuilderAddInput): Promise<BuilderAddResult> {
+      // The next step can be submitted while the previous Add & Run still runs: its selection
+      // is then the one the previous add was given, not the step that add creates. Insert it
+      // after that new step, so steps keep the order they were recorded in.
+      const ahead = lastAdd && !lastAdd.settled ? lastAdd : null;
+      const mine: PendingAdd = {
+        selectedId: input.selectedId ?? null,
+        stepId: null,
+        settled: false,
+      };
+      lastAdd = mine;
+      const selectedId =
+        ahead && (input.selectedId ?? null) === ahead.selectedId
+          ? () => ahead.stepId ?? input.selectedId
+          : () => input.selectedId;
       return serial(async (): Promise<BuilderAddResult> => {
         const a = need();
         const r = await docs.edit(a.root, a.relPath, `Add ${describeType('ui.action')}`, (test) => {
@@ -580,7 +606,7 @@ export function createBuilderHost(deps: BuilderDeps) {
           });
           return {
             ...insertStep(test, step, {
-              selectedId: input.selectedId,
+              selectedId: selectedId(),
               pageContext: input.pageContext,
               connection: a.connection,
               wrap: input.wrap,
@@ -590,6 +616,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         });
         const step = r.step;
         a.cursor = r.stepId;
+        mine.stepId = r.stepId;
         if (!input.run) return { test: r.test, stepId: r.stepId, status: 'Added', passed: null };
         const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
@@ -603,6 +630,8 @@ export function createBuilderHost(deps: BuilderDeps) {
         )
           offerSave(r.stepId, r.pageStep.page.object ?? '', out);
         return { test: r.test, stepId: r.stepId, status: done.status, passed };
+      }).finally(() => {
+        mine.settled = true;
       });
     },
 

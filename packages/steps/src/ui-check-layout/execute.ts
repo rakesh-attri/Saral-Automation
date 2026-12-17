@@ -1,17 +1,60 @@
 import { readFile } from 'node:fs/promises';
-import { projectFile, type StepExecutor } from '@saral/engine';
+import { projectFile, type RunContext, type StepExecutor } from '@saral/engine';
+import { matchLightningPage, renderedLightningPages } from '@saral/locators';
 import {
+  baselineFromLightningPage,
   baselineFromMeta,
   compareLayouts,
   LayoutBaselineSchema,
   parseYaml,
   type LayoutBaseline,
+  type PageContext,
   type UiCheckLayoutStep,
 } from '@saral/model';
 import { capturePage, recordPage, recordTypeId } from './read';
 import { describe, schema } from './schema';
 
 const LAYOUT_MODE = { new: 'Create', edit: 'Edit', view: 'View' } as const;
+
+/**
+ * The Lightning record page (Dynamic Forms) to compare with: the step's `lightningPage`, else the
+ * page Lightning rendered, else the current app's page assignment for the object.
+ */
+async function lightningPageName(
+  ctx: RunContext,
+  conn: string,
+  step: UiCheckLayoutStep,
+  pc: PageContext & { object: string },
+): Promise<{ name: string; via: string }> {
+  if (step.lightningPage) return { name: ctx.text(step.lightningPage).trim(), via: 'step' };
+  const meta = await ctx.metadata(conn);
+  const pages = (await meta.components('flexipage')).filter(
+    (c) => !c.subtype || c.subtype === 'RecordPage',
+  );
+  const tags = await renderedLightningPages(await ctx.requirePage()).catch(() => []);
+  const shown = matchLightningPage(
+    tags,
+    pc.object,
+    pages.map((p) => p.name),
+  );
+  if (shown) return { name: shown, via: 'page' };
+  const app = await meta.selectedApp();
+  if (app) {
+    const obj = pc.object.toLowerCase();
+    const rt = pc.recordType ? ctx.text(pc.recordType).toLowerCase() : null;
+    const list = (await meta.pageAssignments(app)).filter(
+      (a) =>
+        a.object.toLowerCase() === obj && !a.profile && (!a.formFactor || a.formFactor === 'Large'),
+    );
+    const hit =
+      (rt && list.find((a) => a.recordType?.toLowerCase().split('.').pop() === rt)) ??
+      list.find((a) => !a.recordType);
+    if (hit) return { name: hit.page, via: `app ${app}` };
+  }
+  throw new Error(
+    `The page shows a Lightning record page (Dynamic Forms) and Saral could not tell which one: set "Lightning page" on the step, or compare with a Layout baseline (Capture Page Layout)`,
+  );
+}
 
 /**
  * Check Page Layout: reads the record page's sections and fields and compares them with the page
@@ -42,14 +85,24 @@ export const uiCheckLayout: StepExecutor<UiCheckLayoutStep> = {
       if (!parsed.success) throw new Error(`${step.variable} does not hold a page layout`);
       expected = parsed.data;
     } else {
-      if (kind === 'dynamicForms')
-        throw new Error(
-          'The page shows a Dynamic Forms Lightning record page, not a page layout: compare it with a Layout baseline (Capture Page Layout, source "file" or "variable")',
+      const meta = await ctx.metadata(conn);
+      if (kind === 'dynamicForms' || step.lightningPage) {
+        const { name, via } = await lightningPageName(ctx, conn, step, pc);
+        const lp = await meta.lightningPage(name);
+        expected = baselineFromLightningPage(
+          lp,
+          await meta.getObject(pc.object),
+          actual.mode,
+          pc.recordType,
         );
-      const rt = await recordTypeId(ctx, conn, pc);
-      const meta = await (await ctx.metadata(conn)).layout(pc.object, LAYOUT_MODE[actual.mode], rt);
-      expected = baselineFromMeta(meta, pc.recordType);
-      from = `the ${pc.object} page layout (${LAYOUT_MODE[actual.mode]})`;
+        from = `the Lightning page ${name}`;
+        ctx.log(`Comparing with the Lightning page ${name} (from the ${via})`);
+      } else {
+        const rt = await recordTypeId(ctx, conn, pc);
+        const layout = await meta.layout(pc.object, LAYOUT_MODE[actual.mode], rt);
+        expected = baselineFromMeta(layout, pc.recordType);
+        from = `the ${pc.object} page layout (${LAYOUT_MODE[actual.mode]})`;
+      }
     }
     if (expected.object !== pc.object)
       throw new Error(`Baseline ${from} is for ${expected.object}, the page shows ${pc.object}`);

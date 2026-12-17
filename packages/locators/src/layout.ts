@@ -120,3 +120,40 @@ export async function readPageLayout(page: Surface, opts: ReadLayoutOptions): Pr
   }
   return { kind, sections: out };
 }
+
+/**
+ * Tag names of the Lightning record pages rendered on the page (Lightning renders a page as
+ * `forcegenerated-flexipage_<page>_<object>__<mode>_js___lmt___<n>`), looked up through shadow
+ * roots. Lower case.
+ */
+export async function renderedLightningPages(page: Surface): Promise<string[]> {
+  return page.evaluate(() => {
+    const tags = new Set<string>();
+    const walk = (root: Document | ShadowRoot) => {
+      for (const el of Array.from(root.querySelectorAll('*'))) {
+        const tag = el.tagName.toLowerCase();
+        if (tag.startsWith('forcegenerated-flexipage_')) tags.add(tag);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    return [...tags];
+  });
+}
+
+/**
+ * Which of the named Lightning pages a rendered page tag belongs to (case-insensitive; the
+ * longest name wins when one name is a prefix of another).
+ */
+export function matchLightningPage(
+  tags: readonly string[],
+  object: string,
+  names: readonly string[],
+): string | null {
+  const obj = object.toLowerCase();
+  const hits = names.filter((n) => {
+    const key = `forcegenerated-flexipage_${n.toLowerCase()}_${obj}__`;
+    return tags.some((t) => t.startsWith(key));
+  });
+  return hits.sort((a, b) => b.length - a.length)[0] ?? null;
+}

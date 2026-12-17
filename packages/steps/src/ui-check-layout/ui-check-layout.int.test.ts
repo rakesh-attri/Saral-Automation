@@ -5,7 +5,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { flattenResults, runTestCase } from '@saral/engine';
 import { MemorySecretStore, type MetadataService } from '@saral/metadata';
-import { TestCaseSchema, type LayoutMeta } from '@saral/model';
+import { TestCaseSchema, type LayoutMeta, type LightningPageMeta } from '@saral/model';
 import { builtinRegistry } from '../index';
 
 // A fake Lightning New Lead form with two sections, built from `order`.
@@ -57,10 +57,60 @@ const LAYOUT: LayoutMeta = {
     },
   ],
 };
+// A fake Dynamic Forms page (Lightning record page) and its metadata.
+const dfItem = (field: string, label: string, required = false) =>
+  `<record_flexipage-record-field><div data-target-selection-name="sfdc:RecordField.Lead.${field}">
+    <label>${required ? '<abbr class="slds-required">*</abbr>' : ''}${label}</label><input></div></record_flexipage-record-field>`;
+const dynamicForms = (order: string[]) => `
+  <forcegenerated-flexipage_lead_df_lead__create_js___lmt___1>
+    <flexipage-field-section2><h3>Lead Details</h3>
+      ${order.map((f) => dfItem(f, f, f === 'Company')).join('')}
+    </flexipage-field-section2>
+  </forcegenerated-flexipage_lead_df_lead__create_js___lmt___1>`;
+const LEAD_DF: LightningPageMeta = {
+  name: 'Lead_DF',
+  object: 'Lead',
+  lastModified: null,
+  sections: [
+    {
+      heading: 'Lead Details',
+      conditional: false,
+      fields: [
+        { field: 'Company', behavior: 'required', conditional: false },
+        { field: 'Phone', behavior: 'none', conditional: false },
+      ],
+    },
+  ],
+};
 const md = {
-  getObject: async () => ({ fields: [], recordTypes: [] }),
+  getObject: async () => ({ apiName: 'Lead', fields: [], recordTypes: [] }),
   layout: async () => LAYOUT,
   field: async () => null,
+  components: async () => [
+    {
+      kind: 'flexipage',
+      id: '0M0a',
+      name: 'Lead_DF',
+      label: 'Lead DF',
+      object: 'Lead',
+      subtype: 'RecordPage',
+      lastModified: null,
+    },
+    {
+      kind: 'flexipage',
+      id: '0M0b',
+      name: 'Lead_Other',
+      label: 'Lead',
+      object: 'Lead',
+      subtype: 'RecordPage',
+      lastModified: null,
+    },
+  ],
+  lightningPage: async (name: string) => {
+    if (name !== 'Lead_DF') throw new Error(`No Lightning page "${name}" in the org`);
+    return LEAD_DF;
+  },
+  selectedApp: async () => null,
 };
 
 let browser: Browser;
@@ -187,5 +237,32 @@ describe('Check / Capture Page Layout', () => {
       },
     ]);
     expect(r?.error?.message).toMatch(/not found \(run Capture Page Layout first\)/);
+  });
+
+  it('Dynamic Forms: compares with the Lightning page the page renders', async () => {
+    body = dynamicForms(['Company', 'Phone']);
+    const [ok] = await run([{ id: 's_1', type: 'ui.checkLayout', waits: fast }]);
+    expect(ok?.error?.message).toBeUndefined();
+    expect(ok?.logs.join('\n')).toContain(
+      'Comparing with the Lightning page Lead_DF (from the page)',
+    );
+
+    body = dynamicForms(['Phone', 'Company']);
+    const [bad] = await run([{ id: 's_1', type: 'ui.checkLayout', waits: fast }]);
+    expect(bad?.status).toBe('failed');
+    expect(bad?.error?.message).toContain('differs from the Lightning page Lead_DF');
+    expect(bad?.error?.message).toContain('Field order in section "Lead Details"');
+  });
+
+  it('Dynamic Forms: the step can name the page; no match and no app assignment explains', async () => {
+    body = dynamicForms(['Company', 'Phone']);
+    const [named] = await run([
+      { id: 's_1', type: 'ui.checkLayout', lightningPage: 'Lead_Other', waits: fast },
+    ]);
+    expect(named?.error?.message).toContain('No Lightning page "Lead_Other"');
+
+    body = dynamicForms(['Company', 'Phone']).replace(/lead_df_lead/g, 'lead_unknown_lead');
+    const [none] = await run([{ id: 's_1', type: 'ui.checkLayout', waits: fast }]);
+    expect(none?.error?.message).toMatch(/could not tell which one: set "Lightning page"/);
   });
 });

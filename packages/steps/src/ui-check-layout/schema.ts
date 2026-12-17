@@ -7,5 +7,7 @@ export const describe = (s: UiCheckLayoutStep): string =>
       ? (s.file ?? 'a baseline file')
       : s.source === 'variable'
         ? (s.variable ?? 'a variable')
-        : 'metadata'
+        : s.lightningPage
+          ? `the Lightning page ${s.lightningPage}`
+          : 'metadata'
   }`;

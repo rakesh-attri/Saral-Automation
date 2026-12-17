@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LayoutMeta } from './schemas/metadata';
+import type { FieldMeta, LayoutMeta, LightningPageMeta } from './schemas/metadata';
 
 /** One field of a Layout baseline. `parts`: the API names of a compound field's parts (Name, Address). */
 export const LayoutBaselineFieldSchema = z.strictObject({
@@ -9,12 +9,16 @@ export const LayoutBaselineFieldSchema = z.strictObject({
   /** null: not known (a view page does not show required markers). */
   required: z.boolean().nullable().optional(),
   readOnly: z.boolean().optional(),
+  /** Shown only when a visibility rule holds: not reported when the page leaves it out. */
+  conditional: z.boolean().optional(),
 });
 export type LayoutBaselineField = z.infer<typeof LayoutBaselineFieldSchema>;
 
 export const LayoutBaselineSectionSchema = z.strictObject({
   heading: z.string(),
   fields: z.array(LayoutBaselineFieldSchema),
+  /** Shown only when a visibility rule holds. */
+  conditional: z.boolean().optional(),
 });
 
 /** Layout baseline: a saved record-page layout (`layouts/**\/*.layout.yaml`). */
@@ -22,8 +26,13 @@ export const LayoutBaselineSchema = z.strictObject({
   object: z.string().min(1),
   mode: z.enum(['new', 'edit', 'view']),
   recordType: z.string().nullable().optional(),
-  /** Where it was read: `page` (Capture Page Layout) or `metadata` (the page layout in the Metadata Cache). */
-  source: z.enum(['page', 'metadata']).optional(),
+  /**
+   * Where it was read: `page` (Capture Page Layout), `metadata` (the page layout in the Metadata
+   * Cache) or `lightningPage` (a Lightning record page's field sections).
+   */
+  source: z.enum(['page', 'metadata', 'lightningPage']).optional(),
+  /** `lightningPage` source: the page's name. */
+  lightningPage: z.string().optional(),
   sections: z.array(LayoutBaselineSectionSchema),
 });
 export type LayoutBaseline = z.infer<typeof LayoutBaselineSchema>;
@@ -69,6 +78,54 @@ export function baselineFromMeta(meta: LayoutMeta, recordType?: string | null): 
   };
 }
 
+/**
+ * A Lightning record page's field sections (Dynamic Forms) as a Layout baseline. Required and
+ * read-only come from the page's own setting, else from the field: required when the field is,
+ * read-only when it cannot be set in this mode. Compound fields (Name, Address) use their parts.
+ */
+export function baselineFromLightningPage(
+  page: LightningPageMeta,
+  object: { apiName: string; fields: readonly FieldMeta[] },
+  mode: LayoutBaseline['mode'],
+  recordType?: string | null,
+): LayoutBaseline {
+  const byName = new Map(object.fields.map((f) => [f.apiName.toLowerCase(), f]));
+  const partsOf = (name: string) =>
+    object.fields.filter(
+      (f) => f.compoundFieldName?.toLowerCase() === name.toLowerCase() && f.apiName !== name,
+    );
+  const editable = (f: FieldMeta) =>
+    !f.calculated && (mode === 'new' ? f.createable : f.updateable);
+  return {
+    object: object.apiName,
+    mode,
+    recordType: recordType ?? null,
+    source: 'lightningPage',
+    lightningPage: page.name,
+    sections: page.sections.map((s) => ({
+      heading: s.heading,
+      ...(s.conditional ? { conditional: true } : {}),
+      fields: s.fields.map((pf): LayoutBaselineField => {
+        const meta = byName.get(pf.field.toLowerCase());
+        const parts = partsOf(pf.field);
+        const all = parts.length ? parts : meta ? [meta] : [];
+        const required =
+          pf.behavior === 'required' || (pf.behavior !== 'readonly' && all.some((f) => f.required));
+        const readOnly =
+          pf.behavior === 'readonly' || (all.length > 0 && !all.some((f) => editable(f)));
+        return {
+          field: meta?.apiName ?? pf.field,
+          ...(meta && meta.label !== meta.apiName ? { label: meta.label } : {}),
+          ...(parts.length ? { parts: parts.map((p) => p.apiName) } : {}),
+          required: mode === 'view' ? null : required && !readOnly,
+          readOnly,
+          ...(pf.conditional ? { conditional: true } : {}),
+        };
+      }),
+    })),
+  };
+}
+
 const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
 
 /** Whether two baseline fields name the same layout item (API name, compound part or label). */
@@ -97,7 +154,12 @@ export function compareLayouts(
   const ignored = (f: LayoutBaselineField) =>
     (opts.ignoreFields ?? []).some((n) => sameLayoutField(f, { field: n, label: n }));
   const strip = (b: LayoutBaseline) =>
-    b.sections.map((s) => ({ heading: s.heading, fields: s.fields.filter((f) => !ignored(f)) }));
+    b.sections.map((s) => ({
+      heading: s.heading,
+      // A section whose fields all depend on visibility rules (or has none) may not render.
+      conditional: !!s.conditional || s.fields.every((f) => f.conditional),
+      fields: s.fields.filter((f) => !ignored(f)),
+    }));
   const exp = strip(expected);
   const act = strip(actual);
   const out: LayoutDifference[] = [];
@@ -105,9 +167,9 @@ export function compareLayouts(
   if (checks.has('sections')) {
     const eh = exp.map((s) => s.heading);
     const ah = act.map((s) => s.heading);
-    for (const h of eh)
-      if (!ah.some((x) => norm(x) === norm(h)))
-        out.push({ check: 'sections', message: `Section ${head(h)} is missing` });
+    for (const s of exp)
+      if (!s.conditional && !ah.some((x) => norm(x) === norm(s.heading)))
+        out.push({ check: 'sections', message: `Section ${head(s.heading)} is missing` });
     for (const h of ah)
       if (!eh.some((x) => norm(x) === norm(h)))
         out.push({ check: 'sections', message: `Extra section ${head(h)}` });
@@ -132,7 +194,7 @@ export function compareLayouts(
     for (const f of s.fields) {
       const hit = find(f);
       if (!hit) {
-        if (checks.has('fieldOrder'))
+        if (checks.has('fieldOrder') && !f.conditional && !s.conditional)
           out.push({
             check: 'fieldOrder',
             message: `Field ${show(f)} is missing (expected in section ${head(s.heading)})`,

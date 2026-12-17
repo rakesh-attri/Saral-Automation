@@ -7,8 +7,10 @@ import {
   type FieldMeta,
   type LayoutMeta,
   type LayoutMode,
+  type LightningPageMeta,
   type ObjectMeta,
   type ObjectSummary,
+  type PageAssignment,
   type PicklistMeta,
   type ReloadMode,
   type Step,
@@ -25,6 +27,7 @@ import {
   fetchObjectInfo,
   fetchPicklists,
 } from './fetchers';
+import { fetchLightningPage, fetchPageAssignments } from './lightningPage';
 
 export interface WarmUpProgress {
   done: number;
@@ -158,6 +161,37 @@ export class MetadataService {
       this.cache.putComponents(kind, list);
       return list;
     });
+  }
+
+  /** A Lightning record page's field sections (Tooling `FlexiPage.Metadata`). */
+  async lightningPage(name: string): Promise<LightningPageMeta> {
+    const hit = this.cache.lightningPage(name);
+    if (hit) return hit;
+    return this.once(`lp:${name.toLowerCase()}`, async () => {
+      const p = await fetchLightningPage(await this.conn(), name);
+      this.cache.putLightningPage(p);
+      return p;
+    });
+  }
+
+  /** A Lightning app's record page assignments (Tooling `CustomApplication.Metadata`). */
+  async pageAssignments(app: string): Promise<PageAssignment[]> {
+    const hit = this.cache.pageAssignments(app);
+    if (hit) return hit;
+    return this.once(`pa:${app.toLowerCase()}`, async () => {
+      const list = await fetchPageAssignments(await this.conn(), app);
+      this.cache.putPageAssignments(app, list);
+      return list;
+    });
+  }
+
+  /** Developer name of the Lightning app the user is in (UI API; not cached: it follows the user). */
+  async selectedApp(): Promise<string | null> {
+    const api = await this.conn();
+    const r = await api
+      .get<{ developerName?: string }>('/ui-api/apps/selected?formFactor=Large')
+      .catch(() => null);
+    return r?.developerName ?? null;
   }
 
   search(q: string): SearchHit[] {

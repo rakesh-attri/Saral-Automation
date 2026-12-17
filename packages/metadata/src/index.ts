@@ -52,6 +52,7 @@ export async function deleteSecrets(c: Connection, secrets: SecretStore): Promis
 
 export * from './api';
 export * from './fetchers';
+export * from './lightningPage';
 export * from './cache';
 export * from './service';
 

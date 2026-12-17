@@ -5,7 +5,9 @@ import {
   ActionMetaSchema,
   ComponentMetaSchema,
   LayoutMetaSchema,
+  LightningPageMetaSchema,
   ObjectMetaSchema,
+  PageAssignmentSchema,
   ObjectSummarySchema,
   PicklistMetaSchema,
   type ActionMeta,
@@ -13,14 +15,17 @@ import {
   type ComponentMeta,
   type LayoutMeta,
   type LayoutMode,
+  type LightningPageMeta,
   type ObjectMeta,
   type ObjectSummary,
+  type PageAssignment,
   type PicklistMeta,
 } from '@saral/model';
 import type { z } from 'zod';
 
 // 2: labels are stored decoded (the UI API sends them HTML-escaped).
-const SCHEMA_VERSION = '2';
+// 3: fields carry `compoundFieldName` (Check Page Layout on Lightning record pages).
+const SCHEMA_VERSION = '3';
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -48,6 +53,10 @@ CREATE TABLE IF NOT EXISTS components (
   kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, label TEXT NOT NULL,
   last_modified TEXT, json TEXT NOT NULL, PRIMARY KEY (kind, id));
 CREATE TABLE IF NOT EXISTS component_sets (kind TEXT PRIMARY KEY, fetched_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS lightning_pages (
+  name TEXT PRIMARY KEY COLLATE NOCASE, fetched_at TEXT NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS page_assignments (
+  app TEXT PRIMARY KEY COLLATE NOCASE, fetched_at TEXT NOT NULL, json TEXT NOT NULL);
 `;
 
 export interface CacheOptions {
@@ -229,6 +238,30 @@ export class MetadataCache {
     ).map((r) => parse(ComponentMetaSchema, r.json));
   }
 
+  // ---- Lightning record pages and app page assignments ----
+  putLightningPage(page: LightningPageMeta): void {
+    const v = LightningPageMetaSchema.parse(page);
+    this.db
+      .prepare('INSERT OR REPLACE INTO lightning_pages (name, fetched_at, json) VALUES (?, ?, ?)')
+      .run(v.name, now(), JSON.stringify(v));
+  }
+  lightningPage(name: string): LightningPageMeta | null {
+    const r = this.db.prepare('SELECT json FROM lightning_pages WHERE name = ?').get(name) as
+      { json: string } | undefined;
+    return r ? parse(LightningPageMetaSchema, r.json) : null;
+  }
+  putPageAssignments(app: string, list: PageAssignment[]): void {
+    const v = list.map((a) => PageAssignmentSchema.parse(a));
+    this.db
+      .prepare('INSERT OR REPLACE INTO page_assignments (app, fetched_at, json) VALUES (?, ?, ?)')
+      .run(app, now(), JSON.stringify(v));
+  }
+  pageAssignments(app: string): PageAssignment[] | null {
+    const r = this.db.prepare('SELECT json FROM page_assignments WHERE app = ?').get(app) as
+      { json: string } | undefined;
+    return r ? (JSON.parse(r.json) as unknown[]).map((a) => PageAssignmentSchema.parse(a)) : null;
+  }
+
   // ---- search ----
   /** Case-insensitive substring search over cached object and field labels / API names. */
   search(q: string, limit = 200): SearchHit[] {
@@ -286,10 +319,12 @@ export class MetadataCache {
   }
   invalidateComponents(kind: ComponentKind): void {
     this.db.prepare('DELETE FROM component_sets WHERE kind = ?').run(kind);
+    if (kind === 'flexipage') this.db.exec('DELETE FROM lightning_pages;');
+    if (kind === 'app') this.db.exec('DELETE FROM page_assignments;');
   }
   clear(): void {
     this.db.exec(
-      "DELETE FROM objects; DELETE FROM object_info; DELETE FROM fields; DELETE FROM record_types; DELETE FROM picklists; DELETE FROM picklist_sets; DELETE FROM layouts; DELETE FROM actions; DELETE FROM components; DELETE FROM component_sets; DELETE FROM meta WHERE key <> 'schemaVersion';",
+      "DELETE FROM objects; DELETE FROM object_info; DELETE FROM fields; DELETE FROM record_types; DELETE FROM picklists; DELETE FROM picklist_sets; DELETE FROM layouts; DELETE FROM actions; DELETE FROM components; DELETE FROM component_sets; DELETE FROM lightning_pages; DELETE FROM page_assignments; DELETE FROM meta WHERE key <> 'schemaVersion';",
     );
   }
 }

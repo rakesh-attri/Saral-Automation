@@ -141,6 +141,8 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Check Page Layout** | `type: ui.checkLayout`, `source: metadata \| file \| variable`, `checks`, `ignoreFields` | UI step that reads the record page's sections and fields (order, required, read-only) and compares them with the layout in the Metadata Cache, a Layout baseline file or a variable. Every difference is listed in the step error and output (M13a). |
 | **Capture Page Layout** | `type: ui.captureLayout`, `file` | UI step that reads the record page's sections and fields and saves them as a Layout baseline file and/or (with `saveTo`) a variable (M13a). |
 | **Layout baseline** | `layouts/**/*.layout.yaml`, `LayoutBaselineSchema` | A saved record-page layout: object, mode, record type, and per section the fields in order with required and read-only (M13a). |
+| **Lightning record page** | `LightningPageMeta`, `MetadataService.lightningPage(name)`, step key `lightningPage` | A record page built in the Lightning App Builder (a Salesforce FlexiPage). Its field sections (Dynamic Forms) are read from metadata so Check Page Layout's `metadata` source works on such pages. Which page applies is read from the page itself, else from the app's page assignment; `lightningPage` names it explicitly (M13a). |
+| **Check page layout (Recorder)** | Recorder right-click item `checkLayout` | Right-click on a record page in the Saral Recorder drafts a Check Page Layout step (`source: metadata`) for that page, ready for Add or Add & Run (M13a). |
 
 ## Connections, environments and browsers
 

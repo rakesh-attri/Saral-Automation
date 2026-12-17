@@ -77,6 +77,33 @@ describe('navigation proposals', () => {
     expect(go('/lightning/r/Lead/00Q000000000002AAA/view', view)).not.toBeNull();
   });
 
+  it('records no page step for the landing page of an app just opened', () => {
+    const list = { ...at('/lightning/o/Lead/list'), app: 'Sales' };
+    // Go To app (replayed or run) or the user reopening the same app: the landing page is skipped.
+    expect(go('/lightning/page/home', list, { appOpened: true, causedByAction: true })).toBeNull();
+    expect(
+      go('/lightning/page/home', list, { appOpened: true, app: { name: 'Sales', label: 'Sales' } }),
+    ).toBeNull();
+    expect(go('/lightning/o/Lead/home', list, { appOpened: true })).toBeNull();
+    // Still on the app URL itself: nothing either.
+    expect(go('/lightning/app/standard__LightningSales', list, { appOpened: true })).toBeNull();
+    // The user opened another app: Go To app, not a Page Context for its home page.
+    const p = go('/lightning/page/home', list, {
+      appOpened: true,
+      app: { name: 'Service', label: 'Service' },
+    });
+    expect(p).toMatchObject({ kind: 'navigate', to: { kind: 'app', app: 'Service' } });
+    const fresh = at('/lightning/page/home');
+    expect(
+      go('/lightning/page/home', fresh, {
+        appOpened: true,
+        app: { name: 'Sales', label: 'Sales' },
+      }),
+    ).toMatchObject({ kind: 'navigate', to: { kind: 'app', app: 'Sales' } });
+    // Without an app open, going home is still a page change.
+    expect(go('/lightning/page/home', list)).toMatchObject({ kind: 'pageContext' });
+  });
+
   it('proposes an app switch', () => {
     const prev = { ...at('/lightning/page/home'), app: 'Sales' };
     expect(

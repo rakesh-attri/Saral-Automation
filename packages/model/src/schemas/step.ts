@@ -475,6 +475,14 @@ export const UiCheckLayoutStepSchema = z.strictObject({
   type: z.literal('ui.checkLayout'),
   /** `metadata`: the page layout in the Metadata Cache; `file`: a Layout baseline file; `variable`: a baseline in a variable. */
   source: z.enum(['metadata', 'file', 'variable']).default('metadata'),
+  /**
+   * `source: metadata` on a Lightning record page (Dynamic Forms): the page's name. Default: the
+   * page shown, else the app's page assignment.
+   */
+  lightningPage: z
+    .string()
+    .meta({ title: 'Lightning page', placeholder: 'Lead_Record_Page' })
+    .optional(),
   /** Project path of the Layout baseline (expression), for `source: file`. */
   file: z
     .string()

@@ -143,6 +143,67 @@ describe('Saral Recorder launch (M13a)', () => {
   });
 });
 
+describe('Recorder right-click "Check page layout" (M13a)', () => {
+  it('adds a Check Page Layout step in the record page context and runs it', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const session = fakeSession([]);
+    let opts: BuilderSessionOptions | undefined;
+    const docs = createDocumentStore({ emit: () => undefined });
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs,
+      emit: (e) => events.push(e),
+      start: async (o) => {
+        opts = o;
+        return session;
+      },
+    });
+    const rel = await createTest(root, {
+      name: 'Layout',
+      folder: 'lead',
+      connection: 'AdminDev',
+      startPage: { object: 'Lead', kind: 'new' },
+    });
+    await host.launch(root, 'AdminDev', rel);
+    const draft = {
+      action: 'checkLayout',
+      pageContext: { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null },
+    } as never;
+    opts?.onDraft(draft, {} as never);
+    await vi.waitFor(() =>
+      expect(
+        events.some((e) => e.kind === 'status' && e.message === 'Check Page Layout passed'),
+      ).toBe(true),
+    );
+    const t = await docs.read(root, rel);
+    const page = t.steps.find((s) => s.type === 'ui.pageContext');
+    expect(page && 'steps' in page ? page.steps.map((s) => s.type) : []).toEqual([
+      'ui.checkLayout',
+    ]);
+    expect(session.doStep).toHaveBeenCalledTimes(1);
+    expect(events.some((e) => e.kind === 'draft')).toBe(false);
+    expect(events.find((e) => e.kind === 'recorded')).toMatchObject({
+      status: 'Added Check Page Layout (Lead)',
+    });
+
+    // Not a record page: nothing is added.
+    opts?.onDraft(
+      { action: 'checkLayout', pageContext: { kind: 'sfList', object: 'Lead' } } as never,
+      {} as never,
+    );
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (e) => e.kind === 'status' && e.error && /works on a record page/.test(e.message),
+        ),
+      ).toBe(true),
+    );
+  });
+});
+
 describe('Docked Recorder geometry and split', () => {
   const work: Rect = { x: 0, y: 40, width: 1920, height: 1000 };
 

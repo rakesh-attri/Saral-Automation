@@ -6,7 +6,7 @@ export interface Variant {
   restore: MetadataFiles;
 }
 export const VARIANTS: Record<
-  'move-field' | 'rename-section' | 'relabel-field' | 'record-type',
+  'move-field' | 'df-move-field' | 'rename-section' | 'relabel-field' | 'record-type',
   () => Variant
 >;
 export function deploy(files: MetadataFiles, label: string, alias?: string): void;

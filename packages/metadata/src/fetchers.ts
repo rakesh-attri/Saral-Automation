@@ -50,6 +50,7 @@ interface RawField {
   relationshipName?: string | null;
   controllerName?: string | null;
   inlineHelpText?: string | null;
+  compoundFieldName?: string | null;
 }
 
 export interface RawObjectInfo {
@@ -155,6 +156,7 @@ function normalizeField(f: RawField): FieldMeta {
     relationshipName: f.relationshipName ?? null,
     controllerName: f.controllerName ?? null,
     inlineHelpText: plain(f.inlineHelpText) ?? null,
+    ...(f.compoundFieldName ? { compoundFieldName: f.compoundFieldName } : {}),
   });
 }
 

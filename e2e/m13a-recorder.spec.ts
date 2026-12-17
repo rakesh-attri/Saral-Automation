@@ -12,8 +12,9 @@ import { launchStudio, type Studio } from './studio/studio';
  * M13a Studio flows against the Dev org: Getting started and Connect to Salesforce, the New Test
  * dialog (app Sales, start page Lead · New), the Docked Recorder (browser left, Recorder right,
  * saved split, undock / dock), recording Last Name / Company / Status + an assertion on Status,
- * Run test from the Docked Recorder, delete a step and run again, Run from here, and Capture
- * Page Layout added from the Step Library.
+ * Run test from the Docked Recorder, delete a step and run again, Run from here, Capture
+ * Page Layout added from the Step Library, and right-click "Check page layout" on the Sales app's
+ * Dynamic Forms Lead page (checked against the Lightning page's metadata).
  */
 const conn = connectionFromEnv();
 const alias = process.env['SARAL_SF_CLI_ALIAS'];
@@ -358,4 +359,48 @@ test('M13A-LAY1 Capture Page Layout from the Step Library, run from that step', 
   const baseline = await readFile(join(project(), 'layouts', 'Lead.layout.yaml'), 'utf8');
   expect(baseline).toContain('object: Lead');
   expect(baseline).toContain('field: Company');
+});
+
+test('M13A-LAY3 open the Sales app (no landing Page Context recorded), right-click Check page layout on New Lead: added and passes', async () => {
+  test.setTimeout(300_000);
+  // The run above ended on the saved Lead (and may be in another app): open New Lead in the Sales
+  // app, which shows the Dynamic Forms page Lead_Dynamic_Forms.
+  const origin = new URL(p.url()).origin;
+  await p.goto(`${origin}/lightning/app/standard__LightningSales`, {
+    waitUntil: 'domcontentloaded',
+  });
+  await expect(p.locator('one-app-nav-bar')).toBeVisible({ timeout: 60_000 });
+  // Opening an app records no Page Context for its landing (home) page.
+  await expect.poll(() => p.url(), { timeout: 60_000 }).not.toContain('/lightning/app/');
+  await p.waitForTimeout(3000);
+  const homeStep = steps()
+    .getByRole('treeitem')
+    .filter({ hasText: /Page context: (sfHome|Home)/ });
+  await expect(homeStep).toHaveCount(0);
+  const newLead = steps()
+    .getByRole('treeitem')
+    .filter({ hasText: /^Navigate: new Lead/ });
+  const before = await newLead.count();
+  await p.goto(`${origin}/lightning/o/Lead/new`, { waitUntil: 'domcontentloaded' });
+  // Going on from there is still recorded (Auto page steps).
+  await expect(newLead).toHaveCount(before + 1, { timeout: 30_000 });
+  const company = (await scope()).getByLabel('Company');
+  await expect(company).toBeVisible({ timeout: 60_000 });
+  await company.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(500);
+  await recordViaMenu(company, 'checkLayout');
+  await expect(steps()).toContainText(/Check Page Layout/, { timeout: 30_000 });
+  // Builder status events show in the Docked Recorder's status line (above the panel).
+  await expect(
+    rw.getByRole('status').filter({ hasText: 'Check Page Layout passed' }).first(),
+  ).toBeVisible({ timeout: 120_000 });
+  await rw
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  await expect
+    .poll(() => readFile(testFile(), 'utf8'), { timeout: 15_000 })
+    .toContain('type: ui.checkLayout');
+  await expect(homeStep).toHaveCount(0);
+  expect(await readFile(testFile(), 'utf8')).not.toContain('kind: sfHome');
 });

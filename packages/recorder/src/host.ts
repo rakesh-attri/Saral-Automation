@@ -9,6 +9,7 @@ export type WarningHandler = (message: string) => void;
 const MENU_LABEL: Record<MenuAction, string> = {
   addStep: 'Add to test',
   addAssertion: 'Add assertion',
+  checkLayout: 'Check page layout',
   refreshLocators: 'Refresh locators',
   inspect: 'Inspect',
 };

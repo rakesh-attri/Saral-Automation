@@ -7,6 +7,7 @@ import { z } from 'zod';
 export const CaptureActionSchema = z.enum([
   'addStep',
   'addAssertion',
+  'checkLayout',
   'refreshLocators',
   'inspect',
   'click',

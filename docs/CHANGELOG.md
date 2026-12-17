@@ -296,4 +296,16 @@
   - Full `pnpm e2e` (serial org project): 62 passed, 4 skipped (opt-in), 0 failed. Existing Studio flows untick *Docked Recorder*.
   - Robustness: 4 of 4 variants pass.
 - **Checks**: `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (103 files, 505 tests), `pnpm test:integration` (17 files, 90 tests).
-- **Not done**: no right-click *Check page layout* in the browser (use the Step Library). Layout baselines are YAML, not spreadsheets, and carry no field permissions (F139 / F140 partial).
+- **Not done**: Layout baselines are YAML, not spreadsheets, and carry no field permissions (F139 / F140 partial).
+
+### M13a follow-up — Check Page Layout on Dynamic Forms pages, right-click Check page layout (2026-12-17)
+
+- **Lightning record pages in metadata**: `MetadataService.lightningPage(name)` reads a FlexiPage's field sections through Tooling `FlexiPage.Metadata`. It goes through template regions, tabs, field sections and columns in page order. Each field keeps its `uiBehavior` (required / read-only) and whether a visibility rule applies. `pageAssignments(app)` reads an app's record page assignments (`CustomApplication.Metadata`). Both are cached in the Metadata Cache and cleared when Sync finds changed Lightning pages or apps. Fields now carry `compoundFieldName` (cache schema 3), so Name and Address map to their parts.
+- **Check Page Layout, `source: metadata`, on a Dynamic Forms page** compares with that Lightning record page instead of failing. Which page applies is taken from the page, where Lightning renders it as `forcegenerated-flexipage_<page>_<object>__…`. Failing that, it uses the current app's assignment for the object. The new step option `lightningPage` names a page explicitly. Fields and sections that depend on visibility rules are not reported when the page leaves them out.
+- **Saral Recorder**: the right-click menu has *Check page layout*. On a record page it adds a Check Page Layout step (`source: metadata`) inside the page's Page Context at the cursor and runs it. The status line shows passed, or failed with the differences. On other pages it says it needs a record page.
+- **Auto page steps after opening an app**: opening an app goes through `/lightning/app/…` and redirects to the app's landing page. Whether the user opens it or a Go To app step runs, that landing page is no longer recorded as a Page Context. A switch to another app the user makes is recorded as Go To app. Page steps follow only when the user acts on that page or goes on from it. Before, the Recorder could add a stray "Page context: sfHome".
+- **Fixture**: deploy variant `df-move-field` (Phone moves to "More Details" on `Lead_Dynamic_Forms`). The robustness runner skips `df-*` variants by default.
+- **e2e** against saral-dev:
+  - `m13a-layout` 2/2: the new case runs Sales app New Lead, where the metadata check compares with Lead_Dynamic_Forms found from the page and passes. After `df-move-field` the captured baseline fails on Phone and the metadata check still passes; the page is restored afterwards.
+  - `m13a-recorder` 7/7: the new case M13A-LAY3 opens the Sales app (asserting no landing Page Context is recorded, while going on to New Lead still is), then right-clicks Company on New Lead, picks *Check page layout*, and the step is added and passes.
+- **Checks**: `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (105 files, 515 tests), `pnpm test:integration` (17 files, 92 tests).

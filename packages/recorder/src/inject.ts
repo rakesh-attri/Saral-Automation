@@ -34,6 +34,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   const MENU: RecorderMenuItem[] = [
     { action: 'addStep', label: 'Add to test' },
     { action: 'addAssertion', label: 'Add assertion' },
+    { action: 'checkLayout', label: 'Check page layout' },
     { action: 'refreshLocators', label: 'Refresh locators' },
     { action: 'inspect', label: 'Inspect' },
   ];

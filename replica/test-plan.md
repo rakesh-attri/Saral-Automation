@@ -64,13 +64,15 @@ Every case also checks that the Studio window logs no console errors.
 
 ## M13a cases (Saral Recorder UX, layout steps)
 
-| ID         | Flow | Case                                                                                                                                                           | Kind  | Where  |
-| ---------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------ |
-| M13A-HELP1 | F01  | Welcome shows Getting started (Connect → Sync Metadata → New Test → Record → Run); a new project shows Connect to Salesforce → Connections                     | happy | Studio |
-| M13A-NT1   | F01  | New Test: New folder, app Sales, start page Lead · New, docked → browser logged in, in Sales, on New Lead; tree: Connect, Go To app, Go To New Lead            | happy | Studio |
-| M13A-DK1   | F02  | Docked Recorder right of the browser; drag the split → browser follows, split saved; Undock → panel in Studio; Dock Recorder → window back                     | happy | Studio |
-| M13A-REC1  | F02  | Record Last Name, Company, Status and an assertion on Status, Save (Save detection) → YAML semantic, app LightningSales                                        | happy | Studio |
-| M13A-RUN1  | F03  | Run test from the Docked Recorder → passed; delete the assertion, run again → passed; Run from here (Company) → passed                                         | happy | Studio |
-| M13A-LAY1  | F02  | Step Library → Capture Page Layout after Company; Run from here → baseline file written                                                                        | happy | Studio |
-| M13A-LAY2  | —    | Check Page Layout on New Lead vs metadata and a captured baseline → passed; fixture move-field deployed → baseline check fails on Phone, metadata check passes | edge  | Engine |
-| M13A-SAVE1 | —    | Save detection: toast before redirect, header without URL change, URL, field error with label, page error, timeout                                             | edge  | Unit   |
+| ID         | Flow | Case                                                                                                                                                                                           | Kind  | Where  |
+| ---------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------ |
+| M13A-HELP1 | F01  | Welcome shows Getting started (Connect → Sync Metadata → New Test → Record → Run); a new project shows Connect to Salesforce → Connections                                                     | happy | Studio |
+| M13A-NT1   | F01  | New Test: New folder, app Sales, start page Lead · New, docked → browser logged in, in Sales, on New Lead; tree: Connect, Go To app, Go To New Lead                                            | happy | Studio |
+| M13A-DK1   | F02  | Docked Recorder right of the browser; drag the split → browser follows, split saved; Undock → panel in Studio; Dock Recorder → window back                                                     | happy | Studio |
+| M13A-REC1  | F02  | Record Last Name, Company, Status and an assertion on Status, Save (Save detection) → YAML semantic, app LightningSales                                                                        | happy | Studio |
+| M13A-RUN1  | F03  | Run test from the Docked Recorder → passed; delete the assertion, run again → passed; Run from here (Company) → passed                                                                         | happy | Studio |
+| M13A-LAY1  | F02  | Step Library → Capture Page Layout after Company; Run from here → baseline file written                                                                                                        | happy | Studio |
+| M13A-LAY2  | —    | Check Page Layout on New Lead vs metadata and a captured baseline → passed; fixture move-field deployed → baseline check fails on Phone, metadata check passes                                 | edge  | Engine |
+| M13A-LAY3  | F02  | Right-click Company on the Sales app's Dynamic Forms New Lead → Check page layout → step added in the Page Context, runs and passes against Lead_Dynamic_Forms                                 | happy | Studio |
+| M13A-LAY4  | —    | Sales app New Lead: Check Page Layout (metadata) compares with Lead_Dynamic_Forms (found from the page) → passed; fixture df-move-field → baseline check fails on Phone, metadata check passes | edge  | Engine |
+| M13A-SAVE1 | —    | Save detection: toast before redirect, header without URL change, URL, field error with label, page error, timeout                                                                             | edge  | Unit   |

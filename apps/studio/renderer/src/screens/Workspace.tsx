@@ -489,6 +489,19 @@ export function Workspace({ project, onClose, onReload }: Props) {
             </button>
           </>
         )}
+        {builder && !docked && (
+          <button
+            title="Browser on the left, Recorder window on the right"
+            onClick={() =>
+              void window.saral
+                .dockRecorder()
+                .then(setBuilder)
+                .catch((e: unknown) => setMessage({ text: String(e), error: true }))
+            }
+          >
+            Dock Recorder
+          </button>
+        )}
         {kind === 'plan' && selected && (
           <button onClick={() => void runPlan(selected)}>Run plan</button>
         )}

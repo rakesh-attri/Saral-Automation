@@ -187,8 +187,8 @@ describe('Docked Recorder geometry and split', () => {
     await dock.open();
     expect(dock.isOpen()).toBe(true);
     bounds = { x: 960, y: 40, width: 960, height: 1000 };
-    handlers['resized']?.();
-    expect(moved.at(-1)).toEqual({ x: 0, y: 40, width: 960, height: 1000 });
+    handlers['resize']?.();
+    await vi.waitFor(() => expect(moved.at(-1)).toEqual({ x: 0, y: 40, width: 960, height: 1000 }));
     await vi.waitFor(async () =>
       expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ recorderSplit: 0.5 }),
     );

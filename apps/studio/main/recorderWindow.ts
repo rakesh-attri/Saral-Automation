@@ -39,7 +39,7 @@ export function splitOf(work: Rect, recorder: Rect): number {
 export interface DockWindow {
   getBounds(): Rect;
   setBounds(r: Rect): void;
-  on(event: 'resized' | 'moved' | 'closed', cb: () => void): unknown;
+  on(event: 'resize' | 'move' | 'closed', cb: () => void): unknown;
   close(): void;
   focus(): void;
   isDestroyed(): boolean;
@@ -101,16 +101,21 @@ export function createRecorderDock(deps: RecorderDockDeps) {
       }
       const w = deps.createWindow(l.recorder);
       win = w;
+      // Debounced: Electron fires resize / move many times while the edge is dragged.
+      let moveTimer: ReturnType<typeof setTimeout> | null = null;
       const onUserResize = () => {
-        if (w.isDestroyed()) return;
-        const work = deps.workArea();
-        const split = splitOf(work, w.getBounds());
-        deps.onBrowserBounds(dockLayout(work, split).browser);
-        if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => void saveSplit(split).catch(() => undefined), 300);
+        if (moveTimer) clearTimeout(moveTimer);
+        moveTimer = setTimeout(() => {
+          if (w.isDestroyed()) return;
+          const work = deps.workArea();
+          const split = splitOf(work, w.getBounds());
+          deps.onBrowserBounds(dockLayout(work, split).browser);
+          if (saveTimer) clearTimeout(saveTimer);
+          saveTimer = setTimeout(() => void saveSplit(split).catch(() => undefined), 100);
+        }, 200);
       };
-      w.on('resized', onUserResize);
-      w.on('moved', onUserResize);
+      w.on('resize', onUserResize);
+      w.on('move', onUserResize);
       w.on('closed', () => {
         if (win === w) win = null;
         deps.onClosed();

@@ -251,8 +251,9 @@ export function insertStep(test: TestCase, step: Step, opts: InsertOptions): Ins
 
 /**
  * Run from step: the test with every step before `stepId` left out, except the top-level UI
- * Connect steps (a run needs its sessions). Along the path to the step, earlier siblings are
- * dropped and the containers that hold it are kept (a UI Page Context still checks its page).
+ * Connect steps (a run needs its sessions) and the last top-level UI Navigate before it (so the
+ * browser is on the page). Along the path to the step, earlier siblings are dropped and the
+ * containers that hold it are kept (a UI Page Context still checks its page).
  */
 export function testFromStep(test: TestCase, stepId: string): TestCase {
   const trim = (steps: Step[], top: boolean): Step[] | null => {
@@ -271,8 +272,12 @@ export function testFromStep(test: TestCase, stepId: string): TestCase {
     }
     return null;
   };
-  const keepBefore = (before: Step[], top: boolean): Step[] =>
-    top ? before.filter((s): boolean => s.type === 'ui.connect') : [];
+  // Top level: the UI Connect steps, and the last UI Navigate so the browser is on the page.
+  const keepBefore = (before: Step[], top: boolean): Step[] => {
+    if (!top) return [];
+    const lastNav = [...before].reverse().find((s) => s.type === 'ui.navigate');
+    return before.filter((s): boolean => s.type === 'ui.connect' || s === lastNav);
+  };
   const steps = trim(test.steps, true);
   if (!steps) throw new Error(`Step ${stepId} is not in test "${test.name}"`);
   return { ...test, steps };

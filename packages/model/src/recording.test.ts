@@ -43,11 +43,12 @@ describe('testFromStep', () => {
     ],
   });
 
-  it('keeps UI Connect, the containers on the path and the steps from the chosen one', () => {
+  it('keeps UI Connect, the last Go To, the containers on the path and the steps from the chosen one', () => {
     const t = testFromStep(test, 's_2');
-    expect(t.steps.map((s) => s.id)).toEqual(['s_c', 's_p', 's_z']);
-    const pc = t.steps[1];
-    expect(pc && 'steps' in pc ? pc.steps.map((s) => s.id) : []).toEqual(['s_2', 's_3']);
+    expect(t.steps.map((s) => s.id)).toEqual(['s_c', 's_n', 's_p', 's_z']);
+    const pcAt = t.steps[2];
+    expect(pcAt && 'steps' in pcAt ? pcAt.steps.map((s) => s.id) : []).toEqual(['s_2', 's_3']);
+    expect(testFromStep(test, 's_z').steps.map((s) => s.id)).toEqual(['s_c', 's_n', 's_z']);
     expect(testFromStep(test, 's_n').steps.map((s) => s.id)).toEqual(['s_c', 's_n', 's_p', 's_z']);
     expect(() => testFromStep(test, 's_x')).toThrow(/not in test/);
   });

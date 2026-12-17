@@ -1,4 +1,11 @@
-import { isContainer, type PageContext, type Step, type UiPageContextStep } from './schemas/step';
+import { z } from 'zod';
+import {
+  isContainer,
+  UiNavigateStepSchema,
+  type PageContext,
+  type Step,
+  type UiPageContextStep,
+} from './schemas/step';
 import type { TestCase } from './schemas/testCase';
 
 /** All step ids in the tree. */
@@ -102,6 +109,43 @@ export function ensureConnect(
   return { test: next, added: true, stepId: step.id };
 }
 
+/** Start page of a New Test: an object's New form, list view or a record. */
+export const StartPageSchema = z.strictObject({
+  object: z.string().regex(/^[A-Za-z]\w*$/),
+  kind: z.enum(['new', 'list', 'record']),
+  /** Record id (expression) for `record`. */
+  recordId: z.string().min(1).optional(),
+});
+export type StartPage = z.infer<typeof StartPageSchema>;
+
+/**
+ * The first steps of a new test: UI Connect, then UI Navigate to the app and to the start page
+ * when given. The Saral Recorder replays the UI Navigate steps when it launches, so the browser
+ * opens where the test starts.
+ */
+export function seedRecording(
+  test: TestCase,
+  connection: string,
+  opts: { app?: string | null; startPage?: StartPage | null } = {},
+): TestCase {
+  let next = ensureConnect(test, connection).test;
+  const add = (to: object) => {
+    next = structuredClone(next);
+    next.steps.push(
+      UiNavigateStepSchema.parse({ id: newStepId(next), type: 'ui.navigate', connection, to }),
+    );
+  };
+  if (opts.app) add({ kind: 'app', app: opts.app });
+  const sp = opts.startPage ? StartPageSchema.parse(opts.startPage) : null;
+  if (sp?.kind === 'new') add({ kind: 'new', object: sp.object });
+  else if (sp?.kind === 'list') add({ kind: 'list', object: sp.object });
+  else if (sp?.kind === 'record') {
+    if (!sp.recordId) throw new Error('Start page "record" needs a record id');
+    add({ kind: 'record', object: sp.object, recordId: sp.recordId });
+  }
+  return next;
+}
+
 /**
  * Inserts a step that starts a new page (navigate / Page Context) at the level of the selection:
  * after the selected step's enclosing top-level Page Context (or after the selected step itself when it
@@ -203,4 +247,33 @@ export function insertStep(test: TestCase, step: Step, opts: InsertOptions): Ins
   const w = makeWrapper();
   next.steps.push(w);
   return { test: next, stepId: leaf.id, pageStep: w, wrapped: true };
+}
+
+/**
+ * Run from step: the test with every step before `stepId` left out, except the top-level UI
+ * Connect steps (a run needs its sessions). Along the path to the step, earlier siblings are
+ * dropped and the containers that hold it are kept (a UI Page Context still checks its page).
+ */
+export function testFromStep(test: TestCase, stepId: string): TestCase {
+  const trim = (steps: Step[], top: boolean): Step[] | null => {
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i] as Step;
+      if (s.id === stepId) return [...keepBefore(steps.slice(0, i), top), ...steps.slice(i)];
+      if (isContainer(s)) {
+        const inner = trim(s.steps, false);
+        if (inner)
+          return [
+            ...keepBefore(steps.slice(0, i), top),
+            { ...s, steps: inner } as Step,
+            ...steps.slice(i + 1),
+          ];
+      }
+    }
+    return null;
+  };
+  const keepBefore = (before: Step[], top: boolean): Step[] =>
+    top ? before.filter((s): boolean => s.type === 'ui.connect') : [];
+  const steps = trim(test.steps, true);
+  if (!steps) throw new Error(`Step ${stepId} is not in test "${test.name}"`);
+  return { ...test, steps };
 }

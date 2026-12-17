@@ -46,6 +46,21 @@ import { runStep, runSteps } from './runner';
 import { saveBaseline, saveFailureMessage, waitForSaveOutcome, type SaveBaseline } from './save';
 import { peekToasts } from './toasts';
 
+/** A browser window's position and size in screen pixels. */
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Launch switches that open a Chromium-family window at `b` (Firefox ignores them). */
+export function windowArgs(b: WindowBounds | undefined, browser?: BrowserName): string[] {
+  if (!b || browser === 'firefox') return [];
+  const r = (n: number) => Math.max(0, Math.round(n));
+  return [`--window-position=${r(b.x)},${r(b.y)}`, `--window-size=${r(b.width)},${r(b.height)}`];
+}
+
 export interface BuilderSessionOptions {
   connection: Connection;
   /** Other connections by name (a Run as user connection's admin connection). */
@@ -61,6 +76,8 @@ export interface BuilderSessionOptions {
   /** Browser to launch; default `chromium`. */
   browser?: BrowserName;
   startPath?: string;
+  /** Docked Recorder: where the browser window opens (screen pixels; Chromium-family browsers). */
+  windowBounds?: WindowBounds;
   outDir: string;
   functions?: Record<string, ExprFunction>;
   onDraft: (draft: DraftStep, capture: RawCapture) => void;
@@ -160,6 +177,9 @@ export class BuilderSession {
       headless: opts.headless ?? false,
       ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.startPath ? { startPath: opts.startPath } : {}),
+      ...(opts.windowBounds
+        ? { extras: { args: windowArgs(opts.windowBounds, opts.browser) } }
+        : {}),
     };
     let browser: LoggedInBrowser;
     let token: string;
@@ -459,6 +479,52 @@ export class BuilderSession {
         ? `Done${resolved ? ` · ${resolved}` : ''} (${result.durationMs} ms)`
         : `Failed: ${result.error?.message ?? 'unknown error'}`;
     return { result, status };
+  }
+
+  /**
+   * Runs page-changing top-level steps (the UI Navigate steps a new test starts with) through the
+   * Engine. The page they end on becomes the navigation baseline, not a proposal.
+   */
+  async replay(steps: Step[]): Promise<StepResult[]> {
+    const out: StepResult[] = [];
+    this.busy = true;
+    try {
+      for (const step of steps) {
+        const r = await runStep(step, this.ctx);
+        out.push(r);
+        if (r.status === 'failed') break;
+      }
+    } finally {
+      this.busy = false;
+      this.lastActionAt = 0;
+      if (this.navTimer) clearTimeout(this.navTimer);
+      this.navTimer = null;
+      this.nav = (await this.readNav(this.page, false).catch(() => ({ state: this.nav }))).state;
+    }
+    return out;
+  }
+
+  /** Moves and sizes the browser window (Docked Recorder). Chromium-family only; false otherwise. */
+  async setWindowBounds(b: WindowBounds): Promise<boolean> {
+    if (this.opts.browser === 'firefox' || this.closed) return false;
+    try {
+      const cdp = await this.browser.context.newCDPSession(this.page);
+      const { windowId } = (await cdp.send('Browser.getWindowForTarget')) as { windowId: number };
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+      await cdp.send('Browser.setWindowBounds', {
+        windowId,
+        bounds: {
+          left: Math.round(b.x),
+          top: Math.round(b.y),
+          width: Math.round(b.width),
+          height: Math.round(b.height),
+        },
+      });
+      await cdp.detach().catch(() => undefined);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Re-evaluates the strategy chain for the target on the current page. */

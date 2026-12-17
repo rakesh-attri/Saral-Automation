@@ -58,6 +58,10 @@ export interface TestDebugProps {
   pausedStepId: string | null;
   /** Set while a debug run of this test is paused. */
   onRunToHere?: ((id: string) => void) | undefined;
+  /** Last run's status per step (Docked Recorder). */
+  stepStatus?: Readonly<Record<string, string>> | undefined;
+  /** Run from step (Docked Recorder): a step-menu action. */
+  onRunFrom?: ((id: string) => void) | undefined;
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -281,6 +285,7 @@ export function TestViewer({
     | 'edit'
     | 'yaml'
     | 'rerun'
+    | 'runFrom'
     | 'expandAll'
     | 'collapseAll'
     | 'undo'
@@ -350,6 +355,15 @@ export function TestViewer({
         if (one?.type !== 'ui.action' || !rerunPage || !onRerunStep) return;
         await flushForm.current?.();
         onRerunStep({ stepId: one.id, step: one, pageContext: rerunPage });
+      },
+    },
+    runFrom: {
+      label: 'Run from here',
+      enabled: !!debug?.onRunFrom && !!one,
+      run: async () => {
+        if (!one || !debug?.onRunFrom) return;
+        await flushForm.current?.();
+        debug.onRunFrom(one.id);
       },
     },
     expandAll: {
@@ -484,6 +498,7 @@ export function TestViewer({
         <span className="sep" />
         {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
         {recording && onRerunStep && button('rerun')}
+        {debug?.onRunFrom && button('runFrom')}
         <span className="sep" />
         {(['expandAll', 'collapseAll'] as const).map(button)}
         <button
@@ -556,6 +571,7 @@ export function TestViewer({
           breakpoints={debug?.breakpoints}
           onToggleBreakpoint={debug?.onToggleBreakpoint}
           pausedStepId={debug?.pausedStepId}
+          stepStatus={debug?.stepStatus}
           onFieldDrop={(d, action) => {
             if ('insert' in action) {
               void apply({
@@ -629,6 +645,7 @@ export function TestViewer({
                 'edit',
                 'yaml',
                 ...(recording && onRerunStep ? (['rerun'] as const) : []),
+                ...(debug?.onRunFrom ? (['runFrom'] as const) : []),
                 '-',
                 'expandAll',
                 'collapseAll',

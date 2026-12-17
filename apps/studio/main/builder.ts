@@ -7,6 +7,7 @@ import {
   logRecorderRefusal,
   profileName,
   type BuilderSessionOptions,
+  type WindowBounds,
 } from '@saral/engine';
 import type { LocatorCandidate } from '@saral/locators';
 import type { Page } from 'playwright';
@@ -36,7 +37,7 @@ import {
   type UiPageContextStep,
   type VariableValue,
 } from '@saral/model';
-import type { DraftStep } from '@saral/recorder';
+import type { DraftStep, NavProposal } from '@saral/recorder';
 import {
   editsFromDraft,
   fieldDropStep,
@@ -87,6 +88,10 @@ export interface BuilderLike {
   variables?(): { name: string; scope: string; value: unknown }[];
   /** Test parameters into the session, Password variables from the keychain (optional in fakes). */
   loadParameters?(params: Record<string, VariableValue>): Promise<void>;
+  /** Runs the test's first UI Navigate steps through the Engine (optional in fakes). */
+  replay?(steps: Step[]): Promise<{ status: string; error?: { message: string } | undefined }[]>;
+  /** Docked Recorder: moves the browser window (optional in fakes). */
+  setWindowBounds?(b: WindowBounds): Promise<boolean>;
   close(): Promise<void>;
   browser: { context: { on(event: 'close', cb: () => void): unknown } };
 }
@@ -113,6 +118,17 @@ interface Active {
   cursor: string | null;
   /** Output of the last step run in the session (Variables panel). */
   lastOutput: { stepId: string; value: unknown } | null;
+  /** Auto page steps: accept navigation proposals without asking. */
+  autoNav: boolean;
+  docked: boolean;
+}
+
+/** Host-side launch options: the Docked Recorder's browser bounds come from the window manager. */
+export interface HostLaunchOptions {
+  replay?: boolean;
+  autoNav?: boolean;
+  docked?: boolean;
+  windowBounds?: WindowBounds;
 }
 
 /** Connection name of a Saral Recorder session on a web page (not saved as a file). */
@@ -134,6 +150,7 @@ const RECORD_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 export function createBuilderHost(deps: BuilderDeps) {
   const start = deps.start ?? ((o: BuilderSessionOptions) => BuilderSession.start(o));
   const docs = deps.docs ?? createDocumentStore({ emit: () => undefined });
+  const registry = builtinRegistry();
   let active: Active | null = null;
   // Add requests run one at a time: each reads, edits and saves the test file.
   let queue: Promise<unknown> = Promise.resolve();
@@ -144,6 +161,8 @@ export function createBuilderHost(deps: BuilderDeps) {
     relPath: a.relPath,
     url: a.session.page.url(),
     recordClicks: a.recordClicks,
+    autoNav: a.autoNav,
+    docked: a.docked,
   });
   const need = (): Active => {
     if (!active) throw new Error('The Saral Recorder is not running');
@@ -212,6 +231,98 @@ export function createBuilderHost(deps: BuilderDeps) {
     }
   };
 
+  /** Proposal → `ui.navigate` or an empty `ui.pageContext` at the page level (not run). */
+  const insertNav = (
+    input: AcceptNavInput,
+    selectedId: string | null,
+  ): Promise<{ test: TestCase; stepId: string }> =>
+    edit(input.kind === 'navigate' ? 'Add UI Navigate' : 'Add Page Context', (a, test) => {
+      const page = PageContextSchema.parse(input.page);
+      const id = newStepId(test);
+      let step: Step;
+      if (input.kind === 'navigate') {
+        const to = NavigateTargetSchema.parse(input.to);
+        // Salesforce pages are recorded semantically; raw URLs only by hand.
+        if (to.kind === 'url') throw new Error('Navigation proposals never use raw URLs');
+        step = UiNavigateStepSchema.parse({
+          id,
+          type: 'ui.navigate',
+          connection: a.connection,
+          to,
+        });
+      } else {
+        step = UiPageContextStepSchema.parse({
+          id,
+          type: 'ui.pageContext',
+          connection: a.connection,
+          page,
+          steps: [],
+        });
+      }
+      const r = insertTopLevel(test, step, selectedId ?? a.cursor);
+      a.cursor = r.stepId;
+      return r;
+    });
+
+  /**
+   * A page change: with Auto page steps on, recorded straight into the test (a hard-coded record
+   * id still asks, so the user can pick a variable); otherwise a proposal card.
+   */
+  const onNavigation = async (proposal: NavProposal) => {
+    const a = active;
+    const auto =
+      a?.autoNav &&
+      !proposal.hardCodedId &&
+      (proposal.kind === 'pageContext' || (proposal.to && proposal.to.kind !== 'url'));
+    if (!auto) {
+      deps.emit({ kind: 'navigation', proposal });
+      return;
+    }
+    try {
+      const r = await insertNav(
+        { kind: proposal.kind, page: proposal.page, ...(proposal.to ? { to: proposal.to } : {}) },
+        null,
+      );
+      deps.emit({
+        kind: 'recorded',
+        relPath: a.relPath,
+        stepId: r.stepId,
+        status: `Recorded ${proposal.label}`,
+      });
+    } catch (e) {
+      deps.emit({ kind: 'status', message: (e as Error).message, error: true });
+    }
+  };
+
+  /** New test: runs its first UI Navigate steps (after UI Connect) so the browser opens there. */
+  const replayStart = async (a: Active) => {
+    if (!a.session.replay) return;
+    const test = await docs.read(a.root, a.relPath).catch(() => null);
+    if (!test) return;
+    const steps: Step[] = [];
+    for (const s of test.steps) {
+      if (s.type === 'ui.connect') continue;
+      if (s.type !== 'ui.navigate' || s.options.disabled) break;
+      steps.push(s);
+    }
+    if (!steps.length) return;
+    const results = await a.session.replay(steps);
+    const failed = results.find((r) => r.status === 'failed');
+    deps.emit(
+      failed
+        ? {
+            kind: 'status',
+            message: `Opening the start page failed: ${failed.error?.message ?? 'unknown error'}`,
+            error: true,
+          }
+        : {
+            kind: 'status',
+            message: `Opened ${steps.map((st) => registry.get(st.type).describe?.(st) ?? describeType(st.type)).join(' → ')}`,
+          },
+    );
+    a.cursor = steps[steps.length - 1]?.id ?? a.cursor;
+  };
+
   return {
     /**
      * Saral Recorder on a web page with no connection file: an in-memory web connection
@@ -230,12 +341,17 @@ export function createBuilderHost(deps: BuilderDeps) {
       conn: string,
       relPath: string,
       adHoc?: Connection,
+      opts: HostLaunchOptions = {},
     ): Promise<BuilderStateDto> {
       const rel = testRelPath(relPath);
       if (active) {
         if (active.root === root && active.connection === conn && !adHoc) {
           active.relPath = rel;
+          if (opts.autoNav !== undefined) active.autoNav = opts.autoNav;
+          if (opts.docked !== undefined) active.docked = opts.docked;
           await this.ensureConnect();
+          if (opts.replay) await replayStart(active);
+          if (opts.windowBounds) await active.session.setWindowBounds?.(opts.windowBounds);
           return state(active);
         }
         await this.close();
@@ -264,8 +380,9 @@ export function createBuilderHost(deps: BuilderDeps) {
         metadata,
         outDir: join(root, 'results', 'builder'),
         ...(deps.headless ? { headless: true } : {}),
+        ...(opts.windowBounds ? { windowBounds: opts.windowBounds } : {}),
         onDraft: (draft) => deps.emit({ kind: 'draft', draft }),
-        onNavigation: (proposal) => deps.emit({ kind: 'navigation', proposal }),
+        onNavigation: (proposal) => void onNavigation(proposal),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
         onError: (message) => deps.emit({ kind: 'status', message, error: true }),
         // Recorder refusal: logged per test (Run report count) and shown in the status history.
@@ -291,6 +408,8 @@ export function createBuilderHost(deps: BuilderDeps) {
         recordClicks: false,
         cursor: null,
         lastOutput: null,
+        autoNav: opts.autoNav ?? opts.docked ?? false,
+        docked: opts.docked ?? false,
       };
       active = a;
       session.browser.context.on('close', () => {
@@ -301,6 +420,7 @@ export function createBuilderHost(deps: BuilderDeps) {
       });
       await this.ensureConnect();
       await loadParams(a);
+      if (opts.replay) await replayStart(a);
       return state(a);
     },
 
@@ -335,33 +455,27 @@ export function createBuilderHost(deps: BuilderDeps) {
       input: AcceptNavInput,
       selectedId: string | null,
     ): Promise<{ test: TestCase; stepId: string }> {
-      return edit(input.kind === 'navigate' ? 'Add UI Navigate' : 'Add Page Context', (a, test) => {
-        const page = PageContextSchema.parse(input.page);
-        const id = newStepId(test);
-        let step: Step;
-        if (input.kind === 'navigate') {
-          const to = NavigateTargetSchema.parse(input.to);
-          // Salesforce pages are recorded semantically; raw URLs only by hand.
-          if (to.kind === 'url') throw new Error('Navigation proposals never use raw URLs');
-          step = UiNavigateStepSchema.parse({
-            id,
-            type: 'ui.navigate',
-            connection: a.connection,
-            to,
-          });
-        } else {
-          step = UiPageContextStepSchema.parse({
-            id,
-            type: 'ui.pageContext',
-            connection: a.connection,
-            page,
-            steps: [],
-          });
-        }
-        const r = insertTopLevel(test, step, selectedId ?? a.cursor);
-        a.cursor = r.stepId;
-        return r;
-      });
+      return insertNav(input, selectedId);
+    },
+
+    /** Marks the session as running in the Docked Recorder (or not). */
+    setDocked(on: boolean): BuilderStateDto {
+      const a = need();
+      a.docked = on;
+      if (on) a.autoNav = true;
+      return state(a);
+    },
+
+    /** Auto page steps on / off. */
+    setAutoNav(on: boolean): BuilderStateDto {
+      const a = need();
+      a.autoNav = on;
+      return state(a);
+    },
+
+    /** Docked Recorder: moves the browser window; false when the browser cannot be moved. */
+    async setWindowBounds(b: WindowBounds): Promise<boolean> {
+      return (await active?.session.setWindowBounds?.(b)) ?? false;
     },
 
     /** Store record id: `options.saveTo` on the Save step + the variable in the session. */

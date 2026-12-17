@@ -13,6 +13,7 @@ import {
   type ConnectionOverride,
   type TestCase,
   type VariableScope,
+  testFromStep,
 } from '@saral/model';
 import { browserFromEnv, type LaunchExtras, type LoggedInBrowser } from './browser';
 import { runCall } from './call';
@@ -35,6 +36,8 @@ import { SessionStore } from './sessions';
 
 export interface RunOptions {
   registry: ExecutorRegistry;
+  /** Run from step: earlier steps are left out (top-level UI Connect steps still run). */
+  fromStepId?: string | undefined;
   /** Default: the folder above the test holding `saral.project.yaml`. */
   projectRoot?: string;
   /** Default: `SARAL_SECRET_*` env vars, then the OS keychain. */
@@ -409,7 +412,8 @@ export async function runTest(
   const project = await loadProject(root);
   const envName = environment ?? project.defaultEnvironment ?? null;
   const env = envName ? await loadEnvironment(root, envName) : null;
-  const test = await loadTestCase(file, root);
+  const loaded = await loadTestCase(file, root);
+  const test = opts.fromStepId ? testFromStep(loaded, opts.fromStepId) : loaded;
   const variables = { ...opts.variables, env: { ...env?.variables, ...opts.variables?.env } };
   return runDataDriven(test, {
     ...opts,

@@ -435,6 +435,9 @@ export function createBuilderHost(deps: BuilderDeps) {
         outDir: join(root, 'results', 'builder'),
         ...(deps.headless ? { headless: true } : {}),
         ...(opts.windowBounds ? { windowBounds: opts.windowBounds } : {}),
+        ...(project.project?.browser.permissions
+          ? { permissions: project.project.browser.permissions }
+          : {}),
         onDraft: (draft) =>
           draft.action === 'checkLayout'
             ? void checkLayout(draft)

@@ -28,6 +28,29 @@ export const GridSchema = z.strictObject({
 });
 export type Grid = z.infer<typeof GridSchema>;
 
+/** Browser permissions: what the browser answers when a page asks (Block / Allow / Ask). */
+export const BrowserPermissionSchema = z.enum(['block', 'allow', 'ask']);
+export type BrowserPermission = z.infer<typeof BrowserPermissionSchema>;
+
+/** Defaults: notifications are blocked (Salesforce asks on every Lightning load); others ask. */
+export const DEFAULT_BROWSER_PERMISSIONS = {
+  notifications: 'block',
+  geolocation: 'ask',
+  clipboard: 'ask',
+  camera: 'ask',
+  microphone: 'ask',
+} as const satisfies Record<string, BrowserPermission>;
+
+export const BrowserPermissionsSchema = z.strictObject({
+  notifications: BrowserPermissionSchema.default(DEFAULT_BROWSER_PERMISSIONS.notifications),
+  geolocation: BrowserPermissionSchema.default(DEFAULT_BROWSER_PERMISSIONS.geolocation),
+  clipboard: BrowserPermissionSchema.default(DEFAULT_BROWSER_PERMISSIONS.clipboard),
+  camera: BrowserPermissionSchema.default(DEFAULT_BROWSER_PERMISSIONS.camera),
+  microphone: BrowserPermissionSchema.default(DEFAULT_BROWSER_PERMISSIONS.microphone),
+});
+export type BrowserPermissions = z.infer<typeof BrowserPermissionsSchema>;
+export type BrowserPermissionKind = keyof BrowserPermissions;
+
 export const BrowserDefaultsSchema = z.strictObject({
   name: BrowserNameSchema.default('chromium'),
   headless: z.boolean().default(false),
@@ -35,6 +58,7 @@ export const BrowserDefaultsSchema = z.strictObject({
     .strictObject({ width: z.number().int().positive(), height: z.number().int().positive() })
     .optional(),
   options: BrowserOptionsSchema.optional(),
+  permissions: BrowserPermissionsSchema.optional(),
 });
 
 export const ProjectSchema = z.strictObject({

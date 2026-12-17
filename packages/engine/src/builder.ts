@@ -14,6 +14,7 @@ import {
 import { loadFile } from '@saral/model/node';
 import type {
   BrowserName,
+  BrowserPermissions,
   Connection,
   PoLocator,
   FrameScope,
@@ -78,6 +79,8 @@ export interface BuilderSessionOptions {
   startPath?: string;
   /** Docked Recorder: where the browser window opens (screen pixels; Chromium-family browsers). */
   windowBounds?: WindowBounds;
+  /** Browser permissions from the project (default: notifications blocked). */
+  permissions?: Partial<BrowserPermissions> | undefined;
   outDir: string;
   functions?: Record<string, ExprFunction>;
   onDraft: (draft: DraftStep, capture: RawCapture) => void;
@@ -181,9 +184,10 @@ export class BuilderSession {
       headless: opts.headless ?? false,
       ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.startPath ? { startPath: opts.startPath } : {}),
-      ...(opts.windowBounds
-        ? { extras: { args: windowArgs(opts.windowBounds, opts.browser) } }
-        : {}),
+      extras: {
+        ...(opts.windowBounds ? { args: windowArgs(opts.windowBounds, opts.browser) } : {}),
+        ...(opts.permissions ? { permissions: opts.permissions } : {}),
+      },
     };
     let browser: LoggedInBrowser;
     let token: string;

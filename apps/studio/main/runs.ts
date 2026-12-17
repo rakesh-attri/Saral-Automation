@@ -134,6 +134,10 @@ export function createRunHost(deps: RunHostDeps) {
     };
     runs.set(id, run);
     const emit = (e: RunSetEvent) => deps.emit(toDto(id, e));
+    // Browser permissions from saral.project.yaml (unreadable file: the Engine defaults apply).
+    const permissions = await loadFile(root, 'saral.project.yaml', 'project')
+      .then((p) => p.browser.permissions)
+      .catch(() => undefined);
     const mute = inRecorder?.whileRunning ?? (<T>(fn: () => Promise<T>) => fn());
     run.done = mute(() =>
       runTests({
@@ -151,6 +155,7 @@ export function createRunHost(deps: RunHostDeps) {
           ? { browser: { connection: inRecorder.connection, browser: inRecorder.browser } }
           : {}),
         video: input.video ?? 'off',
+        ...(permissions ? { launch: { permissions } } : {}),
         onEvent: emit,
       }),
     )

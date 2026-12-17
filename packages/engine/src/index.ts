@@ -1,5 +1,6 @@
 export const PACKAGE_NAME = '@saral/engine';
 export * from './browser';
+export * from './permissions';
 export * from './expr';
 export * from './variables';
 export * from './assert';

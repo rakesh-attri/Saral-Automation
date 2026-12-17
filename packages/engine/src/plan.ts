@@ -370,6 +370,7 @@ export async function resolveLaunch(
     ...(o?.slowMoMs ? { slowMoMs: o.slowMoMs } : {}),
     ...(proxy.proxy ? { proxy: proxy.proxy } : {}),
     ...(grid ? { remote: await resolveGrid(grid, opts.browser, opts.secrets) } : {}),
+    ...(opts.project.browser.permissions ? { permissions: opts.project.browser.permissions } : {}),
   };
   return Object.keys(x).length ? x : undefined;
 }

@@ -153,6 +153,28 @@ describe('schemas', () => {
     expect(TestPlanSchema.safeParse({ name: 'p', include: [] }).success).toBe(false);
   });
 
+  it('validates browser permissions with notifications blocked by default', () => {
+    const p = ProjectSchema.parse({
+      name: 'P',
+      version: 1,
+      browser: { permissions: { geolocation: 'allow' } },
+    });
+    expect(p.browser.permissions).toEqual({
+      notifications: 'block',
+      geolocation: 'allow',
+      clipboard: 'ask',
+      camera: 'ask',
+      microphone: 'ask',
+    });
+    expect(
+      ProjectSchema.safeParse({
+        name: 'P',
+        version: 1,
+        browser: { permissions: { notifications: 'deny' } },
+      }).success,
+    ).toBe(false);
+  });
+
   it('classifies files', () => {
     expect(kindOf('saral.project.yaml')).toBe('project');
     expect(kindOf('tests/lead/a.test.yaml')).toBe('test');

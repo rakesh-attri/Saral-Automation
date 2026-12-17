@@ -11,6 +11,7 @@ import type {
 import { PlanEditor, cleanPlan, newFolder, updateFolder } from './PlanEditor';
 import { GitPanel } from './GitPanel';
 import { ProxyDialog, profileOf } from './ProxyDialog';
+import { BrowserPermissionsDialog } from './BrowserPermissionsDialog';
 import { ProjectExplorer } from './ProjectExplorer';
 import { RunPanel, newRun, reduceRun } from './RunView';
 
@@ -469,6 +470,35 @@ describe('Proxy profiles', () => {
       kind: 'socks',
       server: 'socks5://h:1080',
       bypass: [],
+    });
+  });
+
+  it('Browser permissions: shows the project values and saves a change', async () => {
+    const current = {
+      notifications: 'block',
+      geolocation: 'ask',
+      clipboard: 'ask',
+      camera: 'ask',
+      microphone: 'ask',
+    } as const;
+    const bridge = {
+      getBrowserPermissions: vi.fn().mockResolvedValue(current),
+      setBrowserPermissions: vi
+        .fn()
+        .mockImplementation((_r: string, p: unknown) => Promise.resolve(p)),
+    };
+    window.saral = bridge as unknown as SaralBridge;
+    render(<BrowserPermissionsDialog root="/p" onClose={vi.fn()} />);
+    const notifications = await screen.findByRole('combobox', { name: 'Notifications' });
+    expect(notifications).toHaveValue('block');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Location' }), {
+      target: { value: 'allow' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Browser permissions saved');
+    expect(bridge.setBrowserPermissions).toHaveBeenCalledWith('/p', {
+      ...current,
+      geolocation: 'allow',
     });
   });
 });

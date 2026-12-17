@@ -1,13 +1,13 @@
 # Parity report: SaralAutomation vs the target V3
 
-Date: 2026-12-14 · branch `m11-ci` (after M11) · matrix: `features.csv` (215 rows, 206 scored)
+Date: 2026-12-17 · branch `m13a-recorder-ux` (after M13a) · matrix: `features.csv` (220 rows, 206 scored)
 Tool: replica-diff `parity.py` (must 3 / should 2 / could 1; partial = ½; skip and ours-only rows excluded).
 No layout diff: clean-room rules rule out screenshots of the original (`docs/legal/CLEAN-ROOM.md`), so the scores cover features only.
-Verdict: **not shippable** (1 must-have open: installers, M12). Score 82.2 (from 71.4 after M10); target ~83 missed by 0.8: F041 cloud providers and F180 CI templates are partial.
+Verdict: **not shippable** (1 must-have open: installers, M12). Score 82.4 (82.2 after M11): F139 / F140 layout extract / assert are now partial (YAML baselines, no spreadsheet). The M13a Recorder UX rows (F216–F220) are ours-only and not scored.
 
-## Parity: 82.2 / 100
+## Parity: 82.4 / 100
 
-features 82.2 (206 counted, must-haves 64 of 65 done)
+features 82.4 (206 counted, must-haves 64 of 65 done)
 
 Not shippable yet: 1 must-have features are not done.
 
@@ -22,9 +22,9 @@ Not shippable yet: 1 must-have features are not done.
 - connections 65.1 (21 features)
 - projects 86.4 (18 features)
 - metadata 86.7 (7 features)
-- sf api 88.0 (13 features)
 - ci 89.1 (12 features)
 - reporting 91.7 (7 features)
+- sf api 92.0 (13 features)
 - page objects 92.3 (7 features)
 - ui steps 94.6 (25 features)
 - control flow 97.9 (20 features)
@@ -88,11 +88,11 @@ Not shippable yet: 1 must-have features are not done.
 - [could] projects: Import a project from a zip archive, no
 - [could] reporting: Custom run-monitor hooks in code, no
 - [could] settings: Feature flags / properties file, no
-- [could] sf api: Assert live layout against a saved spreadsheet, no
-- [could] sf api: Extract an object's layout + field permissions to a spreadsheet, no
 - [could] sf api: Generate starter tests + data template per object, no
 - [could] ci: CircleCI / Bitbucket / Travis templates, partial (M11 CircleCI and Bitbucket templates; no Travis)
 - [could] projects: Skip welcome and reopen last project, partial (recent list exists; no auto-reopen setting)
+- [could] sf api: Assert live layout against a saved spreadsheet, partial (M13a Check Page Layout asserts the live page against the page layout in the Metadata Cache or a saved YAML baseline (Dynamic Forms pages: baseline only); no spreadsheet)
+- [could] sf api: Extract an object's layout + field permissions to a spreadsheet, partial (M13a Capture Page Layout saves the record page layout (sections, field order, required, read-only) as a YAML baseline; no spreadsheet or field permissions)
 
 ## Left out on purpose (not scored)
 
@@ -108,11 +108,22 @@ Not shippable yet: 1 must-have features are not done.
 ## Yours, not in the original (not scored)
 
 - Playwright trace + video of failures
+- New Test dialog with Salesforce app picker and start page (first steps recorded)
+- Docked Recorder: browser and Recorder side by side with a saved split
+- Run the whole test or run from a step in the Recorder's browser
+- Getting started help and Connect to Salesforce prompt
+- Save detection by toast / record id in URL / record header with page and field errors
+
+## Behaviour notes (M13a)
+
+- First test from scratch: New Test with app and start page opens the browser where the test starts and records Connect / Go To app / Go To page itself. Earlier the user accepted a proposal card for every page change. Keep.
+- Recording no longer moves between windows: with the Docked Recorder the browser and the Recorder sit side by side, and the split is remembered. Keep.
+- Save: a failed recorded Save now shows the form's errors instead of waiting 30 s in silence. Keep.
 
 ## Top five to build next
 
 1. Installers incl. silent install and Apple Silicon (must, M12).
 2. Settings screen: browsers, proxy, timeouts, AI flags (should, M12).
 3. Auto-update (should, M12).
-4. REST connection + REST request step (should, M13a).
-5. Email connections and send / receive steps (should, M13a).
+4. REST connection + REST request step (should, M13b).
+5. Email connections and send / receive steps (should, M13b).

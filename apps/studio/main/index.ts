@@ -45,6 +45,8 @@ function createRecorderWindow(bounds: { x: number; y: number; width: number; hei
     webPreferences: WEB_PREFERENCES,
   });
   win.once('ready-to-show', () => win.show());
+  // Keep "Saral Recorder" as the window title (the renderer page has Studio's title).
+  win.on('page-title-updated', (e) => e.preventDefault());
   loadRenderer(win, 'recorder');
   return win;
 }

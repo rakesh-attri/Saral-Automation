@@ -94,6 +94,9 @@ export function RecorderApp() {
 
   const startRun = async (fromStepId?: string) => {
     if (!builder) return;
+    // The last run's result goes away as soon as a new run is asked for.
+    setRun(null);
+    setMessage({ text: 'Starting the run…' });
     try {
       const info: RunInfoDto = await window.saral.runStart(builder.root, {
         tests: [builder.relPath],

@@ -1,0 +1,361 @@
+import { access, mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { activeScope } from '@saral/locators';
+import { MemorySecretStore, connect } from '@saral/metadata';
+import { recordViaMenu } from '@saral/recorder';
+import { connectionFromEnv } from './env';
+import { launchStudio, type Studio } from './studio/studio';
+
+/**
+ * M13a Studio flows against the Dev org: Getting started and Connect to Salesforce, the New Test
+ * dialog (app Sales, start page Lead · New), the Docked Recorder (browser left, Recorder right,
+ * saved split, undock / dock), recording Last Name / Company / Status + an assertion on Status,
+ * Run test from the Docked Recorder, delete a step and run again, Run from here, and Capture
+ * Page Layout added from the Step Library.
+ */
+const conn = connectionFromEnv();
+const alias = process.env['SARAL_SF_CLI_ALIAS'];
+const tag = Date.now().toString(36);
+const lastName = `M13a ${tag}`;
+
+test.describe.configure({ mode: 'serial' });
+test.skip(typeof conn === 'string' || !alias, 'M13a Studio flows need SARAL_SF_CLI_ALIAS');
+test.skip(
+  process.env['SARAL_BROWSER'] === 'firefox',
+  'The Debug port is Chromium-only; Studio flows run on chromium',
+);
+
+let s: Studio;
+let w: Page;
+/** The Docked Recorder window. */
+let rw: Page;
+let sf: Browser;
+let p: Page;
+let projectDir = '';
+const project = () => join(projectDir, 'M13a Flows');
+const testFile = () => join(project(), 'tests', 'm13a', 'NewLead.test.yaml');
+const recorder = () => rw.getByRole('complementary', { name: 'Saral Recorder' });
+const steps = () => rw.getByRole('tree', { name: 'Steps' });
+const scope = async () => (await activeScope(p)).locator;
+
+/** Bounds of the Studio windows (title → bounds). */
+const windows = () =>
+  s.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((x) => ({
+      title: x.getTitle(),
+      url: x.webContents.getURL(),
+      ...x.getBounds(),
+    })),
+  );
+
+/** Right-click → Add to test (or Add assertion); the draft opens in the Docked Recorder. */
+async function capture(
+  target: Locator,
+  field: string | null,
+  action: 'addStep' | 'addAssertion' = 'addStep',
+) {
+  await target.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(500);
+  await recordViaMenu(target, action);
+  const form = recorder().getByRole('form', { name: 'New step' });
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  // The previous step's form stays up until the new draft arrives: wait for the new one.
+  if (field)
+    await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue(field, {
+      timeout: 30_000,
+    });
+  return form;
+}
+
+async function runAndExpect(button: Locator, result: RegExp) {
+  await expect(button).toBeEnabled({ timeout: 30_000 });
+  await button.click();
+  await expect(rw.getByRole('status', { name: 'Last run' })).toHaveText(/Running/, {
+    timeout: 60_000,
+  });
+  await expect(rw.getByRole('status', { name: 'Last run' })).toHaveText(result, {
+    timeout: 240_000,
+  });
+}
+
+test.beforeAll(async () => {
+  s = await launchStudio(9335);
+  w = s.win;
+  projectDir = await mkdtemp(join(tmpdir(), 'saral-m13a-'));
+});
+
+// On failure: what the Docked Recorder showed (status line, alerts), for the log.
+// Playwright needs the fixtures argument as an object pattern; none are used here.
+// eslint-disable-next-line no-empty-pattern
+test.afterEach(async ({}, info) => {
+  if (info.status === info.expectedStatus || !rw || rw.isClosed()) return;
+  const text = await rw
+    .locator('main')
+    .innerText()
+    .catch(() => '');
+  console.log(`[Docked Recorder at failure]\n${text.slice(0, 3000)}`);
+  await rw.screenshot({ path: info.outputPath('docked-recorder.png') }).catch(() => undefined);
+});
+
+test.afterAll(async () => {
+  await sf?.close().catch(() => undefined);
+  await s?.close();
+  if (typeof conn !== 'string') {
+    const { conn: api } = await connect({ ...conn, name: 'Cleanup' }, new MemorySecretStore());
+    const r = await api.query<{ Id: string }>(`SELECT Id FROM Lead WHERE LastName = '${lastName}'`);
+    for (const l of r.records)
+      await api
+        .sobject('Lead')
+        .destroy(l.Id)
+        .catch(() => undefined);
+  }
+});
+
+test('M13A-HELP1 Getting started, then Connect to Salesforce with no connection', async () => {
+  test.setTimeout(240_000);
+  const help = w.getByRole('region', { name: 'Getting started' });
+  await expect(help).toBeVisible();
+  await expect(help.locator('li strong')).toHaveText([
+    'Connect',
+    'Sync Metadata',
+    'New Test',
+    'Record',
+    'Run',
+  ]);
+  await w.getByRole('textbox', { name: 'Project name' }).fill('M13a Flows');
+  await s.pickNext(projectDir);
+  await w.getByRole('button', { name: 'Create…' }).click();
+  const prompt = w.getByRole('note', { name: 'No connection' });
+  await expect(prompt).toBeVisible({ timeout: 30_000 });
+  await prompt.getByRole('button', { name: 'Connect to Salesforce' }).click();
+  const region = w.getByRole('region', { name: 'Connections' });
+  await region.getByRole('button', { name: 'Add connection' }).click();
+  await region.getByRole('textbox', { name: 'Name', exact: true }).fill('AdminDev');
+  await region
+    .getByRole('combobox', { name: 'Type' })
+    .selectOption({ label: 'Salesforce CLI alias' });
+  await region.getByRole('textbox', { name: /CLI alias/ }).fill(alias ?? '');
+  await region.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(w.getByRole('button', { name: 'AdminDev.yaml' })).toBeVisible();
+  await expect(prompt).toHaveCount(0, { timeout: 30_000 });
+
+  // Sync Metadata: the New Test dialog lists the org's apps from the Metadata Cache.
+  await w.getByRole('banner').getByRole('button', { name: 'Metadata Explorer' }).click();
+  await w.getByRole('button', { name: 'Sync Metadata…' }).click();
+  const dlg = w.getByRole('dialog', { name: 'Sync Metadata' });
+  await dlg.getByRole('button', { name: 'Sync' }).click();
+  await expect(dlg.getByRole('status')).toContainText('Done', { timeout: 180_000 });
+  await dlg.getByRole('button', { name: 'Close' }).click();
+});
+
+test('M13A-NT1 New Test: new folder, app Sales, start page Lead · New → docked, logged in, first steps', async () => {
+  test.setTimeout(300_000);
+  await w.getByRole('banner').getByRole('button', { name: 'New Test' }).click();
+  const f = w.getByRole('form', { name: 'New test' });
+  await f.getByRole('textbox', { name: 'Name' }).fill('New Lead');
+  await f.getByRole('textbox', { name: 'Folder under tests/' }).fill('m13a');
+  await f.getByRole('button', { name: 'New folder' }).click();
+  await expect(f.getByRole('combobox', { name: 'Existing folder' })).toContainText('m13a');
+  await expect(
+    f.getByRole('combobox', { name: 'App' }).locator('option', { hasText: 'Sales' }).first(),
+  ).toBeAttached({
+    timeout: 60_000,
+  });
+  await f.getByRole('combobox', { name: 'App' }).selectOption({ label: 'Sales' });
+  await f.getByRole('combobox', { name: 'Start page' }).selectOption('new');
+  await f.getByRole('combobox', { name: 'Start page object' }).selectOption('Lead');
+  await expect(f.getByRole('checkbox', { name: 'Launch Saral Recorder' })).toBeChecked();
+  await expect(f.getByRole('checkbox', { name: /Docked Recorder/ })).toBeChecked();
+  const docked = s.app.waitForEvent('window', {
+    predicate: (pg) => pg.url().includes('#recorder'),
+    timeout: 180_000,
+  });
+  await f.getByRole('button', { name: 'Create' }).click();
+  rw = await docked;
+  await expect(recorder().getByText(/Saral Recorder is running on/)).toBeVisible({
+    timeout: 180_000,
+  });
+
+  sf = await chromium.connectOverCDP(`http://127.0.0.1:${s.debugPort}`);
+  await expect
+    .poll(() => sf.contexts()[0]?.pages().length ?? 0, { timeout: 60_000 })
+    .toBeGreaterThan(0);
+  const first = sf.contexts()[0]?.pages()[0];
+  if (!first) throw new Error('no Saral Recorder page');
+  p = first;
+  // Logged in, in the Sales app, on New Lead.
+  await expect
+    .poll(() => p.evaluate(() => location.pathname), { timeout: 120_000 })
+    .toMatch(/\/lightning\/o\/Lead\/new/);
+  await expect(p.locator('one-appnav .appName, .slds-context-bar .appName').first()).toHaveText(
+    /Sales/,
+    { timeout: 60_000 },
+  );
+  await (await scope()).getByLabel('Last Name').waitFor({ timeout: 60_000 });
+  // First steps recorded automatically.
+  await expect(steps().getByRole('treeitem')).toHaveCount(3, { timeout: 30_000 });
+  await expect(steps()).toContainText(/Connect/);
+  await expect(steps()).toContainText(/Sales|standard__LightningSales/);
+  await expect(steps()).toContainText(/Lead/);
+});
+
+test('M13A-DK1 Docked Recorder: browser left, Recorder right; split remembered; undock and dock', async () => {
+  test.setTimeout(180_000);
+  const rec = (await windows()).find((x) => x.url.includes('#recorder'));
+  expect(rec, 'Docked Recorder window').toBeTruthy();
+  const b = await p.evaluate(() => ({ x: screenX, width: outerWidth }));
+  if (!rec) return;
+  expect(b.x).toBeLessThan(rec.x);
+  expect(Math.abs(b.x + b.width - rec.x)).toBeLessThan(40);
+  expect(rec.width).toBeGreaterThanOrEqual(380);
+
+  // The user drags the split: the browser follows and the split is kept for the next launch.
+  await s.app.evaluate(({ BrowserWindow }) => {
+    const r = BrowserWindow.getAllWindows().find((x) =>
+      x.webContents.getURL().includes('#recorder'),
+    );
+    if (!r) return;
+    const bb = r.getBounds();
+    r.setBounds({ x: bb.x - 100, y: bb.y, width: bb.width + 100, height: bb.height });
+  });
+  await expect
+    .poll(
+      async () => {
+        const r2 = (await windows()).find((x) => x.url.includes('#recorder'));
+        const b2 = await p.evaluate(() => ({ x: screenX, width: outerWidth }));
+        return r2 ? Math.abs(b2.x + b2.width - r2.x) < 40 && b2.width < b.width : false;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  const userData = await s.app.evaluate(({ app }) => app.getPath('userData'));
+  await expect
+    .poll(() => readFile(join(userData, 'ui-settings.json'), 'utf8').catch(() => ''), {
+      timeout: 15_000,
+    })
+    .toMatch(/"recorderSplit": 0\.\d+/);
+
+  // Undock: the Recorder shows in Studio; Dock Recorder brings the window back.
+  await rw.getByRole('button', { name: 'Undock' }).click();
+  await expect(w.getByRole('complementary', { name: 'Saral Recorder' })).toBeVisible({
+    timeout: 30_000,
+  });
+  const again = s.app.waitForEvent('window', {
+    predicate: (pg) => pg.url().includes('#recorder'),
+    timeout: 60_000,
+  });
+  await w.getByRole('button', { name: 'Dock Recorder' }).click();
+  rw = await again;
+  await expect(w.getByRole('status', { name: 'Docked Recorder' })).toBeVisible();
+  await expect(steps().getByRole('treeitem')).toHaveCount(3, { timeout: 30_000 });
+});
+
+test('M13A-REC1 record Last Name, Company, Status and an assertion on Status, then Save', async () => {
+  test.setTimeout(300_000);
+  let form = await capture((await scope()).getByLabel('Last Name'), 'LastName');
+  const wrap = form.getByRole('checkbox', { name: 'Wrap in new Page Context step' });
+  if ((await wrap.isVisible()) && !(await wrap.isChecked())) await wrap.check();
+  await form.getByLabel('Value', { exact: true }).fill(lastName);
+  await form.getByLabel('Value', { exact: true }).press('Enter');
+  await expect((await scope()).getByLabel('Last Name')).toHaveValue(lastName, { timeout: 60_000 });
+
+  form = await capture((await scope()).getByLabel('Company'), 'Company');
+  await form.getByLabel('Value', { exact: true }).fill('M13a Co');
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect((await scope()).getByLabel('Company')).toHaveValue('M13a Co', { timeout: 60_000 });
+
+  form = await capture((await scope()).getByRole('combobox', { name: 'Lead Status' }), 'Status');
+  await form.getByLabel('Value', { exact: true }).fill('Working - Contacted');
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
+
+  form = await capture(
+    (await scope()).getByRole('combobox', { name: 'Lead Status' }),
+    'Status',
+    'addAssertion',
+  );
+  await expect(form.getByRole('combobox', { name: 'Interaction' })).toHaveValue('assert');
+  await form.getByLabel('Expected', { exact: true }).fill('Working - Contacted');
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
+
+  form = await capture((await scope()).getByRole('button', { name: 'Save', exact: true }), null);
+  await expect(form.getByRole('combobox', { name: 'Interaction' })).toHaveValue('click', {
+    timeout: 30_000,
+  });
+  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 90_000 });
+  await expect
+    .poll(() => p.evaluate(() => location.href), { timeout: 60_000 })
+    .toMatch(/\/(Lead\/)?00Q\w+\/view/);
+
+  await rw
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Save' })
+    .click();
+  await expect.poll(() => readFile(testFile(), 'utf8'), { timeout: 15_000 }).toContain('SaveEdit');
+  const yaml = await readFile(testFile(), 'utf8');
+  for (const want of ['field: LastName', 'field: Company', 'field: Status', 'interaction: assert'])
+    expect(yaml).toContain(want);
+  expect(yaml).toContain('app: LightningSales');
+  expect(yaml).not.toMatch(/xpath|css=|\/\/div/i);
+});
+
+test('M13A-RUN1 Run test from the Docked Recorder, delete the assertion, run again, Run from here', async () => {
+  test.setTimeout(900_000);
+  const runTest = rw.getByRole('button', { name: 'Run test' });
+  await runAndExpect(runTest, /^Run passed/);
+  await expect(steps().locator('.row.run-passed').first()).toBeVisible();
+
+  // Delete a step (the assertion) and run again.
+  await steps()
+    .getByText(/assert/i)
+    .first()
+    .click();
+  await rw
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(steps().getByText(/assert/i)).toHaveCount(0);
+  await runAndExpect(runTest, /^Run passed/);
+  const yaml = await readFile(testFile(), 'utf8');
+  expect(yaml).not.toContain('interaction: assert');
+
+  // Run from here: from Company to the end (the Go To start page runs first).
+  await steps()
+    .getByText(/Company/)
+    .first()
+    .click();
+  await runAndExpect(rw.getByRole('button', { name: 'Run from here' }).first(), /^Run passed/);
+});
+
+test('M13A-LAY1 Capture Page Layout from the Step Library, run from that step', async () => {
+  test.setTimeout(600_000);
+  // The Company step is selected (inside the Lead · New Page Context): add after it.
+  await rw
+    .getByRole('toolbar', { name: 'Step actions' })
+    .getByRole('button', { name: 'Add step after' })
+    .click();
+  const palette = rw.getByRole('dialog', { name: 'Step palette' });
+  await palette.getByRole('searchbox', { name: 'Search steps' }).fill('Capture Page Layout');
+  await palette.getByRole('option', { name: /^Capture Page Layout/ }).click();
+  await expect(steps()).toContainText(/Capture Page Layout/);
+  await steps()
+    .getByText(/Capture Page Layout/)
+    .first()
+    .click();
+  await runAndExpect(rw.getByRole('button', { name: 'Run from here' }).first(), /^Run passed/);
+  await expect
+    .poll(() =>
+      access(join(project(), 'layouts', 'Lead.layout.yaml')).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(true);
+  const baseline = await readFile(join(project(), 'layouts', 'Lead.layout.yaml'), 'utf8');
+  expect(baseline).toContain('object: Lead');
+  expect(baseline).toContain('field: Company');
+});

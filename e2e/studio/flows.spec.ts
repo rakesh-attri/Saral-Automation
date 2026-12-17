@@ -145,6 +145,8 @@ test('F01-H3 New Test with Launch Saral Recorder opens the recorder on the org',
   await f.getByRole('textbox', { name: 'Name' }).fill('Create Lead');
   await f.getByRole('textbox', { name: 'Folder under tests/' }).fill('lead');
   await expect(f.getByRole('checkbox', { name: 'Launch Saral Recorder' })).toBeChecked();
+  // These flows use the Recorder panel inside Studio (the Docked Recorder: m13a-recorder).
+  await f.getByRole('checkbox', { name: /Docked Recorder/ }).uncheck();
   await f.getByRole('button', { name: 'Create' }).click();
   await expect(w.getByRole('heading', { name: 'Create Lead' })).toBeVisible();
   await expect(recorder()).toBeVisible({ timeout: 120_000 });
@@ -582,6 +584,7 @@ test('M10-PO1 record a Visualforce element as a page-object element: Test locato
   await f.getByRole('textbox', { name: 'Name' }).fill('Page Objects');
   await f.getByRole('textbox', { name: 'Folder under tests/' }).fill('m10');
   await f.getByRole('checkbox', { name: 'Launch Saral Recorder' }).check();
+  await f.getByRole('checkbox', { name: /Docked Recorder/ }).uncheck();
   await f.getByRole('button', { name: 'Create' }).click();
   await expect(w.getByRole('heading', { name: 'Page Objects' })).toBeVisible();
   // After a project reopen the dialog may not start it: use the header button then.

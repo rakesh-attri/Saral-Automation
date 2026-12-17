@@ -149,6 +149,8 @@ export class BuilderSession {
   /** A recorded click whose interpretation has not finished yet. */
   private clickInFlight: Promise<void> | null = null;
   private nav: NavState | null = null;
+  /** Page changes until this time follow a replay (Lightning settling): baseline, not proposals. */
+  private settleUntil = 0;
   private navTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private prefixes: Promise<Map<string, string>> | null = null;
@@ -376,6 +378,8 @@ export class BuilderSession {
       const causedByAction = this.busy || Date.now() - this.lastActionAt < ACTION_WINDOW_MS;
       const r = await this.readNav(p, causedByAction);
       this.nav = r.state;
+      // Right after a replay (or during one) the page is where the replayed steps put it.
+      if (this.busy || Date.now() < this.settleUntil) return;
       if (r.proposal) this.opts.onNavigation(r.proposal);
     } catch (e) {
       this.opts.onError?.(`Navigation recording: ${(e as Error).message}`);
@@ -497,6 +501,7 @@ export class BuilderSession {
     } finally {
       this.busy = false;
       this.lastActionAt = 0;
+      this.settleUntil = Date.now() + 4000;
       if (this.navTimer) clearTimeout(this.navTimer);
       this.navTimer = null;
       this.nav = (await this.readNav(this.page, false).catch(() => ({ state: this.nav }))).state;

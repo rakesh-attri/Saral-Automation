@@ -17,6 +17,7 @@ import {
   NavigateTargetSchema,
   PageContextSchema,
   UiActionStepSchema,
+  UiCheckLayoutStepSchema,
   UiNavigateStepSchema,
   UiPageContextStepSchema,
   applyOp,
@@ -231,6 +232,49 @@ export function createBuilderHost(deps: BuilderDeps) {
     }
   };
 
+  /**
+   * Recorder right-click "Check page layout": adds a Check Page Layout step (`source: metadata`)
+   * inside the record page's Page Context at the cursor, then runs it on the page.
+   */
+  const checkLayout = async (draft: DraftStep) => {
+    try {
+      const page = draft.pageContext;
+      if (page.kind !== 'sfRecord' || !page.object)
+        throw new Error('Check page layout works on a record page (new, edit or view)');
+      const r = await edit('Add Check Page Layout', (a, test) => {
+        const step = UiCheckLayoutStepSchema.parse({
+          id: newStepId(test),
+          type: 'ui.checkLayout',
+          source: 'metadata',
+        });
+        const ins = insertStep(test, step, {
+          selectedId: a.cursor,
+          pageContext: page,
+          connection: a.connection,
+        });
+        a.cursor = ins.stepId;
+        return { ...ins, step, relPath: a.relPath };
+      });
+      deps.emit({
+        kind: 'recorded',
+        relPath: r.relPath,
+        stepId: r.stepId,
+        status: `Added Check Page Layout (${page.object})`,
+      });
+      const done = await serial(() => need().session.doStep(r.pageStep, r.step));
+      const passed = done.result.status === 'passed';
+      deps.emit({
+        kind: 'status',
+        message: passed
+          ? 'Check Page Layout passed'
+          : `Check Page Layout ${done.status.replace(/^Failed/, 'failed')}`,
+        error: !passed,
+      });
+    } catch (err) {
+      deps.emit({ kind: 'status', message: (err as Error).message, error: true });
+    }
+  };
+
   /** Proposal → `ui.navigate` or an empty `ui.pageContext` at the page level (not run). */
   const insertNav = (
     input: AcceptNavInput,
@@ -381,7 +425,10 @@ export function createBuilderHost(deps: BuilderDeps) {
         outDir: join(root, 'results', 'builder'),
         ...(deps.headless ? { headless: true } : {}),
         ...(opts.windowBounds ? { windowBounds: opts.windowBounds } : {}),
-        onDraft: (draft) => deps.emit({ kind: 'draft', draft }),
+        onDraft: (draft) =>
+          draft.action === 'checkLayout'
+            ? void checkLayout(draft)
+            : deps.emit({ kind: 'draft', draft }),
         onNavigation: (proposal) => void onNavigation(proposal),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
         onError: (message) => deps.emit({ kind: 'status', message, error: true }),

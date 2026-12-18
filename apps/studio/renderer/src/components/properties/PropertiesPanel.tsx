@@ -182,8 +182,8 @@ export function PropertiesPanel({
   return (
     <aside className="props-panel" aria-label="Properties" ref={panel}>
       <header>
-        <strong>{title}</strong>
-        <span className="muted"> {shown.id}</span>
+        <strong title={title}>{title}</strong>
+        <span className="muted">{shown.id}</span>
         <span className="spacer" />
         <label className="check">
           <input

@@ -21,9 +21,21 @@ export type MenuEntry =
 
 /**
  * The Docked Recorder's *More* menu (⋯): everything that is not the main action. Opens below
- * the button, closes on a pick, Esc or a click outside; ↑ ↓ move between items.
+ * the button, closes on a pick, Esc or a click outside; ↑ ↓ move between items. Studio's
+ * toolbar uses it too, with its own name and tooltip (M12a-3).
  */
-export function RecorderMenu({ entries }: { entries: MenuEntry[] }) {
+export function RecorderMenu({
+  entries,
+  label = 'More',
+  title = 'More: Run from here, browser and recording options, Variables, Undock…',
+  align = 'end',
+}: {
+  entries: MenuEntry[];
+  label?: string;
+  title?: string;
+  /** Which edge of the button the menu lines up with. */
+  align?: 'start' | 'end';
+}) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -62,16 +74,21 @@ export function RecorderMenu({ entries }: { entries: MenuEntry[] }) {
         ref={button}
         type="button"
         className="icon-button"
-        aria-label="More"
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="More: Run from here, browser and recording options, Variables, Undock…"
+        title={title}
         onClick={() => setOpen(!open)}
       >
         <Icon name="more" />
       </button>
       {open && (
-        <div role="menu" aria-label="More" className="popup-menu" onKeyDown={keys}>
+        <div
+          role="menu"
+          aria-label={label}
+          className={`popup-menu${align === 'start' ? ' align-start' : ''}`}
+          onKeyDown={keys}
+        >
           {entries.map((e, i) =>
             e.kind === 'separator' ? (
               <hr key={i} />

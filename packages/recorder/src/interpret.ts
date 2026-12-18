@@ -50,6 +50,16 @@ export interface DraftStep {
   /** Unknown element: ranked page-object locator candidates and a suggested element name. */
   poCandidates: PoLocator[];
   poName: string;
+  /** Text of the toast the element is in: a check of it becomes a Page Message step (M12a-3). */
+  toast?: string | null;
+  /** An app navigation bar item for an object (the Leads tab): recorded as Go to (M12a-3). */
+  navTo?: { label: string; object: string } | null;
+}
+
+/** The object an app navigation bar link opens (`/lightning/o/Lead/home` → Lead). */
+export function navObject(href: string): string | null {
+  const m = /\/lightning\/o\/([A-Za-z][\w]*)\/(home|list)\b/.exec(href);
+  return m?.[1] ?? null;
 }
 
 /** Metadata the interpreter uses; `MetadataService` satisfies it. */
@@ -255,6 +265,9 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
         )
       : [];
 
+  const navObj = c.navItem ? navObject(c.navItem.href) : null;
+  const navTo = navObj && c.navItem ? { label: c.navItem.label || navObj, object: navObj } : null;
+
   let value = target.kind === 'sfField' ? c.value : null;
   if (value === '--None--' || value === '') value = null;
 
@@ -273,5 +286,7 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     row,
     poCandidates: target.kind === 'unknown' ? poCandidates(c) : [],
     poName: target.kind === 'unknown' ? poElementName(c) : '',
+    ...(c.toast ? { toast: c.toast } : {}),
+    ...(navTo ? { navTo } : {}),
   };
 }

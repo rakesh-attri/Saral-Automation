@@ -18,6 +18,7 @@ import {
   PageContextSchema,
   UiActionStepSchema,
   UiCheckLayoutStepSchema,
+  UiPageMessageStepSchema,
   UiNavigateStepSchema,
   UiPageContextStepSchema,
   applyOp,
@@ -112,6 +113,8 @@ export interface BuilderLike {
   offerQuickAdd?(offer: QuickAddOffer): Promise<void>;
   /** Closes a pending Quick add popover with a message (optional in fakes). */
   quickAddFailed?(message: string): Promise<void>;
+  /** Closes the Quick add popover with a result (optional in fakes; M12a-3). */
+  quickAddResult?(message: string, ok: boolean): Promise<void>;
   /** Recording markers for the steps of a UI Page Context (optional in fakes). */
   showMarkers?(
     pageStep: UiPageContextStep,
@@ -368,6 +371,81 @@ export function createBuilderHost(deps: BuilderDeps) {
     }
   };
 
+  /**
+   * Assert value… on a toast (M12a-3): toasts close by themselves, so by Save & Run the message
+   * is gone. Adds a Page Message step (toast contains the text read at the right-click) inside the
+   * Page Context at the cursor; it counts as passed from that reading and is not run again. In a
+   * test run it waits for the toast.
+   */
+  const assertToast = async (draft: DraftStep) => {
+    const text = (draft.toast ?? '').trim();
+    try {
+      const r = await edit('Add Page Message', (a, test) => {
+        const step = UiPageMessageStepSchema.parse({
+          id: newStepId(test),
+          type: 'ui.pageMessage',
+          source: 'toast',
+          op: 'contains',
+          expected: text,
+        });
+        const ins = insertStep(test, step, {
+          selectedId: a.cursor,
+          pageContext: draft.pageContext,
+          connection: a.connection,
+        });
+        a.cursor = ins.stepId;
+        return { ...ins, step, relPath: a.relPath };
+      });
+      const status = `Added Page Message: toast contains "${text}" (checked now, passed)`;
+      await active?.session.quickAddResult?.('Toast check added', true);
+      deps.emit({ kind: 'recorded', relPath: r.relPath, stepId: r.stepId, status });
+    } catch (err) {
+      await active?.session.quickAddResult?.((err as Error).message, false);
+      deps.emit({ kind: 'status', message: (err as Error).message, error: true });
+    }
+  };
+
+  /**
+   * Click (or Open in Recorder) on an app navigation bar item for an object (M12a-3): records
+   * Go to the object's home as a UI Navigate (no page-object element) and runs it.
+   */
+  const goToNav = async (nav: { label: string; object: string }) => {
+    try {
+      const r = await insertNav(
+        {
+          kind: 'navigate',
+          to: { kind: 'objectHome', object: nav.object },
+          page: { kind: 'sfList', object: nav.object, recordType: null },
+        },
+        null,
+      );
+      const a = need();
+      deps.emit({
+        kind: 'recorded',
+        relPath: a.relPath,
+        stepId: r.stepId,
+        status: `Recorded Go to ${nav.label}`,
+      });
+      const step = r.test.steps.find((s) => s.id === r.stepId);
+      const replay = a.session.replay?.bind(a.session);
+      const results = step && replay ? await serial(() => replay([step])) : [];
+      const failed = results.find((x) => x.status === 'failed');
+      await a.session.quickAddResult?.(
+        failed ? `Go to ${nav.label} failed` : `Go to ${nav.label}`,
+        !failed,
+      );
+      if (failed)
+        deps.emit({
+          kind: 'status',
+          message: `Go to ${nav.label} failed: ${failed.error?.message ?? 'unknown error'}`,
+          error: true,
+        });
+    } catch (err) {
+      await active?.session.quickAddResult?.((err as Error).message, false);
+      deps.emit({ kind: 'status', message: (err as Error).message, error: true });
+    }
+  };
+
   /** Proposal → `ui.navigate` or an empty `ui.pageContext` at the page level (not run). */
   const insertNav = (
     input: AcceptNavInput,
@@ -524,9 +602,13 @@ export function createBuilderHost(deps: BuilderDeps) {
         onDraft: (draft) =>
           draft.action === 'checkLayout'
             ? void checkLayout(draft)
-            : isQuickAction(draft.action)
-              ? void offerQuick(draft)
-              : deps.emit({ kind: 'draft', draft }),
+            : draft.toast && draft.action === 'addAssertion'
+              ? void assertToast(draft)
+              : draft.navTo && (draft.action === 'clickElement' || draft.action === 'addStep')
+                ? void goToNav(draft.navTo)
+                : isQuickAction(draft.action)
+                  ? void offerQuick(draft)
+                  : deps.emit({ kind: 'draft', draft }),
         onQuickAdd: (req) => this.quickAdd(req),
         onNavigation: (proposal) => void onNavigation(proposal),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
@@ -562,7 +644,7 @@ export function createBuilderHost(deps: BuilderDeps) {
       session.browser.context.on('close', () => {
         if (active === a) {
           active = null;
-          deps.emit({ kind: 'closed' });
+          deps.emit({ kind: 'closed', reason: 'browser' });
         }
       });
       await this.ensureConnect();
@@ -694,9 +776,13 @@ export function createBuilderHost(deps: BuilderDeps) {
       return insertNav(input, selectedId);
     },
 
-    /** Marks the session as running in the Docked Recorder (or not). */
-    setDocked(on: boolean): BuilderStateDto {
-      const a = need();
+    /**
+     * Marks the session as running in the Docked Recorder (or not). Null when the Recorder has
+     * stopped: its window closes after its browser, and that close must not throw (M12a-3).
+     */
+    setDocked(on: boolean): BuilderStateDto | null {
+      const a = active;
+      if (!a) return null;
       a.docked = on;
       if (on) a.autoNav = true;
       return state(a);

@@ -96,8 +96,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
         ...deps.dock,
         onBrowserBounds: (b) => void builder.setWindowBounds(b),
         onClosed: () => {
-          builder.setDocked(false);
-          emitBuilder({ kind: 'dock', docked: false });
+          // Also runs after the Recorder's browser closed (the Recorder has stopped by then).
+          if (builder.setDocked(false)) emitBuilder({ kind: 'dock', docked: false });
         },
       })
     : null;
@@ -234,6 +234,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'recorder:dock': async () => {
       if (!dock) throw new Error('The Docked Recorder needs the Studio app window');
       const st = builder.setDocked(true);
+      if (!st) throw new Error('The Saral Recorder is not running');
       const l = await dock.open();
       await builder.setWindowBounds(l.browser);
       emitBuilder({ kind: 'dock', docked: true });
@@ -242,7 +243,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'recorder:undock': () => {
       dock?.close();
       const st = builder.state();
-      return st ? { ...builder.setDocked(false), docked: false } : null;
+      const off = st ? builder.setDocked(false) : null;
+      return off ? { ...off, docked: false } : null;
     },
     'builder:state': () => builder.state(),
     'builder:setTest': (rel) => builder.setTest(rel),

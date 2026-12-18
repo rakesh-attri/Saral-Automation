@@ -136,5 +136,9 @@ export const RawCaptureSchema = z.strictObject({
   modal: z.strictObject({ title: z.string() }).nullable(),
   /** Inside a list / related-list table row. */
   inTableRow: z.boolean(),
+  /** Text of the toast the element is in (M12a-3): drafted as a Page Message check. */
+  toast: z.string().nullable().default(null),
+  /** Item of the app's navigation bar (M12a-3): drafted as a UI Navigate. */
+  navItem: z.strictObject({ label: z.string(), href: z.string() }).nullable().default(null),
 });
 export type RawCapture = z.infer<typeof RawCaptureSchema>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RawCaptureSchema } from './capture';
-import { poCandidates, poElementName, rowDraft } from './candidates';
+import { poCandidates, poElementName, rowDraft, xpathLiteral } from './candidates';
 
 const cap = (over: Record<string, unknown>) =>
   RawCaptureSchema.parse({
@@ -99,5 +99,32 @@ describe('Row Scope drafts', () => {
       relationship: 'Contacts',
     });
     expect(rowDraft(cap({ row: null }), { kind: 'sfList', object: 'Lead' }, all)).toBeNull();
+  });
+});
+
+describe('xpathLiteral (M12a-3)', () => {
+  it('quotes text with no, double, single and mixed quotes as valid XPath', () => {
+    expect(xpathLiteral('Leads')).toBe('"Leads"');
+    expect(xpathLiteral('Lead "rakesh" was created.')).toBe(`'Lead "rakesh" was created.'`);
+    expect(xpathLiteral("it's")).toBe(`"it's"`);
+    expect(xpathLiteral(`a "b" it's`)).toBe(`concat("a ", '"', "b", '"', " it's")`);
+  });
+  it('a toast text with double quotes gives an XPath the browser accepts', () => {
+    const c = poCandidates(
+      cap({ tag: 'span', text: 'Lead "rakesh" was created.', path: [{ tag: 'span', attrs: {} }] }),
+    );
+    const x = c.find((l) => l.kind === 'xpath');
+    expect(x?.value).toBe(`//span[normalize-space()='Lead "rakesh" was created.']`);
+  });
+});
+
+describe('navObject (M12a-3)', () => {
+  it('reads the object of an app navigation bar link', async () => {
+    const { navObject } = await import('./interpret');
+    expect(navObject('/lightning/o/Lead/home')).toBe('Lead');
+    expect(
+      navObject('https://x.lightning.force.com/lightning/o/Invoice__c/list?filterName=Recent'),
+    ).toBe('Invoice__c');
+    expect(navObject('/lightning/page/home')).toBeNull();
   });
 });

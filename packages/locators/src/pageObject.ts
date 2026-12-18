@@ -94,12 +94,32 @@ export interface PoMatch {
   surface: Surface;
 }
 
+/**
+ * No locator of a page-object element matched exactly one visible element. The message is one
+ * plain line (numbered locators with their match counts, an invalid one says so instead of its
+ * syntax error and stack); `detail` keeps every
+ * locator with its full error for the status history and the log (M12a-3).
+ */
 export class PoElementNotFoundError extends Error {
-  constructor(po: PageObject, name: string, counts: string[]) {
+  readonly detail: string;
+  constructor(
+    po: PageObject,
+    name: string,
+    counts: { locator: PoLocator; count: number; error?: string }[],
+  ) {
+    const short = counts
+      .map(
+        (c, i) =>
+          `${i + 1}. ${describePoLocator(c.locator)} → ${c.error ? 'not a valid locator' : c.count}`,
+      )
+      .join('; ');
     super(
-      `Could not locate ${po.name}.${name}: no locator matched exactly one visible element (${counts.join('; ')})`,
+      `Could not find ${po.name}.${name}: no locator matched exactly one visible element (${short})`,
     );
     this.name = 'PoElementNotFoundError';
+    this.detail = counts
+      .map((c) => `${describePoLocator(c.locator)} → ${c.error ?? c.count}`)
+      .join('\n');
   }
 }
 
@@ -138,12 +158,7 @@ export async function resolvePoLocators(
       const loc = (await poLocator(await scopeOf(surface), surface, hit)).filter({ visible: true });
       return { locator: loc, index: i, surface };
     }
-    if (Date.now() >= deadline)
-      throw new PoElementNotFoundError(
-        po,
-        item.name,
-        counts.map((c) => `${describePoLocator(c.locator)} → ${c.error ?? c.count}`),
-      );
+    if (Date.now() >= deadline) throw new PoElementNotFoundError(po, item.name, counts);
     await sleep(250);
   }
 }

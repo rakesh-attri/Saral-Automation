@@ -101,61 +101,84 @@ export function PoElementForm({
       );
   };
 
+  const hit = counts.findIndex((c) => c === 1);
   return (
     <fieldset className="po-new" aria-label="New page-object element">
       <legend>New page-object element</legend>
-      <p className="muted">Not a Salesforce field: save it to a page object.</p>
-      <label>
-        Page object
-        <input
-          aria-label="Page object path"
-          list="po-paths"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-        />
-        <datalist id="po-paths">
-          {known.map((k) => (
-            <option key={k.path} value={k.path}>
-              {k.name}
-            </option>
-          ))}
-        </datalist>
-      </label>
-      <label>
-        Element name{' '}
-        <input aria-label="Element name" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label>
-        Value type
-        <select
-          aria-label="Element value type"
-          value={valueType}
-          onChange={(e) => setValueType(e.target.value as PoElement['valueType'])}
-        >
-          {VALUE_TYPES.map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
-      </label>
-      <LocatorList
-        locators={locators}
-        counts={counts}
-        onChange={(l) => {
-          setLocators(l);
-          setCounts([]);
-        }}
-      />
-      <button type="button" onClick={() => void test()}>
-        Test locator
-      </button>{' '}
-      <button type="button" onClick={() => void save()}>
-        Save to page object
-      </button>
+      <h3
+        className="po-new-title"
+        title={draft.target.kind === 'unknown' ? draft.target.description : name}
+      >
+        <span className="truncate">{name}</span>
+        <span className="muted small">· {isInput(draft) ? 'Set' : 'Click'}</span>
+      </h3>
+      <p className="muted small">
+        Not a Salesforce field: save it to a page object, then Save &amp; Run.
+      </p>
+      <div className="po-new-grid">
+        <label>
+          Page object
+          <input
+            aria-label="Page object path"
+            list="po-paths"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+          />
+          <datalist id="po-paths">
+            {known.map((k) => (
+              <option key={k.path} value={k.path}>
+                {k.name}
+              </option>
+            ))}
+          </datalist>
+        </label>
+        <label>
+          Element name
+          <input aria-label="Element name" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+      </div>
+      <div className="po-new-actions">
+        <button type="button" className="primary" onClick={() => void save()}>
+          Save to page object
+        </button>
+        <button type="button" onClick={() => void test()}>
+          Test locator
+        </button>
+      </div>
       {msg && (
         <p role="status" className={msg.error ? 'error' : 'muted'}>
           {msg.text}
         </p>
       )}
+      <details className="advanced">
+        <summary title="Value type and the locators that find this element">
+          Advanced{' '}
+          <span className="muted small">
+            {valueType} · {locators.length} locator{locators.length === 1 ? '' : 's'}
+            {hit >= 0 ? ` · locator ${hit + 1} matches` : ''}
+          </span>
+        </summary>
+        <label>
+          Value type
+          <select
+            aria-label="Element value type"
+            value={valueType}
+            onChange={(e) => setValueType(e.target.value as PoElement['valueType'])}
+          >
+            {VALUE_TYPES.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <LocatorList
+          locators={locators}
+          counts={counts}
+          onChange={(l) => {
+            setLocators(l);
+            setCounts([]);
+          }}
+        />
+      </details>
     </fieldset>
   );
 }

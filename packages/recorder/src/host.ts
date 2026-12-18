@@ -41,6 +41,8 @@ export interface AttachedRecorder {
   offerQuickAdd(frame: Frame, offer: QuickAddOffer): Promise<void>;
   /** Closes a pending Quick add popover with a message (nothing can be offered). */
   quickAddFailed(frame: Frame, message: string): Promise<void>;
+  /** Closes a pending Quick add popover with the result of what the host did instead (M12a-3). */
+  quickAddResult(frame: Frame, message: string, ok: boolean): Promise<void>;
   /**
    * The Engine runs steps in this browser (true) or not: while it does, its own clicks do not
    * close the Quick add popover or the right-click menu.
@@ -50,6 +52,8 @@ export interface AttachedRecorder {
   clearMarks(): Promise<void>;
   /** A Recording marker on the element `locator` resolves to (resolved by the caller). */
   mark(locator: Locator, info: MarkerInfo): Promise<void>;
+  /** Outlines the element `locator` resolves to with a short label for ~2.5 s (Test locator). */
+  spot(locator: Locator, text: string): Promise<void>;
   readonly state: Readonly<RecorderState>;
 }
 
@@ -123,6 +127,14 @@ export async function attachRecorder(
         )
         .catch(() => undefined);
     },
+    async quickAddResult(frame, message, ok) {
+      await frame
+        .evaluate(
+          (a) => (window as unknown as RecorderWindow).__saralRecorder?.quickAddResult(a.m, a.ok),
+          { m: message, ok },
+        )
+        .catch(() => undefined);
+    },
     async setDriving(on) {
       state.driving = on;
       await everyFrame((f) =>
@@ -141,6 +153,16 @@ export async function attachRecorder(
           (el, i) =>
             (window as unknown as RecorderWindow).__saralRecorder?.mark(el, i.n, i.title, i.flash),
           info,
+          { timeout: 1000 },
+        )
+        .catch(() => undefined);
+    },
+    async spot(locator, text) {
+      await locator
+        .first()
+        .evaluate(
+          (el, t) => (window as unknown as RecorderWindow).__saralRecorder?.spot(el, t),
+          text,
           { timeout: 1000 },
         )
         .catch(() => undefined);
@@ -174,9 +196,11 @@ interface RecorderWindow {
     badge(text: string): void;
     quickAdd(offer: QuickAddOffer): void;
     quickAddFailed(message: string): void;
+    quickAddResult(message: string, ok: boolean): void;
     clearMarks(): void;
     setDriving(on: boolean): void;
     mark(el: Element, n: number, title: string, flash?: string): void;
+    spot(el: Element, text: string): void;
   };
 }
 

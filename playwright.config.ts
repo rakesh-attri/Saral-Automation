@@ -8,7 +8,11 @@ import { defineConfig } from '@playwright/test';
  * - `local`: specs that open no browser on the org (metadata over the API only). They run in parallel.
  * Add a new spec to `LOCAL` only when it opens no browser on the org.
  */
-const LOCAL = ['e2e/m3-metadata.spec.ts', 'e2e/m12a2-recorder-layout.spec.ts'];
+const LOCAL = [
+  'e2e/m3-metadata.spec.ts',
+  'e2e/m12a2-recorder-layout.spec.ts',
+  'e2e/m12a3-studio-layout.spec.ts',
+];
 
 export default defineConfig({
   testDir: '.',
@@ -30,6 +34,8 @@ export default defineConfig({
       testMatch: LOCAL,
       fullyParallel: true,
       retries: 0,
+      // M12a-3 visual baselines, per platform (CI compares the Linux ones).
+      snapshotPathTemplate: '{testDir}/e2e/__screenshots__/{arg}-{platform}{ext}',
     },
   ],
 });

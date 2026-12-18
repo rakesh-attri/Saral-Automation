@@ -491,7 +491,7 @@ export function TestViewer({
     >
       {!compact && (
         <>
-          <h2>
+          <h2 className="truncate" title={test.name}>
             {test.name}
             {doc.dirty && (
               <span className="dirty" aria-label="unsaved changes" title="Unsaved changes">
@@ -500,7 +500,7 @@ export function TestViewer({
               </span>
             )}
           </h2>
-          <p className="muted">
+          <p className="muted truncate test-path" title={`${path} · ${test.id}`}>
             {path} · {test.id}
             {test.tags.length > 0 && ` · ${test.tags.join(', ')}`}
             {recording && ' · recording — new steps go after the selected step'}
@@ -520,25 +520,28 @@ export function TestViewer({
         </div>
       ) : (
         <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
-          {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
-          <span className="sep" />
-          {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
-          {recording && onRerunStep && button('rerun')}
-          {debug?.onRunFrom && button('runFrom')}
-          <span className="sep" />
-          {(['expandAll', 'collapseAll'] as const).map(button)}
-          <button
-            aria-pressed={explorer}
-            title="Drag fields onto a UI Page Context or an API step, objects onto the tree"
-            onClick={() => setExplorer((x) => !x)}
-          >
-            Metadata Explorer
-          </button>
-          <button aria-pressed={settings} onClick={() => setSettings((x) => !x)}>
-            Test settings
-          </button>
-          <span className="sep" />
-          {(['undo', 'redo', 'save'] as const).map(button)}
+          <span className="toolbar-group">
+            {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
+          </span>
+          <span className="toolbar-group">
+            {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
+            {recording && onRerunStep && button('rerun')}
+            {debug?.onRunFrom && button('runFrom')}
+          </span>
+          <span className="toolbar-group">
+            {(['expandAll', 'collapseAll'] as const).map(button)}
+            <button
+              aria-pressed={explorer}
+              title="Drag fields onto a UI Page Context or an API step, objects onto the tree"
+              onClick={() => setExplorer((x) => !x)}
+            >
+              Metadata Explorer
+            </button>
+            <button aria-pressed={settings} onClick={() => setSettings((x) => !x)}>
+              Test settings
+            </button>
+          </span>
+          <span className="toolbar-group">{(['undo', 'redo', 'save'] as const).map(button)}</span>
         </div>
       )}
       {draft && (

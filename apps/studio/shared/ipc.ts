@@ -521,7 +521,8 @@ export type BuilderEvent =
   | { kind: 'recorded'; relPath: string; stepId: string; status: string }
   /** A Save landed on a record: offer to store its id in a variable. */
   | { kind: 'saveOffer'; stepId: string; object: string; recordId: string }
-  | { kind: 'closed' }
+  /** The Recorder stopped; `browser`: because its browser was closed (M12a-3). */
+  | { kind: 'closed'; reason?: 'browser' }
   /** The Docked Recorder window opened or closed (M13a). */
   | { kind: 'dock'; docked: boolean };
 

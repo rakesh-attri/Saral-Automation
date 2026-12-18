@@ -348,6 +348,28 @@ describe('Quick add, capture badge and Recording markers (M12a-2)', () => {
         'Inspect',
       ]);
     await page.keyboard.press('Escape');
+    // Not a field (M12a-3): Click first, no Set value….
+    await page.locator('#plain').click({ button: 'right' });
+    await expect
+      .poll(() => ui.getByRole('menuitem').allTextContents())
+      .toEqual([
+        'Click',
+        'Assert value…',
+        'Open in Recorder',
+        'Check page layout',
+        'Refresh locators',
+        'Inspect',
+      ]);
+    await page.keyboard.press('Escape');
+    // A field again: the order comes back.
+    await page.locator('#st').click({ button: 'right' });
+    await expect.poll(() => ui.getByRole('menuitem').first().textContent()).toBe('Set value…');
+    await page.keyboard.press('Escape');
+    // Test locator outlines the element with a short label, then clears it (no selector text).
+    await rec?.spot(page.locator('#plain'), 'Found · 1 match');
+    const badge = ui.getByRole('status', { name: 'Captured' });
+    await expect.poll(() => badge.textContent()).toBe('Found · 1 match');
+    await expect.poll(() => badge.isVisible(), { timeout: 5000 }).toBe(false);
 
     const chip = await recordViaQuickAdd(page.locator('#st'), 'setValue', 'Working - Contacted');
     expect(chip).toContain('Done (5 ms)');

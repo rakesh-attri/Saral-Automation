@@ -557,3 +557,91 @@ test('M13A-LAY3 open the Sales app (no landing Page Context recorded), right-cli
   await expect(homeStep).toHaveCount(0);
   expect(await readFile(testFile(), 'utf8')).not.toContain('kind: sfHome');
 });
+
+test('M12A3-NAV1 Click on the Leads navigation item records Go to Lead home (no page object)', async () => {
+  test.setTimeout(240_000);
+  // Start on the Sales home page (no modal over the navigation bar); not recorded.
+  await w.evaluate(() => (window as unknown as AutoNavBridge).saral.builderSetAutoNav(false));
+  try {
+    await p.goto(new URL('/lightning/page/home', p.url()).toString());
+    await expect(p.locator('one-app-nav-bar')).toBeVisible({ timeout: 60_000 });
+    await p.waitForTimeout(2000);
+  } finally {
+    await w.evaluate(() => (window as unknown as AutoNavBridge).saral.builderSetAutoNav(true));
+  }
+  const navs = steps()
+    .getByRole('treeitem')
+    .filter({ hasText: /Navigate: Lead home/ });
+  const before = await navs.count();
+  // The app navigation bar's Leads tab (its link carries the tab name as title).
+  const leads = p.locator('one-app-nav-bar-item-root a[title="Leads"]').first();
+  await expect(leads).toBeVisible({ timeout: 60_000 });
+  // Not a field: the menu leads with Click and has no Set value….
+  await leads.click({ button: 'right' });
+  const ui = p.locator('saral-recorder');
+  await expect(ui.getByRole('menuitem').first()).toHaveText('Click');
+  await expect(ui.getByRole('menuitem', { name: 'Set value…' })).toHaveCount(0);
+  await p.keyboard.press('Escape');
+  await recordViaMenu(leads, 'clickElement');
+  await expect(navs).toHaveCount(before + 1, { timeout: 60_000 });
+  await expect.poll(() => p.url(), { timeout: 60_000 }).toMatch(/\/lightning\/o\/Lead\//);
+  await expect(steps()).not.toContainText(/Page\.leads|leads s_/);
+});
+
+test('M12A3-TOAST1 Assert value… on the "was created" toast adds a passed Page Message step', async () => {
+  test.setTimeout(300_000);
+  const name = `Toast ${tag}`;
+  await openNewLead({ 'Last Name': name, Company: 'M12a3 Co' });
+  await (await scope()).getByRole('button', { name: 'Save', exact: true }).click();
+  const toast = p.locator('.forceToastMessage, .slds-notify_toast').first();
+  await expect(toast).toBeVisible({ timeout: 60_000 });
+  await recordViaMenu(
+    toast.locator('.toastMessage, .slds-text-heading_small').first(),
+    'addAssertion',
+  );
+  const msg = steps()
+    .getByRole('treeitem')
+    .filter({ hasText: /toast contains/i });
+  await expect(msg.last()).toContainText(name, { timeout: 30_000 });
+  await expect(
+    rw
+      .getByRole('status')
+      .filter({ hasText: /checked now, passed/ })
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
+  // The toast has closed since: nothing failed in the meantime.
+  await expect(rw.getByRole('alert')).toHaveCount(0);
+});
+
+test('M12A3-CLOSE1 closing the Recorder browser, then the Recorder: no error dialog, Continue recording', async () => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  s.app.process().stderr?.on('data', (d: Buffer) => errors.push(String(d)));
+  // Close the Saral Recorder's browser (its last page): recording stops, the Recorder window
+  // closes with it, and Studio says what happened.
+  for (const page of sf.contexts().flatMap((c) => c.pages()))
+    await page.close().catch(() => undefined);
+  await expect(
+    w
+      .getByRole('status')
+      .filter({ hasText: /its browser was closed/ })
+      .first(),
+  ).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect
+    .poll(async () => (await windows()).some((x) => x.url.includes('#recorder')), {
+      timeout: 30_000,
+    })
+    .toBe(false);
+  expect(errors.join('\n')).not.toMatch(/Uncaught Exception|not running/);
+  expect(s.errors.filter((e) => /not running/.test(e))).toEqual([]);
+
+  // Continue recording opens the test again on its start page.
+  await w.getByRole('banner').getByRole('button', { name: 'Continue recording' }).click();
+  await expect
+    .poll(async () => (await windows()).some((x) => x.url.includes('#recorder')), {
+      timeout: 120_000,
+    })
+    .toBe(true);
+});

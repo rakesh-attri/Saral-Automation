@@ -431,7 +431,7 @@ describe('Page objects', () => {
       },
     ]);
     expect(JSON.stringify(flattenResults(r.steps)[1]?.error)).toMatch(
-      /Invoices\.reference.*css: #missing → 0; label: Reference → 0/,
+      /Invoices\.reference.*css: #missing → 0; 2\. label: Reference → 0/,
     );
   });
 });

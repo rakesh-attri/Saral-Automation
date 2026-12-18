@@ -44,5 +44,6 @@ describe('brand:check matcher', () => {
   it('finds no denylisted terms in this repository', () => {
     const root = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
     expect(check(root)).toEqual([]);
-  });
+    // Walks the whole repository: slow on Windows and on a busy machine.
+  }, 30_000);
 });

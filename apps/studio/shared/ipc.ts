@@ -129,6 +129,7 @@ export interface IpcContract {
   };
   /** Auto page steps: page changes add UI Navigate / Page Context steps without a proposal. */
   'builder:setAutoNav': { args: [on: boolean]; result: BuilderStateDto };
+  'builder:checkRunFrom': { args: [stepId: string]; result: RunFromCheckDto };
   /** Docked Recorder: opens the Recorder window on the right and moves the browser left. */
   'recorder:dock': { args: []; result: BuilderStateDto };
   /** Closes the Docked Recorder window; the panel returns to Studio. */
@@ -334,6 +335,13 @@ export interface RunStartInput {
   /** Run from step: start at this step (one test only). */
   fromStepId?: string | undefined;
 }
+
+/**
+ * Run from here in the Saral Recorder's browser: whether the page is the one the step's UI Page
+ * Context expects (object and mode). `expected` / `actual` are labels such as "Lead · new".
+ */
+export type RunFromCheckDto =
+  { ok: true } | { ok: false; expected: string; actual: string; message: string };
 
 export interface RunInfoDto {
   runId: string;
@@ -717,6 +725,7 @@ export const bridgeChannels = {
   builderSetTest: 'builder:setTest',
   closeBuilder: 'builder:close',
   builderSetAutoNav: 'builder:setAutoNav',
+  builderCheckRunFrom: 'builder:checkRunFrom',
   dockRecorder: 'recorder:dock',
   undockRecorder: 'recorder:undock',
   builderAdd: 'builder:add',

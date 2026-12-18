@@ -156,6 +156,10 @@ export function createRunHost(deps: RunHostDeps) {
           : {}),
         video: input.video ?? 'off',
         ...(permissions ? { launch: { permissions } } : {}),
+        // Run from here: in the Recorder's browser the run starts on the page as the user left it.
+        ...(input.fromStepId
+          ? { fromStepId: input.fromStepId, fromStepStayOnPage: !!inRecorder }
+          : {}),
         onEvent: emit,
       }),
     )

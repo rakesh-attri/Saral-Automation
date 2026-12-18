@@ -95,6 +95,45 @@ describe('run host: Run test from the Docked Recorder (M12a-1)', () => {
   });
 });
 
+describe('run host: Run from here (M12a-1b)', () => {
+  it('runs the step and the ones after it; a variable only skipped steps set says so', async () => {
+    const root = await project();
+    await saveFile(root, 'tests/a/Vars.test.yaml', 'test', {
+      id: 't_vars',
+      name: 'Vars',
+      steps: [
+        sv('s_v1', 'Greeting', 'hi'),
+        sv('s_v2', 'Other', 'x'),
+        sv('s_v3', 'Reply', '{Greeting} back'),
+      ],
+    });
+    const { h } = host();
+    const ok = await h.start(root, {
+      ...base,
+      tests: ['tests/a/Vars.test.yaml'],
+      title: 'from s_v2',
+      fromStepId: 's_v2',
+    });
+    const r = await h.wait(ok.runId);
+    const t = r?.tests[0];
+    expect(t?.status).toBe('failed');
+    expect(t?.variables['Other']).toBe('x');
+    expect(t?.variables['Greeting']).toBeUndefined();
+    expect(JSON.stringify(t)).toContain(
+      'Variable \\"Greeting\\" is not set: Run from here skipped',
+    );
+
+    // From the first step nothing is skipped: the same test passes.
+    const all = await h.start(root, {
+      ...base,
+      tests: ['tests/a/Vars.test.yaml'],
+      title: 'from s_v1',
+      fromStepId: 's_v1',
+    });
+    expect((await h.wait(all.runId))?.tests[0]?.variables['Reply']).toBe('hi back');
+  });
+});
+
 describe('run host (Run view)', () => {
   it('runs a folder, streams events, writes the reports; Rerun failed, history, compare, consolidate', async () => {
     const root = await project();

@@ -70,6 +70,34 @@ async function capture(
   return form;
 }
 
+/** The one Studio bridge call these flows make directly (Auto page steps has no switch yet). */
+interface AutoNavBridge {
+  saral: { builderSetAutoNav(on: boolean): Promise<unknown> };
+}
+
+/**
+ * Opens New Lead in the Recorder's browser and fills `fields` (label → value), as a user does
+ * before Run from here. Auto page steps are off meanwhile, so this page change is not recorded.
+ */
+async function openNewLead(fields: Record<string, string>) {
+  await w.evaluate(() => (window as unknown as AutoNavBridge).saral.builderSetAutoNav(false));
+  try {
+    await p.goto(new URL('/lightning/o/Lead/new', p.url()).toString());
+    // The New Lead modal opens after the page: read the active scope again until it is there.
+    const first = Object.keys(fields)[0] ?? '';
+    await expect
+      .poll(async () => (await scope()).getByLabel(first).count(), { timeout: 60_000 })
+      .toBeGreaterThan(0);
+    for (const [label, value] of Object.entries(fields)) {
+      const input = (await scope()).getByLabel(label).first();
+      await input.fill(value);
+      await expect(input).toHaveValue(value);
+    }
+  } finally {
+    await w.evaluate(() => (window as unknown as AutoNavBridge).saral.builderSetAutoNav(true));
+  }
+}
+
 async function runAndExpect(button: Locator, result: RegExp) {
   await expect(button).toBeEnabled({ timeout: 30_000 });
   await button.click();
@@ -334,12 +362,26 @@ test('M13A-RUN1 Run test from the Docked Recorder, delete the assertion, run aga
   const yaml = await readFile(testFile(), 'utf8');
   expect(yaml).not.toContain('interaction: assert');
 
-  // Run from here: from Company to the end (the Go To start page runs first).
+  // Run from here (M12a-1b): runs Company and the steps after it in this browser, on the page
+  // as it is. On the saved Lead (not the step's Lead · New page) it warns and runs nothing.
   await steps()
     .getByText(/Company/)
     .first()
     .click();
-  await runAndExpect(rw.getByRole('button', { name: 'Run from here' }).first(), /^Run passed/);
+  const runFromHere = rw.getByRole('button', { name: 'Run from here' }).first();
+  await runFromHere.click();
+  const warning = rw.getByRole('alertdialog', { name: 'Wrong page for Run from here' });
+  await expect(warning).toContainText('Lead · new');
+  await expect(warning.getByRole('button', { name: 'Run whole test instead' })).toBeVisible();
+  await warning.getByRole('button', { name: 'Cancel' }).click();
+  await expect(warning).toHaveCount(0);
+
+  // Put the page in the state the skipped step leaves it in: New Lead with Last Name filled.
+  await openNewLead({ 'Last Name': lastName });
+  await runAndExpect(runFromHere, /^Run passed/);
+  await expect(steps().locator('.row.run-passed', { hasText: 'Company' })).toBeVisible();
+  await expect(steps().locator('.row.run-passed', { hasText: 'LastName' })).toHaveCount(0);
+  await expect(steps().getByRole('treeitem')).toHaveCount(stepCount - 1);
 });
 
 test('M13A-LAY1 Capture Page Layout from the Step Library, run from that step', async () => {
@@ -357,6 +399,8 @@ test('M13A-LAY1 Capture Page Layout from the Step Library, run from that step', 
     .getByText(/Capture Page Layout/)
     .first()
     .click();
+  // The steps before it are skipped: the page has what they would have filled in.
+  await openNewLead({ 'Last Name': lastName, Company: 'M13a Co' });
   await runAndExpect(rw.getByRole('button', { name: 'Run from here' }).first(), /^Run passed/);
   await expect
     .poll(() =>

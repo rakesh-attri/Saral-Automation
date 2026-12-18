@@ -368,3 +368,59 @@ describe('Builder host: steps keep the order they were recorded in (M12a-1)', ()
     expect(fields(city.test)).toEqual(['LastName', 'City', 'Company', 'Status']);
   });
 });
+
+describe('Builder host: Run from here page check (M12a-1b)', () => {
+  it("matches the Recorder's page against the step's Page Context (object and mode)", async () => {
+    const root = await copy();
+    const { session } = fakeSession();
+    let url = 'https://x.lightning.force.com/lightning/o/Lead/new';
+    session.page = { url: () => url } as never;
+    const h = createHandlers({
+      getAppInfo: () => info,
+      metadata: {
+        secrets: { get: async () => null } as never,
+        open: async () => ({
+          service: { warmUp: async () => undefined } as unknown as MetadataService,
+          org: {} as never,
+        }),
+      },
+      builder: {
+        profileRoot: join(root, 'profiles'),
+        emit: () => undefined,
+        start: async () => session,
+      },
+    });
+    const rel = await h['test:create'](root, {
+      name: 'Check',
+      folder: 'lead',
+      connection: 'AdminDev',
+    });
+    await h['builder:launch'](root, 'AdminDev', rel);
+    const company = await h['builder:add']({
+      step: {
+        id: 's_new',
+        type: 'ui.action',
+        target: { kind: 'sfField', object: 'Lead', field: 'Company', section: null },
+        interaction: 'set',
+        value: { type: 'text', expr: 'x' },
+      },
+      pageContext: lead,
+      wrap: false,
+      selectedId: null,
+      run: false,
+    });
+    expect(await h['builder:checkRunFrom'](company.stepId)).toEqual({ ok: true });
+    // The same object in another mode (the saved record) is not the step's page.
+    url = 'https://x.lightning.force.com/lightning/r/Lead/00Q000000000001AAA/view';
+    const off = await h['builder:checkRunFrom'](company.stepId);
+    expect(off).toMatchObject({ ok: false, expected: 'Lead · new', actual: 'Lead · view' });
+    url = 'about:blank';
+    expect(await h['builder:checkRunFrom'](company.stepId)).toMatchObject({
+      ok: false,
+      actual: 'no Salesforce page',
+    });
+    // A step outside any Page Context needs no particular page.
+    const connect = company.test.steps[0]?.id ?? '';
+    expect(await h['builder:checkRunFrom'](connect)).toEqual({ ok: true });
+  });
+});

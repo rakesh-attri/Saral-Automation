@@ -91,6 +91,7 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     listTestFolders: vi.fn().mockResolvedValue(['lead']),
     createTestFolder: vi.fn().mockImplementation(async (_r: string, f: string) => f),
     builderSetAutoNav: vi.fn(),
+    builderCheckRunFrom: vi.fn(),
     dockRecorder: vi.fn(),
     undockRecorder: vi.fn(),
     recentProjects: vi.fn().mockResolvedValue(['/p']),

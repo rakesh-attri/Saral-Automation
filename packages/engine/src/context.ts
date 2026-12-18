@@ -97,6 +97,8 @@ export interface ContextInit {
   onEvent?: (e: RunEvent) => void;
   /** Re-use an existing browser (Builder "Add & Run") instead of launching one. */
   browser?: { connection: string; browser: LoggedInBrowser };
+  /** Run from step: variables (lower-case name → step) only the left-out steps set. */
+  skippedVariables?: Record<string, string>;
   /** Override metadata loading (tests, Builder sharing an open cache). */
   openMetadata?: (connection: string) => Promise<MetadataService>;
   /** Override API sessions (unit tests with a fake connection). */
@@ -289,6 +291,11 @@ export class RunContext {
       lookup: (n: string) => {
         const v = this.vars.get(n);
         if (v instanceof MissingPassword) throw new Error(v.message);
+        const by = v === undefined ? this.init.skippedVariables?.[n.toLowerCase()] : undefined;
+        if (by)
+          throw new Error(
+            `Variable "${n}" is not set: Run from here skipped "${by}", the step that sets it. Run the whole test, or start from that step.`,
+          );
         return v;
       },
       testName: this.test.name,

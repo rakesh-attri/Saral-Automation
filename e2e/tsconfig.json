@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "types": ["node"], "lib": ["ES2022", "DOM"], "noEmit": true },
-  "include": [".", "../fixtures/robustness", "../playwright.config.ts"]
+  "include": [".", "../fixtures/robustness", "../playwright.config.ts", "../scripts/video"]
 }

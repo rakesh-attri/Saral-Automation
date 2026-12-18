@@ -14,6 +14,8 @@ import {
   type TestCase,
   type VariableScope,
   testFromStep,
+  skippedSteps,
+  storedVariables,
 } from '@saral/model';
 import { browserFromEnv, type LaunchExtras, type LoggedInBrowser } from './browser';
 import { runCall } from './call';
@@ -38,6 +40,13 @@ export interface RunOptions {
   registry: ExecutorRegistry;
   /** Run from step: earlier steps are left out (top-level UI Connect steps still run). */
   fromStepId?: string | undefined;
+  /**
+   * Run from here in the Saral Recorder's browser: no UI Navigate is kept before the step; the run
+   * starts on the page as the user left it.
+   */
+  fromStepStayOnPage?: boolean | undefined;
+  /** Variables (lower-case name → the step that sets them) of steps Run from step left out. */
+  skippedVariables?: Record<string, string>;
   /** Default: the folder above the test holding `saral.project.yaml`. */
   projectRoot?: string;
   /** Default: `SARAL_SECRET_*` env vars, then the OS keychain. */
@@ -150,6 +159,7 @@ export async function runTestCase(
     ...(opts.openApi ? { openApi: opts.openApi } : {}),
     ...(opts.pool ? { pool: opts.pool } : {}),
     ...(opts.control ? { control: opts.control } : {}),
+    ...(opts.skippedVariables ? { skippedVariables: opts.skippedVariables } : {}),
   });
   const started = new Date();
   let traces: string[];
@@ -413,7 +423,18 @@ export async function runTest(
   const envName = environment ?? project.defaultEnvironment ?? null;
   const env = envName ? await loadEnvironment(root, envName) : null;
   const loaded = await loadTestCase(file, root);
-  const test = opts.fromStepId ? testFromStep(loaded, opts.fromStepId) : loaded;
+  const test = opts.fromStepId
+    ? testFromStep(loaded, opts.fromStepId, { stayOnPage: !!opts.fromStepStayOnPage })
+    : loaded;
+  // Variables only skipped steps set: unset in this run, with a message saying why when used.
+  const skippedVariables: Record<string, string> = {};
+  if (test !== loaded)
+    for (const s of skippedSteps(loaded, test))
+      for (const n of storedVariables(s))
+        skippedVariables[n.toLowerCase()] ??=
+          (opts.registry.has(s.type)
+            ? opts.registry.get(s.type).describe?.(s as never)
+            : undefined) ?? `${s.type} ${s.id}`;
   const variables = { ...opts.variables, env: { ...env?.variables, ...opts.variables?.env } };
   return runDataDriven(test, {
     ...opts,
@@ -425,5 +446,6 @@ export async function runTest(
     browserHeadless: project.browser.headless,
     projectBrowser: project.browser.name,
     variables,
+    ...(Object.keys(skippedVariables).length ? { skippedVariables } : {}),
   });
 }

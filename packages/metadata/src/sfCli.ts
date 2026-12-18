@@ -15,6 +15,9 @@ export type ExecLike = (
 
 const ALIAS = /^[\w.@+-]+$/;
 
+/** Time limit of one `sf` call (ms); the CLI is killed after it. */
+export const SF_CLI_TIMEOUT_MS = 120_000;
+
 const defaultExec: ExecLike = (file, args) =>
   new Promise((resolve) => {
     // `sf` is a .cmd shim on Windows, which needs a shell; the alias is validated against ALIAS.
@@ -25,12 +28,21 @@ const defaultExec: ExecLike = (file, args) =>
         shell: process.platform === 'win32',
         windowsHide: true,
         maxBuffer: 4 * 1024 * 1024,
+        // A CLI that never answers would leave every metadata read waiting on it.
+        timeout: SF_CLI_TIMEOUT_MS,
         // Test runners set FORCE_COLOR, which makes sf colourise its --json output.
         env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', SF_DISABLE_COLORS: 'true' },
       },
       (err, stdout, stderr) => {
         const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
-        resolve({ stdout: String(stdout), stderr: String(stderr), code });
+        const timedOut = err?.killed && !String(stdout).trim();
+        resolve({
+          stdout: String(stdout),
+          stderr: timedOut
+            ? `sf did not answer within ${SF_CLI_TIMEOUT_MS / 1000} s`
+            : String(stderr),
+          code,
+        });
       },
     );
   });

@@ -500,14 +500,25 @@ export class BuilderSession {
    * Engine. The page they end on becomes the navigation baseline, not a proposal.
    */
   async replay(steps: Step[]): Promise<StepResult[]> {
-    const out: StepResult[] = [];
-    this.busy = true;
-    try {
+    return this.whileRunning(async () => {
+      const out: StepResult[] = [];
       for (const step of steps) {
         const r = await runStep(step, this.ctx);
         out.push(r);
         if (r.status === 'failed') break;
       }
+      return out;
+    });
+  }
+
+  /**
+   * Runs `fn` (steps, or a whole test run in this browser) with recording muted: its clicks and
+   * page changes are not recorded. The page it ends on becomes the navigation baseline.
+   */
+  async whileRunning<T>(fn: () => Promise<T>): Promise<T> {
+    this.busy = true;
+    try {
+      return await fn();
     } finally {
       this.busy = false;
       this.lastActionAt = 0;
@@ -516,7 +527,6 @@ export class BuilderSession {
       this.navTimer = null;
       this.nav = (await this.readNav(this.page, false).catch(() => ({ state: this.nav }))).state;
     }
-    return out;
   }
 
   /** Moves and sizes the browser window (Docked Recorder). Chromium-family only; false otherwise. */

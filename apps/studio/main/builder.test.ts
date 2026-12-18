@@ -304,3 +304,67 @@ describe('Builder host', () => {
     await expect(host.setTest('tests/a.test.yaml')).rejects.toThrow(/not running/);
   });
 });
+
+describe('Builder host: steps keep the order they were recorded in (M12a-1)', () => {
+  it('a step submitted while the previous Add & Run still runs goes after that step', async () => {
+    const root = await copy();
+    const { session, doStep } = fakeSession();
+    const h = createHandlers({
+      getAppInfo: () => info,
+      metadata: {
+        secrets: { get: async () => null } as never,
+        open: async () => ({
+          service: { warmUp: async () => undefined } as unknown as MetadataService,
+          org: {} as never,
+        }),
+      },
+      builder: {
+        profileRoot: join(root, 'profiles'),
+        emit: () => undefined,
+        start: async () => session,
+      },
+    });
+    const rel = await h['test:create'](root, {
+      name: 'Order',
+      folder: 'lead',
+      connection: 'AdminDev',
+    });
+    await h['builder:launch'](root, 'AdminDev', rel);
+    const field = (name: string) => ({
+      id: 's_new',
+      type: 'ui.action',
+      target: { kind: 'sfField', object: 'Lead', field: name, section: null },
+      interaction: 'set',
+      value: { type: 'text', expr: 'x' },
+    });
+    const add = (name: string, selectedId: string | null, run = true) =>
+      h['builder:add']({ step: field(name), pageContext: lead, wrap: false, selectedId, run });
+    const fields = (t: { steps: unknown[] }) =>
+      JSON.stringify(t)
+        .match(/"field":"\w+"/g)
+        ?.map((x) => x.slice(9, -1));
+
+    const last = await add('LastName', null);
+    // Company's Add & Run is slow; Status is submitted while it still runs, so the Recorder
+    // still has Last Name selected (Company's answer has not arrived).
+    let finishCompany: () => void = () => undefined;
+    doStep.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          finishCompany = () => r({ status: 'Done', result: { status: 'passed' } });
+        }),
+    );
+    const company = add('Company', last.stepId);
+    const status = add('Status', last.stepId);
+    await vi.waitFor(() => expect(doStep).toHaveBeenCalledTimes(2));
+    finishCompany();
+    const c = await company;
+    const st = await status;
+    expect(fields(st.test)).toEqual(['LastName', 'Company', 'Status']);
+
+    // Once answered, the selection is the user's again: adding after Last Name goes there.
+    expect(c.stepId).not.toBe(st.stepId);
+    const city = await add('City', last.stepId, false);
+    expect(fields(city.test)).toEqual(['LastName', 'City', 'Company', 'Status']);
+  });
+});

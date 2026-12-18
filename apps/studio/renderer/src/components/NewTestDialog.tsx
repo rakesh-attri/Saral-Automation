@@ -17,6 +17,13 @@ type StartKind = '' | 'new' | 'list' | 'record';
 
 const DOCK_KEY = 'saral.recorderDocked';
 
+/** The main process's message without Electron's "Error invoking remote method …" prefix. */
+const errText = (e: unknown) =>
+  String((e as Error)?.message ?? e).replace(
+    /^Error invoking remote method '[^']+': (Error: )?/,
+    '',
+  );
+
 /**
  * New Test dialog (M13a): name, folder (pick one or create it inline), connection, the
  * Salesforce app, an optional start page and *Launch Saral Recorder*. With a connection the test
@@ -39,6 +46,9 @@ export function NewTestDialog({ root, onCreated, onCancel, onConnect }: Props) {
   const [docked, setDocked] = useState(() => localStorage.getItem(DOCK_KEY) !== 'false');
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  /** The app list could not be read: the dialog offers *Retry*. */
+  const [appsFailed, setAppsFailed] = useState(false);
+  const [appsTry, setAppsTry] = useState(0);
 
   useEffect(() => {
     window.saral
@@ -69,10 +79,11 @@ export function NewTestDialog({ root, onCreated, onCancel, onConnect }: Props) {
         setApps(list);
         if (!list.length) setHint('No apps in the Metadata Cache: run Sync Metadata first.');
       })
-      .catch(() => {
+      .catch((e: unknown) => {
         if (!live) return;
         setApps([]);
-        setHint('Apps could not be read: run Sync Metadata for this connection.');
+        setAppsFailed(true);
+        setHint(`Apps could not be read: ${errText(e)}`);
       });
     window.saral
       .metadataObjects(root, connection)
@@ -89,7 +100,14 @@ export function NewTestDialog({ root, onCreated, onCancel, onConnect }: Props) {
     return () => {
       live = false;
     };
-  }, [root, connection]);
+  }, [root, connection, appsTry]);
+
+  /** Back to "Loading apps…" before the list is read again (other connection, or *Retry*). */
+  const resetApps = () => {
+    setApps(null);
+    setAppsFailed(false);
+    setHint(null);
+  };
 
   const addFolder = async () => {
     setError(null);
@@ -195,10 +213,9 @@ export function NewTestDialog({ root, onCreated, onCancel, onConnect }: Props) {
               value={connection}
               onChange={(e) => {
                 setConnection(e.target.value);
-                setApps(null);
+                resetApps();
                 setApp('');
                 setObjects([]);
-                setHint(null);
               }}
             >
               <option value="">(none)</option>
@@ -256,7 +273,22 @@ export function NewTestDialog({ root, onCreated, onCancel, onConnect }: Props) {
                 />
               )}
             </fieldset>
-            {hint && <p className="muted">{hint}</p>}
+            {hint && (
+              <p className="muted" role="note" aria-label="Apps">
+                {hint}{' '}
+                {appsFailed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetApps();
+                      setAppsTry((n) => n + 1);
+                    }}
+                  >
+                    Retry
+                  </button>
+                )}
+              </p>
+            )}
           </>
         )}
         <label className="check">

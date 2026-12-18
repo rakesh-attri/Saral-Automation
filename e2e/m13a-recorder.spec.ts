@@ -307,8 +307,18 @@ test('M13A-REC1 record Last Name, Company, Status and an assertion on Status, th
 test('M13A-RUN1 Run test from the Docked Recorder, delete the assertion, run again, Run from here', async () => {
   test.setTimeout(900_000);
   const runTest = rw.getByRole('button', { name: 'Run test' });
+  // By default the run drives the Recorder's own browser (M12a-1): its page ends on the Lead the
+  // run saved, and nothing the run does is recorded as a step.
+  await expect(rw.getByRole('checkbox', { name: 'Fresh browser' })).not.toBeChecked();
+  const leadBefore = await p.evaluate(() => location.href);
+  const stepCount = await steps().getByRole('treeitem').count();
   await runAndExpect(runTest, /^Run passed/);
   await expect(steps().locator('.row.run-passed').first()).toBeVisible();
+  await expect
+    .poll(() => p.evaluate(() => location.href), { timeout: 30_000 })
+    .toMatch(/\/(Lead\/)?00Q\w+\/view/);
+  expect(await p.evaluate(() => location.href)).not.toBe(leadBefore);
+  await expect(steps().getByRole('treeitem')).toHaveCount(stepCount);
 
   // Delete a step (the assertion) and run again.
   await steps()

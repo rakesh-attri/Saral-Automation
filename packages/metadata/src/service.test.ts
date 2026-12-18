@@ -10,6 +10,7 @@ import {
   normalizeLayout,
   normalizeObjectInfo,
   objectsUsedBy,
+  sfApiFromConnection,
   syncLanguage,
   type SfApi,
 } from './index';
@@ -271,6 +272,52 @@ describe('MetadataService + cache', () => {
     expect(connects).toBe(5);
     await svc.reload('all');
     expect(cache.getMeta('lastSync')).not.toBeNull();
+  });
+
+  it('Sync Metadata fetches the app list again, so New Test reads it from the cache', async () => {
+    const cache = new MetadataCache(':memory:');
+    let label = 'Sales';
+    const api = fakeApi(routes);
+    api.get.mockImplementation(async (path: string) =>
+      path.startsWith('/ui-api/apps')
+        ? { apps: [{ appId: '02u1', developerName: 'LightningSales', label, navType: 'Standard' }] }
+        : fakeApi(routes).get(path),
+    );
+    const svc = new MetadataService(cache, async () => api);
+    expect((await svc.components('app')).map((a) => a.label)).toEqual(['Sales']);
+
+    for (const mode of ['changed', 'all'] as const) {
+      label = `Sales ${mode}`;
+      await svc.reload(mode);
+      expect(cache.components('app')?.map((a) => a.label)).toEqual([label]);
+    }
+    // An app list that cannot be read does not fail the sync; the next read fetches it.
+    api.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/ui-api/apps')) throw new Error('boom');
+      return fakeApi(routes).get(path);
+    });
+    await expect(svc.reload('changed')).resolves.toMatchObject({ mode: 'changed' });
+    expect(cache.components('app')).toBeNull();
+  });
+
+  it('a request that never answers fails after the time limit; the next read retries', async () => {
+    let calls = 0;
+    const conn = {
+      request: () => {
+        calls++;
+        return calls === 1
+          ? new Promise(() => undefined) // a dropped connection: never settles
+          : Promise.resolve({
+              apps: [{ appId: '02u1', developerName: 'LightningSales', label: 'Sales' }],
+            });
+      },
+    };
+    const api = sfApiFromConnection(conn as never, '62.0', 50);
+    const svc = new MetadataService(new MetadataCache(':memory:'), async () => api);
+    await expect(svc.components('app')).rejects.toThrow(
+      /GET \/services\/data\/v62.0\/ui-api\/apps.* timed out/,
+    );
+    expect((await svc.components('app')).map((a) => a.label)).toEqual(['Sales']);
   });
 });
 

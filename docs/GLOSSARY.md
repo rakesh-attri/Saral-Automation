@@ -70,6 +70,7 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Docked Recorder** | `RecorderWindow`, `recorder:dock` / `recorder:undock` / `recorder:state` IPC, `#recorder` route | The Saral Recorder in its own compact window on the right of the screen, with the Salesforce browser on the left, side by side and sized to the screen. Shows the step tree, the five sections, *Save step* / *Save & Run*, *Run test* and *Run from here*. *Undock* puts the panel back into Studio; *Open in Studio* brings the main window forward (M13a). |
 | **Recorder split** | `recorderSplit` in `userData/ui-settings.json` | The share of the screen width the browser takes while the Recorder is docked (default 0.68). Kept when the user resizes the Docked Recorder (M13a). |
 | **Auto page steps** | `builder:setAutoNav` | While on, a page change in the Recorder's browser adds its UI Navigate / UI Page Context steps without a proposal card (M13a). |
+| **Fresh browser** | `run:start` `inRecorder: false`, `saral.recorderFreshBrowser` (localStorage) | Docked Recorder option for *Run test* and *Run from here*. Off (default): the run drives the Saral Recorder's own browser, already signed in and left open, with recording muted while it runs. On: the run opens a new browser, like a run from Studio (M12a-1). |
 
 ## Steps and YAML
 

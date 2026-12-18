@@ -230,6 +230,7 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'doc:drafts': (root) => docs.drafts(root),
     'builder:launch': (root, conn, rel, opts) => launchRecorder(root, conn, rel, opts),
     'builder:setAutoNav': (on) => builder.setAutoNav(on),
+    'builder:checkRunFrom': (id) => builder.checkRunFrom(id),
     'recorder:dock': async () => {
       if (!dock) throw new Error('The Docked Recorder needs the Studio app window');
       const st = builder.setDocked(true);

@@ -15,3 +15,6 @@ results/
 **/.saral/cache/
 **/.saral/sessions/
 **/.saral/recorder-log.jsonl
+
+# Rendered quick-start videos (scripts/video): large binaries, not kept in git
+docs/quick-start/*.mp4

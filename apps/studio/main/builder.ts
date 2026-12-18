@@ -26,6 +26,7 @@ import {
   ensureConnect,
   insertStep,
   insertTopLevel,
+  locate,
   newStepId,
   setStepOption,
   type Connection,
@@ -38,7 +39,7 @@ import {
   type UiPageContextStep,
   type VariableValue,
 } from '@saral/model';
-import type { DraftStep, NavProposal } from '@saral/recorder';
+import { parseUrl, type DraftStep, type NavProposal } from '@saral/recorder';
 import {
   editsFromDraft,
   fieldDropStep,
@@ -57,6 +58,7 @@ import type {
   BuilderVariablesDto,
   BuilderStateDto,
   LocatorTestDto,
+  RunFromCheckDto,
 } from '../shared/ipc';
 import { testRelPath } from './tests';
 import { createDocumentStore, type DocumentStore } from './documents';
@@ -501,6 +503,47 @@ export function createBuilderHost(deps: BuilderDeps) {
 
     setCursor(stepId: string | null): void {
       if (active) active.cursor = stepId;
+    },
+
+    /**
+     * Run from here in this browser: is the page the one the UI Page Context holding `stepId`
+     * expects (kind, object and mode)? Steps outside a UI Page Context need no particular page.
+     */
+    async checkRunFrom(stepId: string): Promise<RunFromCheckDto> {
+      const a = need();
+      const test = await docs.read(a.root, a.relPath);
+      const hit = locate(test.steps, stepId);
+      if (!hit) throw new Error(`Step ${stepId} is not in the test`);
+      const holder = [...hit.ancestors, hit.step]
+        .reverse()
+        .find((s): s is UiPageContextStep => s.type === 'ui.pageContext');
+      if (!holder) return { ok: true };
+      const want = holder.page;
+      let url = '';
+      try {
+        url = a.session.page.url();
+      } catch {
+        // the page is gone: no match
+      }
+      const here = /^https?:/.test(url) ? parseUrl(url) : null;
+      const lower = (x: string | null | undefined) => (x ?? '').toLowerCase();
+      if (
+        here &&
+        here.kind === want.kind &&
+        lower(here.object) === lower(want.object) &&
+        (!want.mode || here.mode === want.mode)
+      )
+        return { ok: true };
+      const label = (p: PageContext | null) =>
+        !p ? 'no Salesforce page' : [p.object ?? p.kind, p.mode].filter(Boolean).join(' · ');
+      const expected = label(want);
+      const actual = label(here);
+      return {
+        ok: false,
+        expected,
+        actual,
+        message: `This step runs on ${expected}, but the browser is on ${actual}. Open ${expected} and fill in what the earlier steps would have, or run the whole test.`,
+      };
     },
 
     async setRecordClicks(on: boolean): Promise<BuilderStateDto> {

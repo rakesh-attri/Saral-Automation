@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TestCaseSchema, seedRecording, testFromStep, type TestCase } from './index';
+import { TestCaseSchema, seedRecording, skippedSteps, testFromStep, type TestCase } from './index';
 
 const empty: TestCase = { id: 't_1', name: 'T', tags: [], steps: [] };
 
@@ -49,6 +49,10 @@ describe('testFromStep', () => {
     const pcAt = t.steps[2];
     expect(pcAt && 'steps' in pcAt ? pcAt.steps.map((s) => s.id) : []).toEqual(['s_2', 's_3']);
     expect(testFromStep(test, 's_z').steps.map((s) => s.id)).toEqual(['s_c', 's_n', 's_z']);
+    // In the Recorder's browser: no Go To, the run starts on the page as it is.
+    const stay = testFromStep(test, 's_2', { stayOnPage: true });
+    expect(stay.steps.map((s) => s.id)).toEqual(['s_c', 's_p', 's_z']);
+    expect(skippedSteps(test, stay).map((s) => s.id)).toEqual(['s_n', 's_1']);
     expect(testFromStep(test, 's_n').steps.map((s) => s.id)).toEqual(['s_c', 's_n', 's_p', 's_z']);
     expect(() => testFromStep(test, 's_x')).toThrow(/not in test/);
   });

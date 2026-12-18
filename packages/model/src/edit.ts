@@ -7,6 +7,7 @@ import {
   type UiPageContextStep,
 } from './schemas/step';
 import type { TestCase } from './schemas/testCase';
+import { flatten } from './tree';
 
 /** All step ids in the tree. */
 export function stepIds(steps: Step[], out = new Set<string>()): Set<string> {
@@ -254,8 +255,15 @@ export function insertStep(test: TestCase, step: Step, opts: InsertOptions): Ins
  * Connect steps (a run needs its sessions) and the last top-level UI Navigate before it (so the
  * browser is on the page). Along the path to the step, earlier siblings are dropped and the
  * containers that hold it are kept (a UI Page Context still checks its page).
+ *
+ * `stayOnPage` (Run from here in the Saral Recorder's browser): no UI Navigate is kept either;
+ * the run starts on the page the user has put in the right state.
  */
-export function testFromStep(test: TestCase, stepId: string): TestCase {
+export function testFromStep(
+  test: TestCase,
+  stepId: string,
+  opts: { stayOnPage?: boolean } = {},
+): TestCase {
   const trim = (steps: Step[], top: boolean): Step[] | null => {
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i] as Step;
@@ -275,10 +283,18 @@ export function testFromStep(test: TestCase, stepId: string): TestCase {
   // Top level: the UI Connect steps, and the last UI Navigate so the browser is on the page.
   const keepBefore = (before: Step[], top: boolean): Step[] => {
     if (!top) return [];
-    const lastNav = [...before].reverse().find((s) => s.type === 'ui.navigate');
+    const lastNav = opts.stayOnPage
+      ? undefined
+      : [...before].reverse().find((s) => s.type === 'ui.navigate');
     return before.filter((s): boolean => s.type === 'ui.connect' || s === lastNav);
   };
   const steps = trim(test.steps, true);
   if (!steps) throw new Error(`Step ${stepId} is not in test "${test.name}"`);
   return { ...test, steps };
+}
+
+/** The steps Run from step leaves out (`full` minus `from`), in test order. */
+export function skippedSteps(full: TestCase, from: TestCase): Step[] {
+  const kept = new Set(flatten(from.steps).map((s) => s.id));
+  return flatten(full.steps).filter((s) => !kept.has(s.id));
 }

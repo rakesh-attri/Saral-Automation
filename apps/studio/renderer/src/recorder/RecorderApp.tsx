@@ -35,6 +35,8 @@ export function RecorderApp() {
   const [varsSeq, setVarsSeq] = useState(0);
   const [run, setRun] = useState<RunState | null>(null);
   const [fresh, setFresh] = useState(() => localStorage.getItem(FRESH_KEY) === 'true');
+  /** Run from here asked on a page that is not the step's Page Context. */
+  const [pageWarning, setPageWarning] = useState<string | null>(null);
 
   useEffect(() => {
     void window.saral
@@ -122,6 +124,28 @@ export function RecorderApp() {
     }
   };
 
+  /**
+   * Run from here: in this browser the run starts on the current page (earlier steps are
+   * skipped), so the page must be the one the step's Page Context expects.
+   */
+  const runFromHere = async (stepId: string) => {
+    if (!builder) return;
+    setPageWarning(null);
+    if (!fresh) {
+      try {
+        const check = await window.saral.builderCheckRunFrom(stepId);
+        if (!check.ok) {
+          setPageWarning(check.message);
+          return;
+        }
+      } catch (e) {
+        setMessage({ text: String((e as Error).message ?? e), error: true });
+        return;
+      }
+    }
+    await startRun(stepId);
+  };
+
   const status = useMemo(() => {
     const live = run?.tests[0]?.live ?? {};
     return Object.fromEntries(Object.entries(live).map(([id, l]) => [id, l.status]));
@@ -153,8 +177,8 @@ export function RecorderApp() {
         </button>
         <button
           disabled={running || !selection.focus}
-          title="Run the test from the selected step"
-          onClick={() => selection.focus && void startRun(selection.focus)}
+          title="Run the selected step and the steps after it, on the page as it is now"
+          onClick={() => selection.focus && void runFromHere(selection.focus)}
         >
           Run from here
         </button>
@@ -204,6 +228,21 @@ export function RecorderApp() {
                 : 'Run finished'}
         </p>
       )}
+      {pageWarning && (
+        <div role="alertdialog" aria-label="Wrong page for Run from here" className="draft-banner">
+          <span>{pageWarning}</span>
+          <button
+            className="primary"
+            onClick={() => {
+              setPageWarning(null);
+              void startRun();
+            }}
+          >
+            Run whole test instead
+          </button>
+          <button onClick={() => setPageWarning(null)}>Cancel</button>
+        </div>
+      )}
       {message && (
         <p role={message.error ? 'alert' : 'status'} className={message.error ? 'error' : 'muted'}>
           {message.text}
@@ -227,7 +266,7 @@ export function RecorderApp() {
               onToggleBreakpoint: () => undefined,
               pausedStepId: null,
               stepStatus: status,
-              onRunFrom: (id) => void startRun(id),
+              onRunFrom: (id) => void runFromHere(id),
             }}
           />
         </section>

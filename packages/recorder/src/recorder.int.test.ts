@@ -379,6 +379,20 @@ describe('Quick add, capture badge and Recording markers (M12a-2)', () => {
     await expect.poll(() => pop.isVisible()).toBe(false);
     expect(requests).toHaveLength(2);
 
+    // The Engine's own clicks (a picklist set clicks the combobox, then an option) are real
+    // input events: while it drives the page they must not close an open popover.
+    await recordViaMenu(page.locator('#co'), 'setValue');
+    await pop.getByLabel('Value').waitFor();
+    await rec.setDriving(true);
+    const ln = await page.locator('#ln').boundingBox();
+    await page.mouse.click(5, 5);
+    if (ln) await page.mouse.click(ln.x + 5, ln.y + 5);
+    expect(await pop.isVisible()).toBe(true);
+    await rec.setDriving(false);
+    await page.mouse.click(5, 5); // the user clicks elsewhere: it closes
+    await expect.poll(() => pop.isVisible()).toBe(false);
+    expect(requests).toHaveLength(2);
+
     // Recording markers: numbered on the elements, a check mark on the flashed one.
     await rec.mark(page.locator('#ln'), { n: 1, title: 'set LastName' });
     await rec.mark(page.locator('#co'), { n: 2, title: 'set Company', flash: 'ok' });
@@ -386,5 +400,47 @@ describe('Quick add, capture badge and Recording markers (M12a-2)', () => {
     await expect.poll(() => marks.allTextContents()).toEqual(['1', '✓']);
     await rec.clearMarks();
     await expect.poll(() => marks.count()).toBe(0);
+  });
+});
+
+describe('Quick add: a step that finishes later leaves the next popover alone (M12a-2)', () => {
+  it('Save & Run closes its popover at once; its answer only updates the chip', async () => {
+    await context.close();
+    context = await browser.newContext();
+    await context.route(`${ORIGIN}/**`, (r) => r.fulfill({ contentType: 'text/html', body: HTML }));
+    let release: () => void = () => undefined;
+    let n = 0;
+    let rec: AttachedRecorder | null = null;
+    rec = await attachRecorder(
+      context,
+      async (c, frame) => {
+        const offer = quickOffer(await interpret(c, { metadata: md }), `q${n++}`);
+        if (offer) await rec?.offerQuickAdd(frame, offer);
+      },
+      undefined,
+      undefined,
+      async (r) => {
+        // The first step runs until released.
+        if (r.id === 'q0') await new Promise<void>((done) => (release = done));
+        return { ok: true, message: `Done ${r.id}` };
+      },
+    );
+    page = await context.newPage();
+    await page.goto(`${ORIGIN}/lightning/o/Lead/new`);
+    const ui = page.locator('saral-recorder');
+    const pop = ui.getByRole('dialog', { name: 'Quick add' });
+    const chip = ui.getByRole('status', { name: 'Step result' });
+
+    await recordViaQuickAdd(page.locator('#co'), 'setValue', 'Acme', undefined, { wait: false });
+    await expect.poll(() => pop.isVisible()).toBe(false);
+    await expect.poll(() => chip.textContent()).toBe('Saving and running…');
+
+    // Next field while the first step still runs; then the first step finishes.
+    await recordViaMenu(page.locator('#st'), 'addAssertion');
+    await pop.getByLabel('Expected value').waitFor();
+    release();
+    await expect.poll(() => chip.textContent()).toBe('✓ Done q0');
+    expect(await pop.isVisible()).toBe(true);
+    expect(await pop.getByLabel('Expected value').inputValue()).toBe('Open - Not Contacted');
   });
 });

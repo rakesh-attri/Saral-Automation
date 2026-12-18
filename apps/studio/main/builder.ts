@@ -173,6 +173,10 @@ export function noMetadata(url: string): MetadataService {
 }
 
 const VAR_NAME = /^[A-Za-z_]\w*$/;
+/** Quick add Assert value…: longest wait for a running Save & Run plus the read. */
+const READ_LIMIT_MS = 60_000;
+/** …and for the read alone (it runs in the edit queue). */
+const READ_ONE_MS = 10_000;
 const RECORD_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 
 /** Hosts at most one Builder session (one Chromium window) for the open project. */
@@ -258,13 +262,22 @@ export function createBuilderHost(deps: BuilderDeps) {
       deps.emit({ kind: 'draft', draft });
       return;
     }
-    // Assert value…: what the field shows now, read like a step reads it (the type adapter), not
-    // the raw capture (Lightning picklists keep stale text in their markup).
+    // Assert value…: what the field shows now, read like a step reads it (the type adapter).
+    // A Save & Run still in progress changes the field: wait for it first (a right-click made
+    // while it runs captured the value from before it). The popover shows "reading…" meanwhile.
     if (offer.interaction === 'assert' && draft.target.kind === 'sfField' && a.session.readValue) {
-      // At most 4 s: the popover is already open, waiting for this.
+      const target = draft.target;
+      // In the queue, so it starts after the running Save & Run; bounded, so it never holds it.
+      const read = serial(() =>
+        Promise.race([
+          need().session.readValue?.(target, draft.pageContext, draft.frame) ??
+            Promise.resolve(null),
+          new Promise<null>((r) => setTimeout(() => r(null), READ_ONE_MS)),
+        ]),
+      ).catch(() => null);
       const now = await Promise.race([
-        a.session.readValue(draft.target, draft.pageContext, draft.frame).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+        read,
+        new Promise<null>((r) => setTimeout(() => r(null), READ_LIMIT_MS)),
       ]);
       if (now !== null) offer.current = now;
     }

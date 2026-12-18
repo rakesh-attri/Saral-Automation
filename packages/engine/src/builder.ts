@@ -575,11 +575,13 @@ export class BuilderSession {
   async doStep(pageStep: UiPageContextStep, step: Step): Promise<DoResult> {
     const wrapper: UiPageContextStep = { ...pageStep, steps: [step] };
     this.busy = true;
+    await this.recorder.setDriving(true);
     let outer: StepResult;
     try {
       outer = await runStep(wrapper, this.ctx);
     } finally {
       this.busy = false;
+      await this.recorder.setDriving(false);
       // Click captures from the engine's own click can arrive just after the step returns.
       // (They normally arrive while `busy` is still set; this only covers a late delivery.)
       this.busyUntil = Date.now() + 150;
@@ -616,10 +618,12 @@ export class BuilderSession {
    */
   async whileRunning<T>(fn: () => Promise<T>): Promise<T> {
     this.busy = true;
+    await this.recorder.setDriving(true);
     try {
       return await fn();
     } finally {
       this.busy = false;
+      await this.recorder.setDriving(false);
       this.lastActionAt = 0;
       this.settleUntil = Date.now() + 4000;
       if (this.navTimer) clearTimeout(this.navTimer);

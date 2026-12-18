@@ -74,6 +74,8 @@ export interface MarkerInfo {
 export interface RecorderState {
   enabled: boolean;
   recordClicks: boolean;
+  /** The Engine is running steps in this browser (its clicks do not close the Recorder's UI). */
+  driving?: boolean;
 }
 
 const AncestorSchema = z.strictObject({

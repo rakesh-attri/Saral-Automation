@@ -41,6 +41,11 @@ export interface AttachedRecorder {
   offerQuickAdd(frame: Frame, offer: QuickAddOffer): Promise<void>;
   /** Closes a pending Quick add popover with a message (nothing can be offered). */
   quickAddFailed(frame: Frame, message: string): Promise<void>;
+  /**
+   * The Engine runs steps in this browser (true) or not: while it does, its own clicks do not
+   * close the Quick add popover or the right-click menu.
+   */
+  setDriving(on: boolean): Promise<void>;
   /** Removes every Recording marker in every page and frame. */
   clearMarks(): Promise<void>;
   /** A Recording marker on the element `locator` resolves to (resolved by the caller). */
@@ -118,6 +123,12 @@ export async function attachRecorder(
         )
         .catch(() => undefined);
     },
+    async setDriving(on) {
+      state.driving = on;
+      await everyFrame((f) =>
+        f.evaluate((v) => (window as unknown as RecorderWindow).__saralRecorder?.setDriving(v), on),
+      );
+    },
     async clearMarks() {
       await everyFrame((f) =>
         f.evaluate(() => (window as unknown as RecorderWindow).__saralRecorder?.clearMarks()),
@@ -164,6 +175,7 @@ interface RecorderWindow {
     quickAdd(offer: QuickAddOffer): void;
     quickAddFailed(message: string): void;
     clearMarks(): void;
+    setDriving(on: boolean): void;
     mark(el: Element, n: number, title: string, flash?: string): void;
   };
 }
@@ -218,13 +230,15 @@ export async function recordViaClick(target: Locator): Promise<void> {
 /**
  * Quick add the way a user does it: right-click the element, pick *Set value…* / *Assert value…* /
  * *Click*, choose the action, fill in the value (unless `value` is undefined: keep what the
- * popover offers), then *Save & Run*. Returns the result chip's text. Used by tests and e2e.
+ * popover offers), then *Save & Run*. Returns the result chip's text, or '' with
+ * `wait: false` (returns as soon as Save & Run is clicked). Used by tests and e2e.
  */
 export async function recordViaQuickAdd(
   target: Locator,
   action: 'setValue' | 'addAssertion' | 'clickElement',
   value?: string,
   interaction?: QuickInteraction,
+  { wait = true }: { wait?: boolean } = {},
 ): Promise<string> {
   await recordViaMenu(target, action);
   const handle = await target.elementHandle();
@@ -248,7 +262,12 @@ export async function recordViaQuickAdd(
     else await input.fill(value);
   }
   await run.click();
-  const chip = frame.locator('saral-recorder').getByRole('status', { name: 'Step result' });
+  if (!wait) return '';
+  // The chip says "Saving and running…" first, then ✓ / ✗ with the step's result.
+  const chip = frame
+    .locator('saral-recorder')
+    .getByRole('status', { name: 'Step result' })
+    .filter({ hasText: /^[✓✗]/ });
   await chip.waitFor({ state: 'visible', timeout: 120_000 });
   return (await chip.textContent()) ?? '';
 }

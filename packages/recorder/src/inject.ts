@@ -66,6 +66,12 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   /* eslint-disable @typescript-eslint/no-explicit-any -- DOM nodes, see above */
   let enabled = true;
   let recordClicks = false;
+  /**
+   * The Engine is running a step in this browser: its clicks are real input events (a picklist
+   * set clicks the combobox, then an option), so they must not close the Quick add popover or
+   * the menu as if the user clicked elsewhere.
+   */
+  let driving = false;
   let host: any = null;
   let box: any = null;
   let menu: any = null;
@@ -84,7 +90,6 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   let badgeTimer: any = null;
   let pop: any = null;
   let popTarget: any = null;
-  let popBusy = false;
   let chipEl: any = null;
   let chipTimer: any = null;
   let marks: { el: any; node: any }[] = [];
@@ -365,7 +370,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     place();
   };
   /** Result chip near the element (or the top right corner) for a few seconds. */
-  const showChip = (el: any, text: string, kind: 'ok' | 'fail' | 'info') => {
+  const showChip = (el: any, text: string, kind: 'ok' | 'fail' | 'info', autoHide = true) => {
     ensureUi();
     if (!chipEl) return;
     chipEl.textContent = `${kind === 'ok' ? '✓ ' : kind === 'fail' ? '✗ ' : ''}${text}`.slice(
@@ -380,12 +385,14 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       chipEl.style.top = '12px';
     }
     if (chipTimer) g.clearTimeout(chipTimer);
-    chipTimer = g.setTimeout(() => {
-      if (chipEl) chipEl.style.display = 'none';
-    }, 4000);
+    chipTimer = autoHide
+      ? g.setTimeout(() => {
+          if (chipEl) chipEl.style.display = 'none';
+        }, 4000)
+      : null;
   };
   const hidePop = () => {
-    if (!pop || popBusy) return;
+    if (!pop) return;
     pop.style.display = 'none';
     pop.textContent = '';
     popTarget = null;
@@ -395,7 +402,6 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   const openPop = (el: any, what: string) => {
     ensureUi();
     if (!pop) return;
-    popBusy = false;
     popTarget = el;
     pop.textContent = '';
     const t = doc.createElement('p');
@@ -409,10 +415,8 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   // `offer` is a QuickAddOffer (capture.ts), typed loosely like the rest of this file.
   const fillPop = (offer: any) => {
     ensureUi();
-    // The offer is for the element of the last menu pick, even if its popover was closed meanwhile.
-    popTarget = popTarget || menuTargetLast;
+    // Closed meanwhile (Esc, a click elsewhere): the offer is not shown.
     if (!pop || !popTarget) return;
-    pop.style.display = 'block';
     let interaction: string = offer.interaction;
     pop.textContent = '';
     const title = doc.createElement('p');
@@ -521,24 +525,24 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     pop.appendChild(row);
     pop.appendChild(msg);
     const submit = async (asMore: boolean) => {
-      if (popBusy || typeof g.__saralQuickAdd !== 'function') return;
-      popBusy = true;
+      if (typeof g.__saralQuickAdd !== 'function') return;
       const el = popTarget;
-      msg.textContent = asMore ? 'Opening in the Saral Recorder…' : 'Saving and running…';
-      for (const b of pop.querySelectorAll('button')) b.disabled = true;
+      const ask = { id: offer.id, interaction, value: valueOfInput(), more: asMore };
+      // The popover closes at once and the chip follows the step: a step still running never
+      // touches the popover of the next right-click.
+      hidePop();
+      showChip(
+        el,
+        asMore ? 'Opening in the Saral Recorder…' : 'Saving and running…',
+        'info',
+        false,
+      );
       let answer: any;
       try {
-        answer = await g.__saralQuickAdd({
-          id: offer.id,
-          interaction,
-          value: valueOfInput(),
-          more: asMore,
-        });
+        answer = await g.__saralQuickAdd(ask);
       } catch (e) {
         answer = { ok: false, message: String((e && (e as any).message) || e) };
       }
-      popBusy = false;
-      hidePop();
       if (answer)
         showChip(
           el,
@@ -720,6 +724,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     'mousedown',
     (e: any) => {
       if (isOurs(e)) return;
+      if (driving) return;
       if (menu && menu.style.display === 'block') hideMenu();
       if (pop && pop.style.display === 'block') hidePop();
     },
@@ -752,6 +757,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       .then((s: any) => {
         if (!s) return;
         recordClicks = !!s.recordClicks;
+        driving = !!s.driving;
         if (s.enabled === false) g.__saralRecorder.enable(false);
       })
       .catch(() => undefined);
@@ -762,7 +768,6 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       enabled = on;
       if (!on) {
         hideMenu();
-        popBusy = false;
         hidePop();
         hideBadge();
         if (box) box.style.display = 'none';
@@ -773,6 +778,9 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       recordClicks = on;
     },
     isRecordingClicks: () => recordClicks,
+    setDriving(on: boolean) {
+      driving = on;
+    },
     capture,
     /** Capture badge on the element of the last right-click. */
     badge(text: string) {
@@ -783,7 +791,6 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     /** The host could not offer a Quick add (unknown element, error): close it with a message. */
     quickAddFailed(message: string) {
       const el = popTarget;
-      popBusy = false;
       hidePop();
       showChip(el, message, 'fail');
     },

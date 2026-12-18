@@ -352,7 +352,29 @@ test('M13A-REC1 record Last Name in the step card, Company, Status and an assert
   const status = (await scope()).getByRole('combobox', { name: 'Lead Status' });
   await status.scrollIntoViewIfNeeded();
   await p.waitForTimeout(500);
-  expect(await recordViaQuickAdd(status, 'setValue', 'Working - Contacted')).toMatch(/Done/);
+  // Save & Run, and without waiting for the result, Assert value… on the same field: the Engine
+  // is still setting it (real clicks on the combobox and an option). The popover must stay open
+  // through those clicks, wait for the Set, and offer the new value.
+  await recordViaQuickAdd(status, 'setValue', 'Working - Contacted', undefined, { wait: false });
+
+  // Assert value… on the picklist: the popover starts from the value just set, not the stale
+  // text Lightning keeps in the combobox.
+  const statusUi = (await status.elementHandle().then((h) => h?.ownerFrame()))?.locator(
+    'saral-recorder',
+  );
+  if (!statusUi) throw new Error('no recorder UI in the frame');
+  const statusPop = statusUi.getByRole('dialog', { name: 'Quick add' });
+  await recordViaMenu(status, 'addAssertion');
+  await expect(statusPop.getByLabel('Expected value')).toHaveValue('Working - Contacted', {
+    timeout: 60_000,
+  });
+  await expect(statusPop.getByText('On page now: Working - Contacted')).toBeVisible();
+  await statusPop.getByRole('button', { name: 'Save & Run' }).click();
+  await expect(statusUi.getByRole('status', { name: 'Step result' })).toContainText(
+    /Done · Lead\.Status/,
+    { timeout: 60_000 },
+  );
+  await expect(status).toContainText('Working - Contacted');
 
   // Assert value… in one click: the expected value is what the field shows now.
   await p.waitForTimeout(500);
@@ -368,15 +390,6 @@ test('M13A-REC1 record Last Name in the step card, Company, Status and an assert
     timeout: 60_000,
   });
 
-  // Assert on the picklist in the step card: Use current value reads what the field shows.
-  form = await capture(status, 'Status');
-  await form.getByRole('radio', { name: 'Assert', exact: true }).click();
-  await form.getByRole('button', { name: 'Use current value' }).click();
-  await expect(form.getByLabel('Expected', { exact: true })).toHaveValue('Working - Contacted', {
-    timeout: 30_000,
-  });
-  await form.getByRole('button', { name: 'Save & Run' }).click();
-  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
   // Recording markers on the fields that have steps.
   await expect.poll(() => ui.locator('.mark').count(), { timeout: 30_000 }).toBeGreaterThan(1);
 
@@ -403,6 +416,7 @@ test('M13A-REC1 record Last Name in the step card, Company, Status and an assert
   for (const want of ['field: LastName', 'field: Company', 'field: Status', 'interaction: assert'])
     expect(yaml).toContain(want);
   expect(yaml).toContain('expected: Working - Contacted');
+  expect(yaml).toMatch(/field: Status[\s\S]*interaction: assert/);
   expect(yaml).toContain('expected: M13a Co');
   expect(yaml).toContain('app: LightningSales');
   expect(yaml).not.toMatch(/xpath|css=|\/\/div/i);

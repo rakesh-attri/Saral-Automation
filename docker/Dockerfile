@@ -2,6 +2,8 @@
 # Build from the repository root:  docker build -t saral-automation -f docker/Dockerfile .
 # Run a plan:  docker run --rm -v "$PWD:/work" -e SARAL_SF_CLIENT_ID ... saral-automation \
 #                run --plan regression --connection-env AdminDev --out results/ci
+# Browser permissions (saral.project.yaml `browser.permissions`; notifications blocked by default)
+# are applied by the Engine at launch, the same as in Studio.
 ARG PLAYWRIGHT_VERSION=1.65.2
 
 FROM node:22-bookworm AS build

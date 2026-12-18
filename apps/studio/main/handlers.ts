@@ -18,6 +18,7 @@ import { createConnectionService, type ConnectionDeps } from './connections';
 import { MemorySecretStore } from '@saral/metadata';
 import { createMetadataManager, type MetadataDeps } from './metadata';
 import { createBuilderHost, type BuilderDeps } from './builder';
+import { readBrowserPermissions, saveBrowserPermissions } from './browserPermissions';
 import { createRecorderDock, type RecorderDock, type RecorderDockDeps } from './recorderWindow';
 import { createTest, createTestFolder, listTestFolders, saveTest } from './tests';
 import { createDocumentStore, type DocumentStore } from './documents';
@@ -310,6 +311,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'proxy:delete': (root, name) => proxies.remove(root, name),
     'proxy:select': (root, name) => proxies.select(root, name),
     'proxy:test': (root, name) => proxies.test(root, name),
+    'project:browserPermissions': (root) => readBrowserPermissions(root),
+    'project:setBrowserPermissions': (root, p) => saveBrowserPermissions(root, p),
     'builder:launchWeb': (root, url, rel) => builder.launchWeb(root, url, rel),
   };
 }

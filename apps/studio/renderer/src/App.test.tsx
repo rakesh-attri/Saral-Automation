@@ -153,6 +153,8 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     deleteProxy: vi.fn(),
     selectProxy: vi.fn(),
     testProxy: vi.fn(),
+    getBrowserPermissions: vi.fn(),
+    setBrowserPermissions: vi.fn(),
     launchWebRecorder: vi.fn(),
     listConnections: vi.fn().mockResolvedValue([]),
     saveConnection: vi.fn(),

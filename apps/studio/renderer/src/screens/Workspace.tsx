@@ -31,6 +31,7 @@ import { Icon } from '../components/ui/Icon';
 import { LogoMark } from '../components/ui/LogoMark';
 import { ThemeSwitch } from '../components/ui/ThemeSwitch';
 import { ProxyDialog } from '../components/ProxyDialog';
+import { BrowserPermissionsDialog } from '../components/BrowserPermissionsDialog';
 import type { GitFileStatus, GitStatusDto } from '../../../shared/ipc';
 
 interface Props {
@@ -122,6 +123,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
   // ---- Git panel, Proxy profiles, New test plan, web recording ---------------------------------
   const [gitFiles, setGitFiles] = useState<ReadonlyMap<string, GitFileStatus['status']>>(new Map());
   const [showProxies, setShowProxies] = useState(false);
+  const [showPermissions, setShowPermissions] = useState(false);
   const [newPlan, setNewPlan] = useState<string | null>(null);
   const [webUrl, setWebUrl] = useState('');
   /** Launch the Saral Recorder docked beside its browser (kept on this computer). */
@@ -509,6 +511,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
         <button onClick={() => setSelected(METADATA_EXPLORER)}>Metadata Explorer</button>
         <button onClick={() => setSelected(GIT)}>Git</button>
         <button onClick={() => setShowProxies(true)}>Proxy profiles</button>
+        <button onClick={() => setShowPermissions(true)}>Browser permissions</button>
         <button
           onClick={() => {
             setProblems(null);
@@ -779,6 +782,12 @@ export function Workspace({ project, onClose, onReload }: Props) {
             )}
             {showProxies && (
               <ProxyDialog root={project.root} onClose={() => setShowProxies(false)} />
+            )}
+            {showPermissions && (
+              <BrowserPermissionsDialog
+                root={project.root}
+                onClose={() => setShowPermissions(false)}
+              />
             )}
             {usages && (
               <UsageList

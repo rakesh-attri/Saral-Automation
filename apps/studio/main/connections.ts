@@ -5,6 +5,7 @@ import {
   ConnectionSchema,
   applyOverride,
   secretRefOf,
+  type BrowserPermissions,
   type Connection,
   type ConnectionOverride,
   type Environment,
@@ -36,12 +37,16 @@ export interface ConnectionDeps {
   openExternal?: (url: string) => Promise<void>;
   /**
    * Launches the logged-in browser; returns the page URL after login. For a Run as user
-   * connection, `runAs` holds the admin connection and the user to sign in as.
+   * connection, `runAs` holds the admin connection and the user to sign in as. `permissions`:
+   * the project's Browser permissions (unset: the Engine defaults, notifications blocked).
    */
   launchBrowser?: (
     session: OrgSession,
     profileName: string,
-    runAs?: { admin: Connected; target: RunAsTarget },
+    opts: {
+      runAs?: { admin: Connected; target: RunAsTarget };
+      permissions?: BrowserPermissions;
+    },
   ) => Promise<string>;
 }
 
@@ -197,12 +202,19 @@ export function createConnectionService(deps: ConnectionDeps) {
     async openBrowser(root: string, name: string): Promise<OpenBrowserResult> {
       if (!deps.launchBrowser) throw new Error('Browser launching is not available');
       const { connection } = await find(root, name);
+      // Browser permissions from saral.project.yaml (unreadable file: the Engine defaults apply).
+      const permissions = await loadFile(root, 'saral.project.yaml', 'project')
+        .then((p) => p.browser.permissions)
+        .catch(() => undefined);
+      const perms = permissions ? { permissions } : {};
       if (connection.auth === 'runAs') {
         const runAs = await runAsTarget(root, connection);
-        return { url: await deps.launchBrowser(runAs.admin.session, connection.name, runAs) };
+        return {
+          url: await deps.launchBrowser(runAs.admin.session, connection.name, { runAs, ...perms }),
+        };
       }
       const { session } = await doConnect(connection, deps.secrets, root);
-      return { url: await deps.launchBrowser(session, connection.name) };
+      return { url: await deps.launchBrowser(session, connection.name, perms) };
     },
   };
 }

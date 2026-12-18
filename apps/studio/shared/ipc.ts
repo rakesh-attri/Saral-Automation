@@ -1,5 +1,6 @@
 import type {
   ActionMeta,
+  BrowserPermissions,
   PageObject,
   PoElement,
   ProxyProfile,
@@ -237,6 +238,12 @@ export interface IpcContract {
   'proxy:delete': { args: [root: string, name: string]; result: ProxyListDto };
   'proxy:select': { args: [root: string, name: string | null]; result: ProxyListDto };
   'proxy:test': { args: [root: string, name: string]; result: ProxyTestDto };
+  /** Browser permissions (`saral.project.yaml` `browser.permissions`, defaults filled in). */
+  'project:browserPermissions': { args: [root: string]; result: BrowserPermissions };
+  'project:setBrowserPermissions': {
+    args: [root: string, permissions: BrowserPermissions];
+    result: BrowserPermissions;
+  };
   /** Saral Recorder on a web page: a Web session (no connection file) on `url`. */
   'builder:launchWeb': {
     args: [root: string, url: string, relPath: string];
@@ -761,6 +768,8 @@ export const bridgeChannels = {
   deleteProxy: 'proxy:delete',
   selectProxy: 'proxy:select',
   testProxy: 'proxy:test',
+  getBrowserPermissions: 'project:browserPermissions',
+  setBrowserPermissions: 'project:setBrowserPermissions',
   launchWebRecorder: 'builder:launchWeb',
 } as const satisfies Record<string, IpcChannel>;
 

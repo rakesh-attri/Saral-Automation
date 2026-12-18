@@ -1,6 +1,12 @@
 import { chromium, firefox, type BrowserContext, type BrowserType, type Page } from 'playwright';
-import type { BrowserName } from '@saral/model';
+import type { BrowserName, BrowserPermissions } from '@saral/model';
 import { redact, type OrgSession } from '@saral/metadata';
+import {
+  grantAll,
+  permissionLaunch,
+  withDefaultPermissions,
+  writeChromiumContentSettings,
+} from './permissions';
 
 export interface LaunchOptions {
   /** Persistent profile dir; keeps cookies between launches. One dir per browser. */
@@ -28,6 +34,8 @@ export interface LaunchExtras {
   proxy?: { server: string; bypass?: string; username?: string; password?: string };
   /** Remote browser: a Playwright WebSocket endpoint, or Chromium over CDP (Selenium Grid 4). */
   remote?: { protocol: 'playwright' | 'cdp'; endpoint: string; headers?: Record<string, string> };
+  /** Browser permissions (project); unset ones use the defaults (notifications blocked). */
+  permissions?: Partial<BrowserPermissions> | undefined;
 }
 
 export interface LoggedInBrowser {
@@ -110,6 +118,8 @@ export async function launchPersistent(opts: {
 }): Promise<BrowserContext> {
   const { type, channel } = browserEngine(opts.browser);
   const x = opts.extras ?? {};
+  const browserName = opts.browser ?? browserFromEnv() ?? 'chromium';
+  const perms = permissionLaunch(browserName, withDefaultPermissions(x.permissions));
   const headless = opts.headless ?? false;
   const viewport = x.viewport ?? (headless ? HEADLESS_VIEWPORT : null);
   const video = opts.videoDir
@@ -128,12 +138,18 @@ export async function launchPersistent(opts: {
       ...proxy,
     });
     context.on('close', () => void remote.close().catch(() => undefined));
+    // No local profile or launch switches on a remote browser: only Allow can be applied.
+    await grantAll(context, perms.grant);
     return context;
   }
   try {
     const debug = debugPortArgs(opts.browser).args ?? [];
-    const args = [...debug, ...(x.args ?? [])];
-    return await type.launchPersistentContext(opts.userDataDir, {
+    const args = [...debug, ...perms.args, ...(x.args ?? [])];
+    if (type !== firefox)
+      await writeChromiumContentSettings(opts.userDataDir, perms.chromiumContentSettings);
+    // Firefox: permission prefs first, so the project's own Browser options prefs win.
+    const firefoxPrefs = type === firefox ? { ...perms.firefoxPrefs, ...(x.prefs ?? {}) } : {};
+    const context = await type.launchPersistentContext(opts.userDataDir, {
       headless,
       // Headed: the real window. Headless: one fixed size for every browser. Their own defaults
       // differ (Chrome 758, Edge 750, Firefox 1366 wide) and narrow ones fall below Lightning's
@@ -143,11 +159,11 @@ export async function launchPersistent(opts: {
       ...video,
       ...proxy,
       ...(args.length ? { args } : {}),
-      ...(x.prefs && Object.keys(x.prefs).length && type === firefox
-        ? { firefoxUserPrefs: x.prefs }
-        : {}),
+      ...(Object.keys(firefoxPrefs).length ? { firefoxUserPrefs: firefoxPrefs } : {}),
       ...(x.slowMoMs ? { slowMo: x.slowMoMs } : {}),
     });
+    await grantAll(context, perms.grant);
+    return context;
   } catch (e) {
     const msg = (e as Error).message;
     if (/Executable doesn't exist|is not found at|distribution .* is not found/i.test(msg))

@@ -7,3 +7,4 @@ export * from './interpret';
 export * from './navigation';
 export { parseUrl } from './url';
 export * from './candidates';
+export * from './quick';

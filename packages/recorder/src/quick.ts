@@ -1,0 +1,78 @@
+import type { QuickAddOffer, QuickInteraction } from './capture';
+import type { DraftStep, DraftTarget } from './interpret';
+
+/** Short name of a target for the capture badge, the popover and markers: `Last Name`, `Save`. */
+export function targetTitle(t: DraftTarget, fieldLabel?: string | null): string {
+  switch (t.kind) {
+    case 'sfField':
+      return fieldLabel ?? t.field;
+    case 'sfButton':
+    case 'sfAction':
+    case 'sfTab':
+      return t.name;
+    case 'sfRelatedList':
+      return `${t.relationship} related list`;
+    case 'sfListView':
+      return `${t.object} list view`;
+    case 'poField':
+      return 'element' in t.pageObject && t.pageObject.element
+        ? String(t.pageObject.element)
+        : 'Page object element';
+    case 'unknown':
+      return t.description;
+  }
+}
+
+/** The drafted element's title (field label from metadata when known). */
+export const draftTitle = (d: Pick<DraftStep, 'target' | 'field'>): string =>
+  targetTitle(d.target, d.field?.label ?? null);
+
+const WORD: Partial<Record<string, string>> = {
+  set: 'Set',
+  select: 'Select',
+  clear: 'Clear',
+  read: 'Read',
+  assert: 'Assert',
+  click: 'Click',
+};
+
+/** Capture badge text: `Last Name · Set`. */
+export function badgeText(d: Pick<DraftStep, 'target' | 'field' | 'interaction'>): string {
+  const word = WORD[d.interaction] ?? d.interaction;
+  return `${draftTitle(d)} · ${word}`;
+}
+
+/**
+ * What the Quick add popover offers for a draft; null when the draft needs the step card
+ * (an element with no Salesforce match, or a table row).
+ */
+export function quickOffer(d: DraftStep, id: string): QuickAddOffer | null {
+  if (d.target.kind === 'unknown' || d.row) return null;
+  const field = d.target.kind === 'sfField' || d.target.kind === 'poField';
+  const fill: QuickInteraction = d.valueType === 'list' ? 'select' : 'set';
+  const interactions: QuickInteraction[] = field ? [fill, 'assert', 'click'] : ['click'];
+  const interaction: QuickInteraction =
+    d.action === 'addAssertion' && field
+      ? 'assert'
+      : d.action === 'clickElement' || !field
+        ? 'click'
+        : fill;
+  const input: QuickAddOffer['input'] =
+    d.valueType === 'picklist' ||
+    d.valueType === 'boolean' ||
+    d.valueType === 'date' ||
+    d.valueType === 'number'
+      ? d.valueType
+      : 'text';
+  const current = d.value ?? '';
+  return {
+    id,
+    title: draftTitle(d),
+    interactions,
+    interaction,
+    input,
+    options: input === 'picklist' ? d.picklistValues : [],
+    value: current,
+    current,
+  };
+}

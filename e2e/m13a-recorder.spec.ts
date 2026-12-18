@@ -4,14 +4,15 @@ import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { activeScope } from '@saral/locators';
 import { MemorySecretStore, connect } from '@saral/metadata';
-import { recordViaMenu } from '@saral/recorder';
+import { recordViaMenu, recordViaQuickAdd } from '@saral/recorder';
 import { connectionFromEnv } from './env';
 import { launchStudio, type Studio } from './studio/studio';
 
 /**
  * M13a Studio flows against the Dev org: Getting started and Connect to Salesforce, the New Test
  * dialog (app Sales, start page Lead · New), the Docked Recorder (browser left, Recorder right,
- * saved split, undock / dock), recording Last Name / Company / Status + an assertion on Status,
+ * saved split, undock / dock), recording Last Name in the step card, Company / Status and an
+ * assertion on Status with Quick add in the browser (M12a-2), Save in the step card,
  * Run test from the Docked Recorder, delete a step and run again, Run from here, Capture
  * Page Layout added from the Step Library, and right-click "Check page layout" on the Sales app's
  * Dynamic Forms Lead page (checked against the Lightning page's metadata).
@@ -51,26 +52,24 @@ const windows = () =>
     })),
   );
 
-/** Right-click → Add to test (or Add assertion); the draft opens in the Docked Recorder. */
-async function capture(
-  target: Locator,
-  field: string | null,
-  action: 'addStep' | 'addAssertion' = 'addStep',
-) {
+/** Right-click → Open in Recorder; the draft opens in the Docked Recorder's step card. */
+async function capture(target: Locator, field: string | null) {
   await target.scrollIntoViewIfNeeded();
   await p.waitForTimeout(500);
-  await recordViaMenu(target, action);
+  await recordViaMenu(target, 'addStep');
   const form = recorder().getByRole('form', { name: 'New step' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   // The previous step's form stays up until the new draft arrives: wait for the new one.
   if (field)
-    await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue(field, {
+    await expect(
+      form.getByRole('combobox', { name: 'Field name', includeHidden: true }),
+    ).toHaveValue(field, {
       timeout: 30_000,
     });
   return form;
 }
 
-/** The one Studio bridge call these flows make directly (Auto page steps has no switch yet). */
+/** The one Studio bridge call these flows make directly (Auto page steps off for a moment). */
 interface AutoNavBridge {
   saral: { builderSetAutoNav(on: boolean): Promise<unknown> };
 }
@@ -97,6 +96,12 @@ async function openNewLead(fields: Record<string, string>) {
     await w.evaluate(() => (window as unknown as AutoNavBridge).saral.builderSetAutoNav(true));
   }
 }
+
+/** Opens the Docked Recorder's More menu. */
+const more = async () => {
+  await rw.getByRole('button', { name: 'More' }).click();
+  return rw.getByRole('menu', { name: 'More' });
+};
 
 async function runAndExpect(button: Locator, result: RegExp) {
   await expect(button).toBeEnabled({ timeout: 30_000 });
@@ -125,6 +130,24 @@ test.afterEach(async ({}, info) => {
     .innerText()
     .catch(() => '');
   console.log(`[Docked Recorder at failure]\n${text.slice(0, 3000)}`);
+  // The in-page Recorder UI (menu, popover, badge, chip) in every frame of the browser.
+  for (const f of p?.frames() ?? []) {
+    const ui = await f
+      .evaluate(() => {
+        const h = document.querySelector('saral-recorder');
+        const r = h?.shadowRoot;
+        if (!r) return null;
+        return [...r.children]
+          .filter((e) => e.tagName !== 'STYLE')
+          .map(
+            (e) =>
+              `${e.className}[${(e as HTMLElement).style.display}]: ${e.textContent?.slice(0, 200)}`,
+          )
+          .join('\n');
+      })
+      .catch(() => null);
+    if (ui) console.log(`[Recorder UI in ${f.url().slice(0, 80)}]\n${ui}`);
+  }
   await rw.screenshot({ path: info.outputPath('docked-recorder.png') }).catch(() => undefined);
 });
 
@@ -267,7 +290,15 @@ test('M13A-DK1 Docked Recorder: browser left, Recorder right; split remembered; 
     .toMatch(/"recorderSplit": 0\.\d+/);
 
   // Undock: the Recorder shows in Studio; Dock Recorder brings the window back.
-  await rw.getByRole('button', { name: 'Undock' }).click();
+  // Undock closes this window while the click is still being delivered.
+  await (
+    await more()
+  )
+    .getByRole('menuitem', { name: 'Undock' })
+    .click()
+    .catch((e: unknown) => {
+      if (!/has been closed/.test(String(e))) throw e;
+    });
   await expect(w.getByRole('complementary', { name: 'Saral Recorder' })).toBeVisible({
     timeout: 30_000,
   });
@@ -281,40 +312,83 @@ test('M13A-DK1 Docked Recorder: browser left, Recorder right; split remembered; 
   await expect(steps().getByRole('treeitem')).toHaveCount(3, { timeout: 30_000 });
 });
 
-test('M13A-REC1 record Last Name, Company, Status and an assertion on Status, then Save', async () => {
+test('M13A-REC1 record Last Name in the step card, Company, Status and an assertion with Quick add, then Save', async () => {
   test.setTimeout(300_000);
+  // The step card: field title and action up front, Location under Advanced in plain words.
   let form = await capture((await scope()).getByLabel('Last Name'), 'LastName');
-  const wrap = form.getByRole('checkbox', { name: 'Wrap in new Page Context step' });
+  await expect(form.getByRole('heading', { name: 'Lead · Last Name' })).toBeVisible();
+  await expect(form.getByRole('radio', { name: 'Set', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await form.locator('details.advanced > summary').click();
+  const wrap = form.getByRole('checkbox', { name: 'Start a new page section' });
   if ((await wrap.isVisible()) && !(await wrap.isChecked())) await wrap.check();
   await form.getByLabel('Value', { exact: true }).fill(lastName);
-  await form.getByLabel('Value', { exact: true }).press('Enter');
+  await form.getByLabel('Value', { exact: true }).press('Enter'); // Enter = Save & Run
   await expect((await scope()).getByLabel('Last Name')).toHaveValue(lastName, { timeout: 60_000 });
-
-  form = await capture((await scope()).getByLabel('Company'), 'Company');
-  await form.getByLabel('Value', { exact: true }).fill('M13a Co');
-  await form.getByRole('button', { name: 'Add & Run' }).click();
-  await expect((await scope()).getByLabel('Company')).toHaveValue('M13a Co', { timeout: 60_000 });
-
-  form = await capture((await scope()).getByRole('combobox', { name: 'Lead Status' }), 'Status');
-  await form.getByLabel('Value', { exact: true }).fill('Working - Contacted');
-  await form.getByRole('button', { name: 'Add & Run' }).click();
+  // After saving, the card closes and the step shows in the tree.
+  await expect(form).toHaveCount(0);
   await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
+  await expect(
+    steps()
+      .getByText(/LastName/)
+      .first(),
+  ).toBeVisible();
 
-  form = await capture(
-    (await scope()).getByRole('combobox', { name: 'Lead Status' }),
-    'Status',
-    'addAssertion',
+  // Quick add in the browser: Set value… on Company, Save & Run in the popover.
+  const company = (await scope()).getByLabel('Company');
+  await company.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(500);
+  expect(await recordViaQuickAdd(company, 'setValue', 'M13a Co')).toMatch(/Done/);
+  await expect(company).toHaveValue('M13a Co', { timeout: 60_000 });
+  await expect(
+    steps()
+      .getByText(/Company/)
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
+
+  // A picklist: the popover offers the org's values.
+  const status = (await scope()).getByRole('combobox', { name: 'Lead Status' });
+  await status.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(500);
+  expect(await recordViaQuickAdd(status, 'setValue', 'Working - Contacted')).toMatch(/Done/);
+
+  // Assert value… in one click: the expected value is what the field shows now.
+  await p.waitForTimeout(500);
+  await recordViaMenu(company, 'addAssertion');
+  const ui = (await company.elementHandle().then((h) => h?.ownerFrame()))?.locator(
+    'saral-recorder',
   );
-  await expect(form.getByRole('combobox', { name: 'Interaction' })).toHaveValue('assert');
-  await form.getByLabel('Expected', { exact: true }).fill('Working - Contacted');
-  await form.getByRole('button', { name: 'Add & Run' }).click();
-  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
+  if (!ui) throw new Error('no recorder UI in the frame');
+  const pop = ui.getByRole('dialog', { name: 'Quick add' });
+  await expect(pop.getByLabel('Expected value')).toHaveValue('M13a Co', { timeout: 30_000 });
+  await pop.getByRole('button', { name: 'Save & Run' }).click();
+  await expect(ui.getByRole('status', { name: 'Step result' })).toContainText(/Done/, {
+    timeout: 60_000,
+  });
 
-  form = await capture((await scope()).getByRole('button', { name: 'Save', exact: true }), null);
-  await expect(form.getByRole('combobox', { name: 'Interaction' })).toHaveValue('click', {
+  // Assert on the picklist in the step card: Use current value reads what the field shows.
+  form = await capture(status, 'Status');
+  await form.getByRole('radio', { name: 'Assert', exact: true }).click();
+  await form.getByRole('button', { name: 'Use current value' }).click();
+  await expect(form.getByLabel('Expected', { exact: true })).toHaveValue('Working - Contacted', {
     timeout: 30_000,
   });
-  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await form.getByRole('button', { name: 'Save & Run' }).click();
+  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
+  // Recording markers on the fields that have steps.
+  await expect.poll(() => ui.locator('.mark').count(), { timeout: 30_000 }).toBeGreaterThan(1);
+
+  form = await capture((await scope()).getByRole('button', { name: 'Save', exact: true }), null);
+  await expect(form.getByRole('radio', { name: 'Click', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+    {
+      timeout: 30_000,
+    },
+  );
+  await form.getByRole('button', { name: 'Save & Run' }).click();
   await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 90_000 });
   await expect
     .poll(() => p.evaluate(() => location.href), { timeout: 60_000 })
@@ -328,6 +402,8 @@ test('M13A-REC1 record Last Name, Company, Status and an assertion on Status, th
   const yaml = await readFile(testFile(), 'utf8');
   for (const want of ['field: LastName', 'field: Company', 'field: Status', 'interaction: assert'])
     expect(yaml).toContain(want);
+  expect(yaml).toContain('expected: Working - Contacted');
+  expect(yaml).toContain('expected: M13a Co');
   expect(yaml).toContain('app: LightningSales');
   expect(yaml).not.toMatch(/xpath|css=|\/\/div/i);
 });
@@ -337,7 +413,9 @@ test('M13A-RUN1 Run test from the Docked Recorder, delete the assertion, run aga
   const runTest = rw.getByRole('button', { name: 'Run test' });
   // By default the run drives the Recorder's own browser (M12a-1): its page ends on the Lead the
   // run saved, and nothing the run does is recorded as a step.
-  await expect(rw.getByRole('checkbox', { name: 'Fresh browser' })).not.toBeChecked();
+  const fresh = (await more()).getByRole('menuitemcheckbox', { name: 'Fresh browser' });
+  await expect(fresh).toHaveAttribute('aria-checked', 'false');
+  await rw.keyboard.press('Escape');
   const leadBefore = await p.evaluate(() => location.href);
   const stepCount = await steps().getByRole('treeitem').count();
   await runAndExpect(runTest, /^Run passed/);
@@ -348,15 +426,22 @@ test('M13A-RUN1 Run test from the Docked Recorder, delete the assertion, run aga
   expect(await p.evaluate(() => location.href)).not.toBe(leadBefore);
   await expect(steps().getByRole('treeitem')).toHaveCount(stepCount);
 
-  // Delete a step (the assertion) and run again.
-  await steps()
+  // Delete the assertions (Company and Status) and run again.
+  const asserts = await steps()
     .getByText(/assert/i)
-    .first()
-    .click();
-  await rw
-    .getByRole('toolbar', { name: 'Step actions' })
-    .getByRole('button', { name: 'Delete' })
-    .click();
+    .count();
+  expect(asserts).toBe(2);
+  for (let n = asserts; n > 0; n--) {
+    await steps()
+      .getByText(/assert/i)
+      .first()
+      .click();
+    await rw
+      .getByRole('toolbar', { name: 'Step actions' })
+      .getByRole('button', { name: 'Delete' })
+      .click();
+    await expect(steps().getByText(/assert/i)).toHaveCount(n - 1);
+  }
   await expect(steps().getByText(/assert/i)).toHaveCount(0);
   await runAndExpect(runTest, /^Run passed/);
   const yaml = await readFile(testFile(), 'utf8');
@@ -381,7 +466,7 @@ test('M13A-RUN1 Run test from the Docked Recorder, delete the assertion, run aga
   await runAndExpect(runFromHere, /^Run passed/);
   await expect(steps().locator('.row.run-passed', { hasText: 'Company' })).toBeVisible();
   await expect(steps().locator('.row.run-passed', { hasText: 'LastName' })).toHaveCount(0);
-  await expect(steps().getByRole('treeitem')).toHaveCount(stepCount - 1);
+  await expect(steps().getByRole('treeitem')).toHaveCount(stepCount - 2);
 });
 
 test('M13A-LAY1 Capture Page Layout from the Step Library, run from that step', async () => {

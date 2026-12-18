@@ -6,10 +6,17 @@ export interface StatusEntry {
   refusal?: { test: string; field?: string };
 }
 
-export function StatusHistory({ entries }: { entries: StatusEntry[] }) {
+export function StatusHistory({
+  entries,
+  open = false,
+}: {
+  entries: StatusEntry[];
+  /** Start expanded (the Docked Recorder's Status history dialog). */
+  open?: boolean;
+}) {
   const refusals = entries.filter((e) => e.refusal).length;
   return (
-    <details className="status-history" aria-label="Status history">
+    <details className="status-history" aria-label="Status history" open={open}>
       <summary>
         Status history ({entries.length}) · Recorder refusals: {refusals}
       </summary>

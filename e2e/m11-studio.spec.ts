@@ -150,7 +150,7 @@ test('M11 Saral Recorder on a web page without a connection records a click', as
   await expect(form.getByText(/pageobjects\/.*\.po\.yaml/).first()).toBeVisible({
     timeout: 15_000,
   });
-  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await form.getByRole('button', { name: 'Save & Run' }).click();
   await expect(recorder.getByRole('status').last()).toContainText(/^Done/, { timeout: 60_000 });
   await expect(p).toHaveTitle('Placed');
   await w

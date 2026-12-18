@@ -39,7 +39,16 @@ import {
   type UiPageContextStep,
   type VariableValue,
 } from '@saral/model';
-import { parseUrl, type DraftStep, type NavProposal } from '@saral/recorder';
+import {
+  isQuickAction,
+  parseUrl,
+  quickOffer,
+  type DraftStep,
+  type NavProposal,
+  type QuickAddAnswer,
+  type QuickAddOffer,
+  type QuickAddRequest,
+} from '@saral/recorder';
 import {
   editsFromDraft,
   fieldDropStep,
@@ -97,6 +106,19 @@ export interface BuilderLike {
   whileRunning?<T>(fn: () => Promise<T>): Promise<T>;
   /** Docked Recorder: moves the browser window (optional in fakes). */
   setWindowBounds?(b: WindowBounds): Promise<boolean>;
+  /** Pause / resume: hover highlight and right-click menu off / on (optional in fakes). */
+  setRecording?(on: boolean): Promise<void>;
+  /** Quick add popover next to the element just captured (optional in fakes; M12a-2). */
+  offerQuickAdd?(offer: QuickAddOffer): Promise<void>;
+  /** Closes a pending Quick add popover with a message (optional in fakes). */
+  quickAddFailed?(message: string): Promise<void>;
+  /** Recording markers for the steps of a UI Page Context (optional in fakes). */
+  showMarkers?(
+    pageStep: UiPageContextStep,
+    flash?: { stepId: string; ok: boolean } | null,
+  ): Promise<void>;
+  /** *Use current value*: what the element shows now (optional in fakes). */
+  readValue?(target: Target, page: PageContext, frame?: FrameScope | null): Promise<string>;
   close(): Promise<void>;
   browser: { context: { on(event: 'close', cb: () => void): unknown } };
 }
@@ -126,6 +148,8 @@ interface Active {
   /** Auto page steps: accept navigation proposals without asking. */
   autoNav: boolean;
   docked: boolean;
+  /** Recording paused: no hover highlight, no right-click menu (M12a-2). */
+  paused: boolean;
 }
 
 /** Host-side launch options: the Docked Recorder's browser bounds come from the window manager. */
@@ -168,6 +192,7 @@ export function createBuilderHost(deps: BuilderDeps) {
     recordClicks: a.recordClicks,
     autoNav: a.autoNav,
     docked: a.docked,
+    paused: a.paused,
   });
   const need = (): Active => {
     if (!active) throw new Error('The Saral Recorder is not running');
@@ -203,6 +228,49 @@ export function createBuilderHost(deps: BuilderDeps) {
     if (!a.session.loadParameters) return;
     const test = await docs.read(a.root, a.relPath).catch(() => null);
     if (test?.parameters) await a.session.loadParameters(test.parameters);
+  };
+
+  /** Quick add drafts waiting for the popover's answer (id → draft); the newest few are kept. */
+  const quickDrafts = new Map<string, DraftStep>();
+  let quickSeq = 0;
+
+  /** Recording markers after a step was saved (and maybe run): never blocks the caller. */
+  const refreshMarkers = (
+    a: Active,
+    pageStep: UiPageContextStep | null,
+    flash?: { stepId: string; ok: boolean } | null,
+  ) => {
+    if (pageStep && a.session.showMarkers)
+      void a.session.showMarkers(pageStep, flash ?? null).catch(() => undefined);
+  };
+
+  /** Right-click Set value… / Assert value… / Click: the popover in the page offers the step. */
+  const offerQuick = async (draft: DraftStep) => {
+    const a = active;
+    if (!a) return;
+    const id = `q${++quickSeq}`;
+    const offer = quickOffer(draft, id);
+    if (!offer || !a.session.offerQuickAdd) {
+      // Needs the step card (unknown element, table row): open it there.
+      await a.session.quickAddFailed?.(
+        'Opened in the Saral Recorder: this element needs more options',
+      );
+      deps.emit({ kind: 'draft', draft });
+      return;
+    }
+    // Assert value…: what the field shows now, read like a step reads it (the type adapter), not
+    // the raw capture (Lightning picklists keep stale text in their markup).
+    if (offer.interaction === 'assert' && draft.target.kind === 'sfField' && a.session.readValue) {
+      // At most 4 s: the popover is already open, waiting for this.
+      const now = await Promise.race([
+        a.session.readValue(draft.target, draft.pageContext, draft.frame).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+      ]);
+      if (now !== null) offer.current = now;
+    }
+    quickDrafts.set(id, draft);
+    for (const k of [...quickDrafts.keys()].slice(0, -10)) quickDrafts.delete(k);
+    await a.session.offerQuickAdd(offer);
   };
 
   /** Offers to store the saved record's id (default {LastRecordId}). */
@@ -443,7 +511,10 @@ export function createBuilderHost(deps: BuilderDeps) {
         onDraft: (draft) =>
           draft.action === 'checkLayout'
             ? void checkLayout(draft)
-            : deps.emit({ kind: 'draft', draft }),
+            : isQuickAction(draft.action)
+              ? void offerQuick(draft)
+              : deps.emit({ kind: 'draft', draft }),
+        onQuickAdd: (req) => this.quickAdd(req),
         onNavigation: (proposal) => void onNavigation(proposal),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
         onError: (message) => deps.emit({ kind: 'status', message, error: true }),
@@ -472,6 +543,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         lastOutput: null,
         autoNav: opts.autoNav ?? opts.docked ?? false,
         docked: opts.docked ?? false,
+        paused: false,
       };
       active = a;
       session.browser.context.on('close', () => {
@@ -544,6 +616,54 @@ export function createBuilderHost(deps: BuilderDeps) {
         actual,
         message: `This step runs on ${expected}, but the browser is on ${actual}. Open ${expected} and fill in what the earlier steps would have, or run the whole test.`,
       };
+    },
+
+    /** Pause / resume recording (Docked Recorder header, M12a-2). */
+    async setPaused(on: boolean): Promise<BuilderStateDto> {
+      const a = need();
+      await a.session.setRecording?.(!on);
+      a.paused = on;
+      return state(a);
+    },
+
+    /**
+     * Quick add popover answer: Save & Run inserts the step at the cursor and runs it (the same
+     * path as the step card's Save & Run); More options opens it in the step card instead.
+     */
+    async quickAdd(req: QuickAddRequest): Promise<QuickAddAnswer> {
+      const draft = quickDrafts.get(req.id);
+      if (!draft) return { ok: false, message: 'This popover is out of date: right-click again' };
+      quickDrafts.delete(req.id);
+      const chosen: DraftStep = {
+        ...draft,
+        interaction: req.interaction,
+        value: req.interaction === 'click' ? null : req.value,
+      };
+      if (req.more) {
+        deps.emit({ kind: 'draft', draft: chosen });
+        return { ok: null, message: 'Opened in the Saral Recorder' };
+      }
+      const e = editsFromDraft(chosen);
+      if (!e) return { ok: false, message: 'Nothing to record for this element' };
+      if (req.interaction === 'assert') e.expected = req.value;
+      else if (req.interaction !== 'click') e.value = req.value;
+      const a = need();
+      const r = await this.add({
+        step: stepFromEdits(e),
+        pageContext: draft.pageContext,
+        wrap: false,
+        selectedId: a.cursor,
+        run: true,
+      });
+      deps.emit({ kind: 'recorded', relPath: a.relPath, stepId: r.stepId, status: r.status });
+      return { ok: r.passed, message: r.status };
+    },
+
+    /** *Use current value*: what the element shows in the Recorder's browser now. */
+    readValue: (target: Target, page: PageContext, frame: FrameScope | null = null) => {
+      const s = need().session;
+      if (!s.readValue) throw new Error('Reading the current value is not available');
+      return s.readValue(target, page, frame);
     },
 
     async setRecordClicks(on: boolean): Promise<BuilderStateDto> {
@@ -663,9 +783,13 @@ export function createBuilderHost(deps: BuilderDeps) {
         const step = r.step;
         a.cursor = r.stepId;
         mine.stepId = r.stepId;
-        if (!input.run) return { test: r.test, stepId: r.stepId, status: 'Added', passed: null };
+        if (!input.run) {
+          refreshMarkers(a, r.pageStep);
+          return { test: r.test, stepId: r.stepId, status: 'Saved', passed: null };
+        }
         const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
+        refreshMarkers(a, r.pageStep, { stepId: r.stepId, ok: passed });
         const out = done.result.output;
         a.lastOutput = { stepId: r.stepId, value: out ?? null };
         if (
@@ -775,10 +899,16 @@ export function createBuilderHost(deps: BuilderDeps) {
           return { test: next, step, pageStep };
         });
         a.cursor = input.stepId;
-        if (!input.run || !r.pageStep)
+        if (!input.run || !r.pageStep) {
+          refreshMarkers(a, r.pageStep);
           return { test: r.test, stepId: input.stepId, status: 'Saved', passed: null };
+        }
         const done = await a.session.doStep(r.pageStep, r.step);
         a.lastOutput = { stepId: input.stepId, value: done.result.output ?? null };
+        refreshMarkers(a, r.pageStep, {
+          stepId: input.stepId,
+          ok: done.result.status === 'passed',
+        });
         return {
           test: r.test,
           stepId: input.stepId,

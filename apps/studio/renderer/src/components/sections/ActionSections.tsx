@@ -96,6 +96,7 @@ export function ElementTreeSection({
           Page mode
           <select
             aria-label="Page mode"
+            title="Which form of the record page the step runs on"
             value={page.mode ?? 'view'}
             onChange={(e) =>
               onPage({ ...page, mode: e.target.value as PageContext['mode'] & string })
@@ -112,13 +113,19 @@ export function ElementTreeSection({
           Record type
           <input
             value={page.recordType ?? ''}
+            title="Record type id or name; empty: the default record type"
             placeholder="default"
             onChange={(e) => onPage({ ...page, recordType: e.target.value || null })}
           />
         </label>
       )}
       {onWrap && (
-        <Check label="Wrap in new Page Context step" checked={wrap ?? false} onChange={onWrap} />
+        <Check
+          label="Start a new page section"
+          title="Put this step in a new UI Page Context step instead of the current one"
+          checked={wrap ?? false}
+          onChange={onWrap}
+        />
       )}
       {!onPage && onSelectPageContext && (
         <button type="button" className="link" onClick={onSelectPageContext}>
@@ -252,6 +259,14 @@ export function ElementInfoSection({
 
 // ③ Action -------------------------------------------------------------------------
 
+/** Interactions whose details (attribute, state, menu item) the step card shows up front. */
+export const DETAIL_INTERACTIONS: readonly Interaction[] = [
+  'readAttribute',
+  'assertState',
+  'rightClick',
+  'rowAction',
+];
+
 export function InteractionSection({
   step,
   onChange,
@@ -259,6 +274,8 @@ export function InteractionSection({
   valueType,
   picklistValues,
   errors,
+  part = 'all',
+  bare = false,
 }: {
   step: UiActionStep;
   onChange: (s: UiActionStep) => void;
@@ -267,30 +284,42 @@ export function InteractionSection({
   valueType: ValueType;
   picklistValues: string[];
   errors?: Errors | undefined;
+  /**
+   * `all` (Studio properties panel); the step card splits it: `details` (attribute, state, menu
+   * item: shown up front) and `extras` (ignore case, locale, variable, flags: under Advanced).
+   */
+  part?: 'all' | 'details' | 'extras';
+  /** Without the collapsible section frame. */
+  bare?: boolean;
 }) {
   const list = interactions.includes(step.interaction)
     ? interactions
     : [step.interaction, ...interactions];
   const a = step.assertion;
-  return (
-    <Section id="action" title="Action">
-      <label>
-        Interaction
-        <select
-          aria-label="Interaction"
-          value={step.interaction}
-          onChange={(e) =>
-            onChange(withInteraction(step, e.target.value as Interaction, valueType))
-          }
-        >
-          {list.map((i) => (
-            <option key={i} value={i}>
-              {INTERACTION_LABEL[i]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {VALUE_INTERACTIONS.includes(step.interaction) && step.value && (
+  const main = part === 'all';
+  const details = part !== 'extras';
+  const extras = part !== 'details';
+  const body = (
+    <>
+      {main && (
+        <label>
+          Interaction
+          <select
+            aria-label="Interaction"
+            value={step.interaction}
+            onChange={(e) =>
+              onChange(withInteraction(step, e.target.value as Interaction, valueType))
+            }
+          >
+            {list.map((i) => (
+              <option key={i} value={i}>
+                {INTERACTION_LABEL[i]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {main && VALUE_INTERACTIONS.includes(step.interaction) && step.value && (
         <ValueEditor
           label={step.interaction === 'selectByPosition' ? 'Index' : 'Value'}
           value={step.value.expr}
@@ -299,31 +328,33 @@ export function InteractionSection({
           onChange={(expr) => step.value && onChange({ ...step, value: { ...step.value, expr } })}
         />
       )}
-      {step.interaction === 'assert' && a && (
+      {extras && step.interaction === 'assert' && a && (
         <>
-          <label>
-            Check
-            <select
-              aria-label="Assertion"
-              value={a.op}
-              onChange={(e) => {
-                const op = e.target.value as AssertOp;
-                const { expected, ...rest } = a;
-                onChange({
-                  ...step,
-                  assertion:
-                    op === 'empty' || op === 'notEmpty'
-                      ? { ...rest, op }
-                      : { ...rest, op, expected: expected ?? '' },
-                });
-              }}
-            >
-              {ASSERT_OPS.map((o) => (
-                <option key={o}>{o}</option>
-              ))}
-            </select>
-          </label>
-          {a.op !== 'empty' && a.op !== 'notEmpty' && (
+          {main && (
+            <label>
+              Check
+              <select
+                aria-label="Assertion"
+                value={a.op}
+                onChange={(e) => {
+                  const op = e.target.value as AssertOp;
+                  const { expected, ...rest } = a;
+                  onChange({
+                    ...step,
+                    assertion:
+                      op === 'empty' || op === 'notEmpty'
+                        ? { ...rest, op }
+                        : { ...rest, op, expected: expected ?? '' },
+                  });
+                }}
+              >
+                {ASSERT_OPS.map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {main && a.op !== 'empty' && a.op !== 'notEmpty' && (
             <ValueEditor
               label="Expected"
               value={a.expected ?? ''}
@@ -362,6 +393,7 @@ export function InteractionSection({
           <label>
             Save actual value to variable
             <input
+              title="Store the value the step read in this test variable"
               value={a.saveTo ?? ''}
               onChange={(e) => {
                 const rest = omit(a, 'saveTo');
@@ -374,7 +406,7 @@ export function InteractionSection({
           </label>
         </>
       )}
-      {(step.interaction === 'readAttribute' || step.interaction === 'assertState') && (
+      {details && (step.interaction === 'readAttribute' || step.interaction === 'assertState') && (
         <label>
           Attribute / state
           <input
@@ -389,7 +421,7 @@ export function InteractionSection({
           </datalist>
         </label>
       )}
-      {step.interaction === 'assertState' && (
+      {details && step.interaction === 'assertState' && (
         <>
           <label>
             State check
@@ -428,7 +460,7 @@ export function InteractionSection({
           />
         </>
       )}
-      {(step.interaction === 'rightClick' || step.interaction === 'rowAction') && (
+      {details && (step.interaction === 'rightClick' || step.interaction === 'rowAction') && (
         <label>
           Menu item
           <input
@@ -440,23 +472,37 @@ export function InteractionSection({
           />
         </label>
       )}
-      <div className="checks">
-        {(
-          [
-            ['leaveField', 'Leave field'],
-            ['pressEnter', 'Press Enter after'],
-            ['typeSlowly', 'Type slowly'],
-            ['clearBeforeSet', 'Clear before set'],
-          ] as const
-        ).map(([k, label]) => (
-          <Check
-            key={k}
-            label={label}
-            checked={step.flags[k]}
-            onChange={(v) => onChange({ ...step, flags: { ...step.flags, [k]: v } })}
-          />
-        ))}
-      </div>
+      {extras && (
+        <div className="checks">
+          {(
+            [
+              ['leaveField', 'Leave field', 'Move the focus out of the field after the step (Tab)'],
+              ['pressEnter', 'Press Enter after', 'Press Enter after setting the value'],
+              [
+                'typeSlowly',
+                'Type slowly',
+                'Type one key at a time, for fields that react to typing',
+              ],
+              ['clearBeforeSet', 'Clear before set', 'Empty the field before typing the value'],
+            ] as const
+          ).map(([k, label, tip]) => (
+            <Check
+              key={k}
+              label={label}
+              title={tip}
+              checked={step.flags[k]}
+              onChange={(v) => onChange({ ...step, flags: { ...step.flags, [k]: v } })}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+  return bare ? (
+    <div className="action-details">{body}</div>
+  ) : (
+    <Section id="action" title="Action">
+      {body}
     </Section>
   );
 }

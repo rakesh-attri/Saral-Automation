@@ -1,14 +1,30 @@
 import type { BrowserContext, Frame, Locator } from 'playwright';
-import { RawCaptureSchema, type MenuAction, type RawCapture, type RecorderState } from './capture';
+import {
+  QuickAddRequestSchema,
+  RawCaptureSchema,
+  type MarkerInfo,
+  type MenuAction,
+  type QuickAddAnswer,
+  type QuickAddOffer,
+  type QuickAddRequest,
+  type QuickInteraction,
+  type RawCapture,
+  type RecorderState,
+} from './capture';
 import { RECORDER_SCRIPT } from './inject';
 
 export type CaptureHandler = (capture: RawCapture, frame: Frame) => void | Promise<void>;
 /** A right-click the recorder refused (the page moved between aiming and clicking). */
 export type WarningHandler = (message: string) => void;
+/** The Quick add popover's Save & Run / More options (M12a-2). */
+export type QuickAddHandler = (request: QuickAddRequest) => Promise<QuickAddAnswer>;
 
-const MENU_LABEL: Record<MenuAction, string> = {
-  addStep: 'Add to test',
-  addAssertion: 'Add assertion',
+/** Right-click menu labels (the in-page menu in inject.ts shows the same). */
+export const MENU_LABEL: Record<MenuAction, string> = {
+  setValue: 'Set value…',
+  addAssertion: 'Assert value…',
+  clickElement: 'Click',
+  addStep: 'Open in Recorder',
   checkLayout: 'Check page layout',
   refreshLocators: 'Refresh locators',
   inspect: 'Inspect',
@@ -19,6 +35,16 @@ export interface AttachedRecorder {
   setEnabled(on: boolean): Promise<void>;
   /** Records left-clicks on buttons (captures with action `click`) in every page, now and later. */
   setRecordClicks(on: boolean): Promise<void>;
+  /** Capture badge (`Last Name · Set`) on the element last right-clicked in `frame`. */
+  badge(frame: Frame, text: string): Promise<void>;
+  /** Quick add popover next to the element last right-clicked in `frame`. */
+  offerQuickAdd(frame: Frame, offer: QuickAddOffer): Promise<void>;
+  /** Closes a pending Quick add popover with a message (nothing can be offered). */
+  quickAddFailed(frame: Frame, message: string): Promise<void>;
+  /** Removes every Recording marker in every page and frame. */
+  clearMarks(): Promise<void>;
+  /** A Recording marker on the element `locator` resolves to (resolved by the caller). */
+  mark(locator: Locator, info: MarkerInfo): Promise<void>;
   readonly state: Readonly<RecorderState>;
 }
 
@@ -32,7 +58,21 @@ export async function attachRecorder(
   onCapture: CaptureHandler,
   onInvalid?: (error: Error) => void,
   onWarning?: WarningHandler,
+  onQuickAdd?: QuickAddHandler,
 ): Promise<AttachedRecorder> {
+  await context.exposeBinding(
+    '__saralQuickAdd',
+    async (_source, payload: unknown): Promise<QuickAddAnswer> => {
+      const parsed = QuickAddRequestSchema.safeParse(payload);
+      if (!parsed.success) return { ok: false, message: 'Invalid Quick add request' };
+      if (!onQuickAdd) return { ok: false, message: 'Quick add is not available here' };
+      try {
+        return await onQuickAdd(parsed.data);
+      } catch (e) {
+        return { ok: false, message: (e as Error).message.slice(0, 500) };
+      }
+    },
+  );
   await context.exposeBinding('__saralCapture', async (source, payload: unknown) => {
     const parsed = RawCaptureSchema.safeParse(payload);
     if (!parsed.success) {
@@ -55,8 +95,45 @@ export async function attachRecorder(
   // Pages already open before attaching (the Builder's first page) get it right away.
   for (const p of context.pages())
     for (const f of p.frames()) await f.evaluate(RECORDER_SCRIPT).catch(() => undefined);
+  const everyFrame = async (fn: (f: Frame) => Promise<unknown>) => {
+    for (const p of context.pages()) for (const f of p.frames()) await fn(f).catch(() => undefined);
+  };
   return {
     state,
+    async badge(frame, text) {
+      await frame
+        .evaluate((t) => (window as unknown as RecorderWindow).__saralRecorder?.badge(t), text)
+        .catch(() => undefined);
+    },
+    async offerQuickAdd(frame, offer) {
+      await frame
+        .evaluate((o) => (window as unknown as RecorderWindow).__saralRecorder?.quickAdd(o), offer)
+        .catch(() => undefined);
+    },
+    async quickAddFailed(frame, message) {
+      await frame
+        .evaluate(
+          (m) => (window as unknown as RecorderWindow).__saralRecorder?.quickAddFailed(m),
+          message,
+        )
+        .catch(() => undefined);
+    },
+    async clearMarks() {
+      await everyFrame((f) =>
+        f.evaluate(() => (window as unknown as RecorderWindow).__saralRecorder?.clearMarks()),
+      );
+    },
+    async mark(locator, info) {
+      await locator
+        .first()
+        .evaluate(
+          (el, i) =>
+            (window as unknown as RecorderWindow).__saralRecorder?.mark(el, i.n, i.title, i.flash),
+          info,
+          { timeout: 1000 },
+        )
+        .catch(() => undefined);
+    },
     async setEnabled(on) {
       state.enabled = on;
       for (const p of context.pages())
@@ -80,7 +157,15 @@ export async function attachRecorder(
 }
 
 interface RecorderWindow {
-  __saralRecorder?: { enable(on: boolean): void; setRecordClicks(on: boolean): void };
+  __saralRecorder?: {
+    enable(on: boolean): void;
+    setRecordClicks(on: boolean): void;
+    badge(text: string): void;
+    quickAdd(offer: QuickAddOffer): void;
+    quickAddFailed(message: string): void;
+    clearMarks(): void;
+    mark(el: Element, n: number, title: string, flash?: string): void;
+  };
 }
 
 /** Recorder refusals `recordViaMenu` met in this process (e2e helper output and summaries). */
@@ -128,4 +213,42 @@ export async function recordViaMenu(
 export async function recordViaClick(target: Locator): Promise<void> {
   await target.scrollIntoViewIfNeeded();
   await target.click();
+}
+
+/**
+ * Quick add the way a user does it: right-click the element, pick *Set value…* / *Assert value…* /
+ * *Click*, choose the action, fill in the value (unless `value` is undefined: keep what the
+ * popover offers), then *Save & Run*. Returns the result chip's text. Used by tests and e2e.
+ */
+export async function recordViaQuickAdd(
+  target: Locator,
+  action: 'setValue' | 'addAssertion' | 'clickElement',
+  value?: string,
+  interaction?: QuickInteraction,
+): Promise<string> {
+  await recordViaMenu(target, action);
+  const handle = await target.elementHandle();
+  const frame = (await handle?.ownerFrame()) ?? target.page();
+  await handle?.dispose();
+  const pop = frame.locator('saral-recorder').getByRole('dialog', { name: 'Quick add' });
+  const run = pop.getByRole('button', { name: 'Save & Run' });
+  await run.waitFor({ timeout: 30_000 });
+  const word: Record<QuickInteraction, string> = {
+    set: 'Set',
+    select: 'Select',
+    assert: 'Assert',
+    click: 'Click',
+  };
+  if (interaction) await pop.getByRole('button', { name: word[interaction], exact: true }).click();
+  if (value !== undefined) {
+    const input = pop.getByLabel(/^(Value|Expected value)$/);
+    if ((await input.evaluate((e) => e.tagName)) === 'SELECT') await input.selectOption(value);
+    else if ((await input.getAttribute('type')) === 'checkbox')
+      await input.setChecked(value === 'true');
+    else await input.fill(value);
+  }
+  await run.click();
+  const chip = frame.locator('saral-recorder').getByRole('status', { name: 'Step result' });
+  await chip.waitFor({ state: 'visible', timeout: 120_000 });
+  return (await chip.textContent()) ?? '';
 }

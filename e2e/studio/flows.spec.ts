@@ -12,7 +12,7 @@ import { launchStudio, type Studio } from './studio';
 /**
  * Recon flows covered by M0–M7.5, driven through the real Studio window (Electron) against the
  * Dev org. The Saral Recorder's browser is reached over the Debug port and used like a user:
- * right-click a field, choose Add to test, then type in the Studio side panel.
+ * right-click a field, choose Open in Recorder, then type in the Studio side panel.
  *
  * F01 first test from scratch · F02 record steps · F07 Re-run Step · test tree editing ·
  * Metadata Explorer, Find Usages, Validate Project.
@@ -164,7 +164,7 @@ test('F01-H3 New Test with Launch Saral Recorder opens the recorder on the org',
   p = first;
 });
 
-/** Right-click → Add to test, wait for the draft in the side panel. */
+/** Right-click → Open in Recorder, wait for the draft in the step card. */
 async function capture(target: Locator): Promise<Locator> {
   await target.scrollIntoViewIfNeeded();
   await p.waitForTimeout(500); // let the modal stop scrolling before aiming
@@ -188,7 +188,9 @@ test('F02-H1 record the New Lead form: accept the navigation, set fields, save',
   });
 
   let form = await capture((await scope()).getByLabel('Last Name'));
-  await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('LastName');
+  await expect(form.getByRole('combobox', { name: 'Field name', includeHidden: true })).toHaveValue(
+    'LastName',
+  );
   // M11.6: the five Saral Recorder sections, by their stable test ids.
   for (const [id, title] of [
     ['location', 'Location'],
@@ -200,22 +202,30 @@ test('F02-H1 record the New Lead form: accept the navigation, set fields, save',
     await expect(form.getByTestId(`recorder-section-${id}`).locator(':scope > summary')).toHaveText(
       title,
     );
-  await form.getByRole('checkbox', { name: 'Wrap in new Page Context step' }).check();
+  // M12a-2: Location is under Advanced, in plain words.
+  await form.locator('details.advanced > summary').click();
+  await form.getByRole('checkbox', { name: 'Start a new page section' }).check();
   await form.getByLabel('Value', { exact: true }).fill(lastName);
-  await form.getByLabel('Value', { exact: true }).press('Enter'); // Enter = Add & Run
+  await form.getByLabel('Value', { exact: true }).press('Enter'); // Enter = Save & Run
   await expect(recorder().getByRole('status')).toContainText(/^Done/, {
     timeout: 60_000,
   });
   await expect((await scope()).getByLabel('Last Name')).toHaveValue(lastName);
 
   form = await capture((await scope()).getByLabel('Company'));
-  await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('Company');
+  await expect(form.getByRole('combobox', { name: 'Field name', includeHidden: true })).toHaveValue(
+    'Company',
+  );
   await form.getByLabel('Value', { exact: true }).fill('Studio Co');
-  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await form.getByRole('button', { name: 'Save & Run' }).click();
   await expect((await scope()).getByLabel('Company')).toHaveValue('Studio Co', { timeout: 60_000 });
 
   form = await capture((await scope()).getByRole('button', { name: 'Save', exact: true }));
-  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await expect(form.getByRole('radio', { name: 'Click', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await form.getByRole('button', { name: 'Save & Run' }).click();
   // Over CDP the page's cached URL can miss Lightning's history updates: ask the page.
   await expect
     .poll(() => p.evaluate(() => location.href), { timeout: 60_000 })
@@ -262,7 +272,7 @@ test('F07-H1 Re-run Step: edit a recorded step and Save & Run it', async () => {
     timeout: 60_000,
   });
   await expect(steps().getByRole('treeitem', { name: /Company/ })).toHaveCount(1);
-  await form.getByRole('button', { name: 'Cancel' }).click();
+  // M12a-2: after saving, the step card closes.
   await expect(form).toHaveCount(0);
 });
 
@@ -576,7 +586,7 @@ test('F01-H4 close and reopen the project from Recent projects', async () => {
 const m10Tag = Date.now().toString(36);
 const poFile = () => join(projectDir, 'Studio Flows', 'pageobjects', 'SaralM10Page.po.yaml');
 
-test('M10-PO1 record a Visualforce element as a page-object element: Test locator, Save, Add & Run', async () => {
+test('M10-PO1 record a Visualforce element as a page-object element: Test locator, Save, Save & Run', async () => {
   test.setTimeout(300_000);
   // A fresh test with its own Saral Recorder.
   await w.getByRole('banner').getByRole('button', { name: 'New Test' }).click();
@@ -655,11 +665,13 @@ test('M10-PO1 record a Visualforce element as a page-object element: Test locato
   }).toPass({ timeout: 60_000 });
   await po.getByLabel('Element name').fill('reference');
   await po.getByRole('button', { name: 'Save to page object' }).click();
-  await expect(form.getByText('pageobjects/SaralM10Page.po.yaml').first()).toBeVisible({
-    timeout: 15_000,
-  });
+  // M12a-2: the step card names the element and its page object.
+  await expect(form.getByRole('heading', { name: 'reference' })).toBeVisible({ timeout: 15_000 });
+  await expect(
+    form.getByText(/Page object element · pageobjects\/SaralM10Page\.po\.yaml/),
+  ).toBeVisible();
   await form.getByLabel('Value', { exact: true }).fill(`PO ${m10Tag}`);
-  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await form.getByRole('button', { name: 'Save & Run' }).click();
   await expect(recorder().getByRole('status').last()).toContainText(/^Done/, { timeout: 60_000 });
   await expect(vf.locator('#invRef')).toHaveValue(`PO ${m10Tag}`);
   await w
@@ -707,7 +719,7 @@ test('M10-ROW record a Lead list view cell as a Row Scope step', async () => {
   await expect(rows.getByLabel('Condition 1 column')).toHaveValue('Name');
   await expect(rows.getByLabel('Condition 1 value')).toHaveValue(lastName);
   await expect(rows.getByLabel('Cell column')).toHaveValue('Company');
-  await form.getByRole('button', { name: 'Add & Run' }).click();
+  await form.getByRole('button', { name: 'Save & Run' }).click();
   await expect(recorder().getByRole('status').last()).toContainText(/^Done/, { timeout: 60_000 });
   await expect(
     steps()

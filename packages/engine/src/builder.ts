@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { connect, redact, type MetadataService, type SecretStore } from '@saral/metadata';
 import {
   countPoLocators,
+  fieldHandle,
   poLocator,
   findFrame,
   listCandidates,
@@ -21,6 +22,7 @@ import type {
   PageContext,
   Step,
   Target,
+  UiActionStep,
   UiPageContextStep,
   VariableScope,
   VariableValue,
@@ -28,15 +30,20 @@ import type {
 import { activeScope } from '@saral/locators';
 import {
   attachRecorder,
+  badgeText,
   interpret,
+  isQuickAction,
   proposeNavigation,
+  targetTitle,
   type AttachedRecorder,
   type DraftStep,
+  type QuickAddHandler,
+  type QuickAddOffer,
   type NavProposal,
   type NavState,
   type RawCapture,
 } from '@saral/recorder';
-import type { Page } from 'playwright';
+import type { Frame, Page } from 'playwright';
 import { launchLoggedIn, launchPersistent, type LoggedInBrowser } from './browser';
 import { MissingPassword, RunContext } from './context';
 import { launchAsUser, resolveRunAsUser } from './runAs';
@@ -94,6 +101,8 @@ export interface BuilderSessionOptions {
   onError?: (message: string) => void;
   /** A right-click the recorder refused (Recorder refusal); default: `onError`. */
   onRefusal?: (message: string) => void;
+  /** Quick add popover: Save & Run / More options (M12a-2). Drafts of quick actions come through `onDraft` too. */
+  onQuickAdd?: QuickAddHandler;
   /** Navigation settle time before a URL change is proposed (ms). */
   navDebounceMs?: number;
 }
@@ -245,21 +254,30 @@ export class BuilderSession {
             return;
           }
           const page = frame.page();
-          if (self) self.lastCapturePage = page;
+          if (self) {
+            self.lastCapturePage = page;
+            self.lastCaptureFrame = frame;
+          }
           const c = (await self?.withObject(capture)) ?? capture;
           const draft = await interpret(c, {
             metadata: opts.metadata,
             page,
             web: opts.connection.auth === 'web',
           });
+          // Capture badge: what was captured, on the element (M12a-2).
+          if (capture.action === 'addStep' || isQuickAction(capture.action))
+            await recorder.badge(frame, badgeText(draft));
           opts.onDraft(draft, capture);
         } catch (e) {
-          opts.onError?.(redact((e as Error).message, [token]));
+          const message = redact((e as Error).message, [token]);
+          if (isQuickAction(capture.action)) await recorder.quickAddFailed(frame, message);
+          opts.onError?.(message);
         }
       },
       (e) => opts.onError?.(e.message),
       // A refused right-click: shown in the panel's status line, nothing is drafted.
       (message) => (opts.onRefusal ?? opts.onError)?.(message),
+      opts.onQuickAdd,
     );
     self = new BuilderSession(opts, browser, recorder, ctx);
     await self.watchNavigation();
@@ -465,6 +483,83 @@ export class BuilderSession {
 
   /** Page of the last right-click capture: the tab the user is recording in. */
   lastCapturePage: Page | null = null;
+  /** Frame of the last right-click capture: the Quick add popover opens there. */
+  lastCaptureFrame: Frame | null = null;
+  /** Recording markers: a newer call cancels an older one still resolving. */
+  private markGen = 0;
+
+  /** Quick add popover next to the element just captured (M12a-2). */
+  async offerQuickAdd(offer: QuickAddOffer): Promise<void> {
+    if (this.lastCaptureFrame) await this.recorder.offerQuickAdd(this.lastCaptureFrame, offer);
+  }
+
+  /** Closes a pending Quick add popover with a message. */
+  async quickAddFailed(message: string): Promise<void> {
+    if (this.lastCaptureFrame) await this.recorder.quickAddFailed(this.lastCaptureFrame, message);
+  }
+
+  /**
+   * Recording markers: numbers the elements of `pageStep`'s UI Action steps on the live page, in
+   * step order; `flash` marks the step just run with a check mark or a cross. Targets are
+   * resolved through the locators (semantic, never stored selectors); missing ones are skipped.
+   */
+  async showMarkers(
+    pageStep: UiPageContextStep,
+    flash?: { stepId: string; ok: boolean } | null,
+  ): Promise<void> {
+    const gen = ++this.markGen;
+    if (this.busy || this.closed) return;
+    await this.recorder.clearMarks();
+    let n = 0;
+    for (const child of pageStep.steps) {
+      if (child.type !== 'ui.action') continue;
+      const step = child as UiActionStep;
+      if (step.options.disabled) continue;
+      n++;
+      const t = step.target;
+      if (t.kind !== 'sfField' && t.kind !== 'sfButton' && t.kind !== 'sfAction') continue;
+      if (gen !== this.markGen || this.busy || this.closed) return;
+      const surface = await this.surface(step.frame ?? null, 500).catch(() => null);
+      if (!surface) continue;
+      const r = await resolve(t, pageStep.page, surface, {
+        metadata: this.opts.metadata,
+        timeoutMs: 600,
+      }).catch(() => null);
+      if (!r || gen !== this.markGen) continue;
+      await this.recorder.mark(r.locator, {
+        n,
+        title: `${step.interaction} ${targetTitle(t)}`,
+        ...(flash?.stepId === step.id ? { flash: flash.ok ? 'ok' : 'fail' } : {}),
+      });
+    }
+  }
+
+  /**
+   * *Use current value*: what the element shows now in this browser (field values through the
+   * field's type adapter, other elements their text).
+   */
+  async readValue(
+    target: Target,
+    pageContext: PageContext,
+    frame: FrameScope | null = null,
+  ): Promise<string> {
+    const surface = await this.surface(frame);
+    if (target.kind === 'sfField') {
+      const h = await fieldHandle(target, pageContext, surface, {
+        metadata: this.opts.metadata,
+        timeoutMs: 3000,
+        actionTimeoutMs: 3000,
+      });
+      return h.read();
+    }
+    const r = await resolve(target, pageContext, surface, {
+      metadata: this.opts.metadata,
+      timeoutMs: 3000,
+    });
+    const el = r.locator.first();
+    const value = await el.inputValue({ timeout: 1000 }).catch(() => null);
+    return value ?? (await el.innerText({ timeout: 1000 })).trim();
+  }
 
   get page() {
     if (this.lastCapturePage && !this.lastCapturePage.isClosed()) return this.lastCapturePage;

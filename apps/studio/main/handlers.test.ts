@@ -263,7 +263,23 @@ describe('connection handlers', () => {
       instanceUrl: session.instanceUrl,
     });
     expect(await h['connection:openBrowser'](root, 'Dev')).toEqual({ url: '/lightning/page/home' });
-    expect(launchBrowser).toHaveBeenCalledWith(session, 'Dev');
+    expect(launchBrowser).toHaveBeenLastCalledWith(session, 'Dev', {});
+    // The project's Browser permissions reach the Metadata Explorer browser.
+    const { loadFile, saveFile } = await import('@saral/model/node');
+    const project = await loadFile(root, 'saral.project.yaml', 'project');
+    const permissions = {
+      notifications: 'allow',
+      geolocation: 'block',
+      clipboard: 'ask',
+      camera: 'ask',
+      microphone: 'ask',
+    } as const;
+    await saveFile(root, 'saral.project.yaml', 'project', {
+      ...project,
+      browser: { ...project.browser, permissions },
+    });
+    await h['connection:openBrowser'](root, 'Dev');
+    expect(launchBrowser).toHaveBeenLastCalledWith(session, 'Dev', { permissions });
   });
 });
 
@@ -314,8 +330,10 @@ describe('Run as user handlers', () => {
     expect((connectSpy.mock.calls[0] as unknown as [{ name: string }])[0].name).toBe('AdminDev');
     await h['connection:openBrowser'](root, 'AsSales');
     expect(launchBrowser).toHaveBeenCalledWith(session, 'AsSales', {
-      admin: { session, conn: fakeConn },
-      target: { orgId: '00D1', userId: '005000000000002AAA', username: 'sales@acme.dev' },
+      runAs: {
+        admin: { session, conn: fakeConn },
+        target: { orgId: '00D1', userId: '005000000000002AAA', username: 'sales@acme.dev' },
+      },
     });
   });
 });

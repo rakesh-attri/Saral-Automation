@@ -120,15 +120,16 @@ function registerIpc(): void {
     connections: {
       secrets,
       openExternal: (url) => shell.openExternal(url),
-      launchBrowser: async (session, profile, runAs) => {
+      launchBrowser: async (session, profile, { runAs, permissions }) => {
         await browsers
           .get(profile)
           ?.context.close()
           .catch(() => undefined);
         const userDataDir = join(app.getPath('userData'), 'browser', profile);
+        const extras = permissions ? { extras: { permissions } } : {};
         const b = runAs
-          ? await launchAsUser(runAs.admin, runAs.target, { userDataDir })
-          : await launchLoggedIn(session, { userDataDir });
+          ? await launchAsUser(runAs.admin, runAs.target, { userDataDir, ...extras })
+          : await launchLoggedIn(session, { userDataDir, ...extras });
         browsers.set(profile, b);
         b.context.on('close', () => browsers.delete(profile));
         return new URL(b.page.url()).pathname;

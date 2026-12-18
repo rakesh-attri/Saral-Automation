@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./navigation": "./src/navigation.ts"
+    "./navigation": "./src/navigation.ts",
+    "./quick": "./src/quick.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

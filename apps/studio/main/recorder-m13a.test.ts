@@ -259,3 +259,205 @@ describe('Docked Recorder geometry and split', () => {
     expect(dock.isOpen()).toBe(false);
   });
 });
+
+describe('Quick add, pause and Recording markers (M12a-2)', () => {
+  const draft = {
+    action: 'setValue',
+    pageContext: { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null },
+    subContext: [],
+    frame: null,
+    target: { kind: 'sfField', object: 'Lead', field: 'Status', section: null },
+    field: { apiName: 'Status', label: 'Lead Status', dataType: 'picklist' },
+    picklistValues: ['Open', 'Working'],
+    valueType: 'picklist',
+    interaction: 'set',
+    value: 'Open',
+    locatorCandidates: [],
+    row: null,
+    poCandidates: [],
+    poName: '',
+  };
+
+  it('offers the popover, saves and runs its answer at the cursor, and refreshes the markers', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const offers: unknown[] = [];
+    const session = {
+      ...fakeSession([]),
+      setRecording: vi.fn(async () => undefined),
+      offerQuickAdd: vi.fn(async (o: unknown) => void offers.push(o)),
+      quickAddFailed: vi.fn(async () => undefined),
+      showMarkers: vi.fn(async () => undefined),
+      readValue: vi.fn(async () => 'Working'),
+    };
+    let opts: BuilderSessionOptions | undefined;
+    const docs = createDocumentStore({ emit: () => undefined });
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs,
+      emit: (e) => events.push(e),
+      start: async (o) => {
+        opts = o;
+        return session;
+      },
+    });
+    const rel = await createTest(root, {
+      name: 'Quick',
+      folder: 'lead',
+      connection: 'AdminDev',
+      startPage: { object: 'Lead', kind: 'new' },
+    });
+    await host.launch(root, 'AdminDev', rel);
+
+    // Right-click Set value…: no step card, a popover offer in the page.
+    opts?.onDraft(draft as never, {} as never);
+    await vi.waitFor(() => expect(offers).toHaveLength(1));
+    expect(events.some((e) => e.kind === 'draft')).toBe(false);
+    expect(offers[0]).toMatchObject({
+      title: 'Lead Status',
+      interaction: 'set',
+      input: 'picklist',
+      options: ['Open', 'Working'],
+    });
+    const id = (offers[0] as { id: string }).id;
+
+    const answer = await opts?.onQuickAdd?.({
+      id,
+      interaction: 'set',
+      value: 'Working',
+      more: false,
+    });
+    expect(answer).toEqual({ ok: true, message: 'Done' });
+    expect(session.doStep).toHaveBeenCalledTimes(1);
+    const t = await docs.read(root, rel);
+    const page = t.steps.find((s) => s.type === 'ui.pageContext');
+    const step = page && 'steps' in page ? page.steps[0] : undefined;
+    expect(step).toMatchObject({
+      type: 'ui.action',
+      interaction: 'set',
+      value: { type: 'picklist', expr: 'Working' },
+    });
+    expect(events.find((e) => e.kind === 'recorded')).toMatchObject({ stepId: step?.id });
+    await vi.waitFor(() => expect(session.showMarkers).toHaveBeenCalled());
+    expect(session.showMarkers.mock.calls[0]).toEqual([
+      expect.objectContaining({ type: 'ui.pageContext' }),
+      { stepId: step?.id, ok: true },
+    ]);
+
+    // The same offer cannot be answered twice.
+    expect(
+      await opts?.onQuickAdd?.({ id, interaction: 'set', value: 'x', more: false }),
+    ).toMatchObject({ ok: false });
+
+    // Assert value… → More options: the step card opens with the expected value.
+    opts?.onDraft(
+      { ...draft, action: 'addAssertion', interaction: 'assert' } as never,
+      {} as never,
+    );
+    await vi.waitFor(() => expect(offers).toHaveLength(2));
+    const id2 = (offers[1] as { id: string; interaction: string }).id;
+    // The current value is read from the page now, not taken from the capture.
+    expect(offers[1]).toMatchObject({ interaction: 'assert', current: 'Working' });
+    expect(
+      await opts?.onQuickAdd?.({ id: id2, interaction: 'assert', value: 'Open', more: true }),
+    ).toEqual({ ok: null, message: 'Opened in the Saral Recorder' });
+    expect(events.find((e) => e.kind === 'draft')).toMatchObject({
+      draft: { interaction: 'assert', value: 'Open' },
+    });
+
+    // An element with no Salesforce match goes to the step card.
+    opts?.onDraft(
+      { ...draft, target: { kind: 'unknown', description: 'div' } } as never,
+      {} as never,
+    );
+    await vi.waitFor(() => expect(session.quickAddFailed).toHaveBeenCalled());
+
+    // Pause / resume.
+    expect(await host.setPaused(true)).toMatchObject({ paused: true });
+    expect(session.setRecording).toHaveBeenLastCalledWith(false);
+    expect(await host.setPaused(false)).toMatchObject({ paused: false });
+  });
+});
+
+describe('Quick add Assert value… while a Save & Run is still running (M12a-2)', () => {
+  it('waits for the running step, then offers the value the field shows after it', async () => {
+    const root = await copy();
+    let field = 'Open';
+    let finish: () => void = () => undefined;
+    const offers: { id: string; current: string }[] = [];
+    const session = {
+      ...fakeSession([]),
+      // The Set runs until `finish`, then the field shows the new value.
+      doStep: vi.fn(
+        () =>
+          new Promise<{ status: string; result: { status: string } }>((r) => {
+            finish = () => {
+              field = 'Working';
+              r({ status: 'Done', result: { status: 'passed' } });
+            };
+          }),
+      ),
+      offerQuickAdd: vi.fn(async (o: { id: string; current: string }) => void offers.push(o)),
+      readValue: vi.fn(async () => field),
+    };
+    let opts: BuilderSessionOptions | undefined;
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs: createDocumentStore({ emit: () => undefined }),
+      emit: () => undefined,
+      start: async (o) => {
+        opts = o;
+        return session;
+      },
+    });
+    const rel = await createTest(root, {
+      name: 'Race',
+      folder: 'lead',
+      connection: 'AdminDev',
+      startPage: { object: 'Lead', kind: 'new' },
+    });
+    await host.launch(root, 'AdminDev', rel);
+    const draft = {
+      action: 'setValue',
+      pageContext: { kind: 'sfRecord', object: 'Lead', mode: 'new', recordType: null },
+      subContext: [],
+      frame: null,
+      target: { kind: 'sfField', object: 'Lead', field: 'Status', section: null },
+      field: { apiName: 'Status', label: 'Lead Status', dataType: 'picklist' },
+      picklistValues: ['Open', 'Working'],
+      valueType: 'picklist',
+      interaction: 'set',
+      value: 'Open',
+      locatorCandidates: [],
+      row: null,
+      poCandidates: [],
+      poName: '',
+    };
+    opts?.onDraft(draft as never, {} as never);
+    await vi.waitFor(() => expect(offers).toHaveLength(1));
+    const set = opts?.onQuickAdd?.({
+      id: offers[0]?.id ?? '',
+      interaction: 'set',
+      value: 'Working',
+      more: false,
+    });
+    await vi.waitFor(() => expect(session.doStep).toHaveBeenCalled());
+
+    // Right-click Assert value… while the Set still runs: the capture saw "Open".
+    opts?.onDraft(
+      { ...draft, action: 'addAssertion', interaction: 'assert' } as never,
+      {} as never,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(offers).toHaveLength(1); // not offered yet: waiting for the Set
+    expect(session.readValue).not.toHaveBeenCalled();
+    finish();
+    await set;
+    await vi.waitFor(() => expect(offers).toHaveLength(2));
+    expect(offers[1]?.current).toBe('Working');
+  });
+});

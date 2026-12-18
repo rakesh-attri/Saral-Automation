@@ -11,15 +11,71 @@ export const CaptureActionSchema = z.enum([
   'refreshLocators',
   'inspect',
   'click',
+  /** Quick add: *Set value…* (M12a-2). */
+  'setValue',
+  /** Quick add: *Click* (M12a-2). */
+  'clickElement',
 ]);
 export type CaptureAction = z.infer<typeof CaptureActionSchema>;
 /** Right-click menu actions. */
 export type MenuAction = Exclude<CaptureAction, 'click'>;
 
+/** Menu actions that open the Quick add popover in the page instead of the step card. */
+export const QUICK_ACTIONS: readonly CaptureAction[] = ['setValue', 'addAssertion', 'clickElement'];
+export const isQuickAction = (a: CaptureAction): boolean => QUICK_ACTIONS.includes(a);
+
+/** Interactions the Quick add popover offers. */
+export const QuickInteractionSchema = z.enum(['set', 'select', 'assert', 'click']);
+export type QuickInteraction = z.infer<typeof QuickInteractionSchema>;
+
+/** What the host sends to the page to open the Quick add popover next to the captured element. */
+export interface QuickAddOffer {
+  /** Answer id: the popover sends it back with the user's choice. */
+  id: string;
+  /** `Last Name`, `Save`… */
+  title: string;
+  interactions: QuickInteraction[];
+  interaction: QuickInteraction;
+  /** Input shown for a value: picklist → list, boolean → checkbox, date → date, else text. */
+  input: 'text' | 'picklist' | 'boolean' | 'date' | 'number';
+  /** Picklist labels (empty for other inputs). */
+  options: string[];
+  /** Value to start from: the drafted value, or the current value for an assert. */
+  value: string;
+  /** Current value of the element when it was captured (Assert value… starts from it). */
+  current: string;
+}
+
+/** The popover's answer, through the `__saralQuickAdd` binding. */
+export const QuickAddRequestSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  interaction: QuickInteractionSchema,
+  value: z.string().max(10_000),
+  /** *More options*: open the step in the step card instead of saving it. */
+  more: z.boolean(),
+});
+export type QuickAddRequest = z.infer<typeof QuickAddRequestSchema>;
+
+/** What the page shows after a Quick add: passed (true), failed (false) or nothing run (null). */
+export interface QuickAddAnswer {
+  ok: boolean | null;
+  message: string;
+}
+
+/** One Recording marker: the element's locator is resolved by the host. */
+export interface MarkerInfo {
+  n: number;
+  title: string;
+  /** Flash a check mark (passed) or a cross (failed) on this marker. */
+  flash?: 'ok' | 'fail';
+}
+
 /** Recorder switches, read by every new document through the `__saralState` binding. */
 export interface RecorderState {
   enabled: boolean;
   recordClicks: boolean;
+  /** The Engine is running steps in this browser (its clicks do not close the Recorder's UI). */
+  driving?: boolean;
 }
 
 const AncestorSchema = z.strictObject({

@@ -8,7 +8,7 @@ import { defineConfig } from '@playwright/test';
  * - `local`: specs that open no browser on the org (metadata over the API only). They run in parallel.
  * Add a new spec to `LOCAL` only when it opens no browser on the org.
  */
-const LOCAL = ['e2e/m3-metadata.spec.ts'];
+const LOCAL = ['e2e/m3-metadata.spec.ts', 'e2e/m12a2-recorder-layout.spec.ts'];
 
 export default defineConfig({
   testDir: '.',

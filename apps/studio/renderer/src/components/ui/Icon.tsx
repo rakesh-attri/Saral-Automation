@@ -4,8 +4,21 @@
  * that holds one keeps its own text or aria-label.
  */
 import {
+  Box,
   Bug,
+  Calendar,
+  Check,
   Clock,
+  Ellipsis,
+  GripHorizontal,
+  Hash,
+  List,
+  ListChecks,
+  Paperclip,
+  Pause,
+  Search,
+  ToggleLeft,
+  Type,
   Crosshair,
   FilePlus,
   History,
@@ -36,6 +49,19 @@ const ICONS = {
   themeLight: Sun,
   themeDark: Moon,
   themeSystem: Monitor,
+  more: Ellipsis,
+  pause: Pause,
+  grip: GripHorizontal,
+  check: Check,
+  fieldText: Type,
+  fieldPicklist: List,
+  fieldNumber: Hash,
+  fieldBoolean: ToggleLeft,
+  fieldDate: Calendar,
+  fieldLookup: Search,
+  fieldList: ListChecks,
+  fieldFile: Paperclip,
+  element: Box,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
@@ -54,4 +80,17 @@ export const SECTION_ICONS = {
   action: 'action',
   timing: 'waits',
   behaviour: 'options',
+} as const satisfies Record<string, IconName>;
+
+/** Icon for a field by its value type (step card title). */
+export const FIELD_TYPE_ICONS = {
+  text: 'fieldText',
+  picklist: 'fieldPicklist',
+  number: 'fieldNumber',
+  boolean: 'fieldBoolean',
+  date: 'fieldDate',
+  lookup: 'fieldLookup',
+  list: 'fieldList',
+  file: 'fieldFile',
+  index: 'fieldNumber',
 } as const satisfies Record<string, IconName>;

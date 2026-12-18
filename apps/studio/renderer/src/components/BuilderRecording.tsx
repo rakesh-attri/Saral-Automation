@@ -18,6 +18,8 @@ interface Props {
   onDismissProposal: (id: string) => void;
   onDismissOffer: (stepId: string) => void;
   onAdded: (test: TestCase, stepId: string) => void;
+  /** Show the *Record clicks* switch (the Docked Recorder has it in its More menu). */
+  showRecordClicks?: boolean;
 }
 
 /** Most proposals kept in the panel; older unanswered ones drop off. */
@@ -37,20 +39,24 @@ export function BuilderRecording(p: Props) {
       setError(String((e as Error).message ?? e));
     }
   };
+  const show = p.showRecordClicks ?? true;
+  if (!show && !p.proposals.length && !p.offers.length && !error) return null;
   return (
     <div className="builder-recording">
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={p.builder.recordClicks}
-          onChange={(e) =>
-            void run(async () =>
-              p.onBuilder(await window.saral.builderSetRecordClicks(e.target.checked)),
-            )
-          }
-        />{' '}
-        Record clicks
-      </label>
+      {show && (
+        <label className="check" title="Also record left-clicks on buttons as steps">
+          <input
+            type="checkbox"
+            checked={p.builder.recordClicks}
+            onChange={(e) =>
+              void run(async () =>
+                p.onBuilder(await window.saral.builderSetRecordClicks(e.target.checked)),
+              )
+            }
+          />{' '}
+          Record clicks
+        </label>
+      )}
       {p.proposals.map((pr) => (
         <ProposalCard
           key={pr.id}

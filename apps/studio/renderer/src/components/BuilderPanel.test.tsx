@@ -74,62 +74,178 @@ beforeEach(() => {
       .fn()
       .mockResolvedValue({ strategy: 'selectionName', count: 1, message: 'Resolved ✓ 1 match' }),
     builderRefreshLocators: vi.fn().mockResolvedValue([]),
+    metadataPicklists: vi.fn().mockResolvedValue([]),
   } as unknown as SaralBridge;
 });
 
-describe('BuilderPanel', () => {
-  it('shows the five sections for a draft and Add & Run on Enter', async () => {
+const panel = (over: Partial<Parameters<typeof BuilderPanel>[0]> = {}) => (
+  <BuilderPanel
+    builder={builder}
+    draft={draft}
+    selectedStepId={null}
+    onAdded={() => undefined}
+    onClose={() => undefined}
+    {...over}
+  />
+);
+
+describe('BuilderPanel · step card (M12a-2)', () => {
+  it('shows the field, the action buttons and the picklist value up front; Enter = Save & Run', async () => {
     const onAdded = vi.fn();
-    render(
-      <BuilderPanel
-        builder={builder}
-        draft={draft}
-        selectedStepId="s_7f2b"
-        onAdded={onAdded}
-        onClose={() => undefined}
-      />,
+    render(panel({ selectedStepId: 's_7f2b', onAdded }));
+    expect(screen.getByRole('heading', { name: 'Lead · Status' })).toBeInTheDocument();
+    expect(screen.getByText('Picklist · required')).toBeInTheDocument();
+    const action = screen.getByRole('radiogroup', { name: 'Action' });
+    expect(within(action).getByRole('radio', { name: 'Set' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(
+      within(action)
+        .getAllByRole('radio')
+        .map((b) => b.textContent),
+    ).toEqual(['Set', 'Assert', 'Click', 'Clear']);
+    // The rest of the actions are under More; buttons-only actions are not offered.
+    const more = screen.getByLabelText('More actions');
+    expect(within(more).getByRole('option', { name: 'Select by position' })).toBeInTheDocument();
+    expect(within(more).queryByRole('option', { name: 'Click and confirm' })).toBeNull();
+
+    // The five sections are still there, under Advanced (collapsed, with a summary).
+    const advanced = screen.getByText('Advanced').closest('details') as HTMLDetailsElement;
+    expect(advanced.open).toBe(false);
+    expect(screen.getByLabelText('Advanced summary')).toHaveTextContent(
+      'Lead · New · auto waits · stop on error',
     );
     for (const [id, title] of SECTIONS)
       expect(
-        screen.getByTestId(`recorder-section-${id}`).querySelector(':scope > summary'),
+        within(advanced).getByTestId(`recorder-section-${id}`).querySelector(':scope > summary'),
       ).toHaveTextContent(title);
-    expect(screen.getByText(/Lead · New/)).toBeInTheDocument();
     expect(screen.getByLabelText('Sub-context')).toHaveTextContent('Modal: New Lead');
+    expect(screen.getByLabelText('Start a new page section')).not.toBeChecked();
     await screen.findByRole('option', { name: 'Company (Company)' });
-    const interaction = screen.getByLabelText('Interaction');
-    expect(interaction).toHaveDisplayValue('Set');
-    expect(screen.getByRole('option', { name: 'Select by position' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Click and confirm' })).toBeNull();
-    expect(screen.getByLabelText('Field metadata')).toHaveTextContent('required');
 
-    const value = screen.getByDisplayValue('Open - Not Contacted');
-    fireEvent.change(value, { target: { value: '{status}' } });
+    // Picklist: a list of the values, the variable input one click away.
+    const value = screen.getByRole('combobox', { name: 'Value' });
+    expect(value).toHaveValue('Open - Not Contacted');
+    fireEvent.change(value, { target: { value: 'Working - Contacted' } });
     fireEvent.submit(value.closest('form') as HTMLFormElement);
     await waitFor(() => expect(add).toHaveBeenCalledOnce());
     expect(add.mock.calls[0]?.[0]).toMatchObject({
       run: true,
       selectedId: 's_7f2b',
-      step: { interaction: 'set', value: { type: 'picklist', expr: '{status}' } },
+      step: { interaction: 'set', value: { type: 'picklist', expr: 'Working - Contacted' } },
     });
     expect(await screen.findByRole('status')).toHaveTextContent('selectionName');
     expect(onAdded).toHaveBeenCalledWith(expect.anything(), 's_1234');
+    // After saving, the card closes.
+    expect(screen.queryByRole('form', { name: 'New step' })).toBeNull();
+    expect(screen.getByText('Record a step')).toBeInTheDocument();
   });
 
-  it('Add saves without running; Test locator reports the match', async () => {
-    render(
-      <BuilderPanel
-        builder={builder}
-        draft={draft}
-        selectedStepId={null}
-        onAdded={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
+  it('Use a variable switches the picklist to the expression input', async () => {
+    render(panel());
+    fireEvent.click(screen.getByRole('button', { name: 'Use a variable' }));
+    const value = screen.getByLabelText('Value', { selector: 'input' });
+    fireEvent.change(value, { target: { value: '{status}' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save step' }));
+    await waitFor(() => expect(add).toHaveBeenCalledOnce());
+    expect(add.mock.calls[0]?.[0]).toMatchObject({
+      run: false,
+      step: { value: { type: 'picklist', expr: '{status}' } },
+    });
+  });
+
+  it('Save step saves without running; Test locator reports the match; Cancel closes', async () => {
+    render(panel());
     fireEvent.click(screen.getByRole('button', { name: 'Test locator' }));
     expect(await screen.findByRole('status')).toHaveTextContent('1 match');
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'New step' })).toBeNull();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('Assert: check, expected value and Use current value up front; Ignore case under Advanced', async () => {
+    const read = vi.fn().mockResolvedValue('Working - Contacted');
+    Object.assign(window.saral, { builderReadValue: read });
+    const { unmount } = render(
+      panel({ draft: { ...draft, interaction: 'assert', action: 'addAssertion' } }),
+    );
+    expect(
+      within(screen.getByRole('radiogroup', { name: 'Action' })).getByRole('radio', {
+        name: 'Assert',
+      }),
+    ).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByLabelText('Check')).toHaveDisplayValue('equals');
+    expect(screen.getByLabelText('Expected', { selector: 'input' })).toHaveValue(
+      'Open - Not Contacted',
+    );
+    expect(screen.getByLabelText('Current value')).toHaveTextContent(
+      'On page now: Open - Not Contacted',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use current value' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Expected', { selector: 'input' })).toHaveValue(
+        'Working - Contacted',
+      ),
+    );
+    expect(read).toHaveBeenCalledWith(draft.target, draft.pageContext, null);
+    fireEvent.click(screen.getByLabelText('Ignore case'));
+    expect(screen.queryByLabelText('Number locale')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save step' }));
     await waitFor(() => expect(add).toHaveBeenCalledOnce());
-    expect(add.mock.calls[0]?.[0]).toMatchObject({ run: false });
+    expect(add.mock.calls[0]?.[0].step.assertion).toMatchObject({
+      op: 'equals',
+      expected: 'Working - Contacted',
+      ignoreCase: true,
+    });
+    unmount();
+
+    render(panel({ draft: { ...draft, interaction: 'assert', action: 'addAssertion' } }));
+    fireEvent.change(screen.getByLabelText('Check'), { target: { value: 'greaterOrEqual' } });
+    expect(screen.getByLabelText('Check')).toHaveDisplayValue('is at least');
+    expect(screen.queryByLabelText('Ignore case')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Number locale'), { target: { value: 'de-DE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save step' }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
+    expect(add.mock.calls[1]?.[0].step.assertion).toMatchObject({
+      op: 'greaterOrEqual',
+      locale: 'de-DE',
+    });
+  });
+
+  it('Set on a boolean field is a switch; a date field has a date picker and Today', () => {
+    const { unmount } = render(
+      panel({
+        draft: {
+          ...draft,
+          target: { kind: 'sfField', object: 'Lead', field: 'DoNotCall', section: null },
+          field: field('DoNotCall', 'Do Not Call', 'Boolean'),
+          valueType: 'boolean',
+          picklistValues: [],
+          value: 'false',
+        },
+      }),
+    );
+    const sw = screen.getByRole('switch', { name: 'Value' });
+    expect(sw).not.toBeChecked();
+    fireEvent.click(sw);
+    expect(sw).toBeChecked();
+    unmount();
+    render(
+      panel({
+        draft: {
+          ...draft,
+          target: { kind: 'sfField', object: 'Lead', field: 'Due__c', section: null },
+          field: field('Due__c', 'Due', 'Date'),
+          valueType: 'date',
+          picklistValues: [],
+          value: null,
+        },
+      }),
+    );
+    expect(screen.getByLabelText('Value')).toHaveAttribute('type', 'date');
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(screen.getByLabelText('Value', { selector: 'input' })).toHaveValue('{TODAY}');
   });
 
   it('saves an unknown element to a page object, then targets it, and shows the idle hint', async () => {
@@ -143,9 +259,8 @@ describe('BuilderPanel', () => {
       addPoElement: addEl,
     });
     const { rerender } = render(
-      <BuilderPanel
-        builder={builder}
-        draft={{
+      panel({
+        draft: {
           ...draft,
           pageContext: { kind: 'vf', page: 'Invoices', recordType: null },
           target: { kind: 'unknown', description: 'input "Ref"' },
@@ -155,13 +270,10 @@ describe('BuilderPanel', () => {
             { kind: 'id', value: 'ref' },
           ],
           poName: 'ref',
-        }}
-        selectedStepId={null}
-        onAdded={() => undefined}
-        onClose={() => undefined}
-      />,
+        },
+      }),
     );
-    expect(screen.getByRole('button', { name: 'Add & Run' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save & Run' })).toBeDisabled();
     expect(screen.getByLabelText('Page object path')).toHaveValue('pageobjects/Invoices.po.yaml');
     await waitFor(() => expect(screen.getByLabelText('Locator 2 matches')).toHaveTextContent('1'));
     expect(counts).toHaveBeenCalledWith(
@@ -172,29 +284,23 @@ describe('BuilderPanel', () => {
       null,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save to page object' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add & Run' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save & Run' })).toBeEnabled());
     expect(addEl).toHaveBeenCalledWith(
       builder.root,
       'pageobjects/Invoices.po.yaml',
       expect.objectContaining({ name: 'ref', valueType: 'text' }),
       null,
     );
-    expect(screen.getByText(/Page object/)).toBeInTheDocument();
-    rerender(
-      <BuilderPanel
-        key="idle"
-        builder={builder}
-        draft={null}
-        selectedStepId={null}
-        onAdded={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    expect(screen.getByText(/Right-click an element/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Page object element · pageobjects\/Invoices\.po\.yaml/),
+    ).toBeInTheDocument();
+    rerender(panel({ draft: null, key: 'idle' } as never));
+    expect(screen.getByText(/Right-click a field in the browser/)).toBeInTheDocument();
+    expect(screen.getByText(/Saral Recorder is running on/)).toBeInTheDocument();
   });
 });
 
-describe('BuilderPanel · Re-run Step and assert modifiers', () => {
+describe('BuilderPanel · Re-run Step', () => {
   const existing = {
     stepId: 's_9a1c',
     pageContext: draft.pageContext,
@@ -223,26 +329,25 @@ describe('BuilderPanel · Re-run Step and assert modifiers', () => {
           recordTypeId: '012000000000000AAA',
           defaultValue: null,
           controllerValues: {},
-          values: [{ value: 'Working', label: 'Working - Contacted', validFor: [] }],
+          values: [
+            { value: 'Open', label: 'Open - Not Contacted', validFor: [] },
+            { value: 'Working', label: 'Working - Contacted', validFor: [] },
+          ],
         },
       ]),
     } as unknown as SaralBridge;
     const cancel = vi.fn();
-    render(
-      <BuilderPanel
-        builder={builder}
-        draft={null}
-        existing={existing}
-        onCancelExisting={cancel}
-        selectedStepId={null}
-        onAdded={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
+    const props = {
+      draft: null,
+      existing,
+      onCancelExisting: cancel,
+    };
+    const { unmount } = render(panel(props));
     expect(screen.getByRole('form', { name: 'Re-run Step' })).toBeInTheDocument();
     expect(screen.queryByTestId('recorder-section-location')).toBeNull();
     expect(screen.getByRole('button', { name: 'Save & Run' })).toBeInTheDocument();
-    const value = screen.getByDisplayValue('Open - Not Contacted');
+    await screen.findByRole('option', { name: 'Working - Contacted' });
+    const value = screen.getByRole('combobox', { name: 'Value' });
     fireEvent.change(value, { target: { value: 'Working - Contacted' } });
     fireEvent.submit(value.closest('form') as HTMLFormElement);
     await waitFor(() => expect(rerun).toHaveBeenCalledOnce());
@@ -253,38 +358,20 @@ describe('BuilderPanel · Re-run Step and assert modifiers', () => {
     });
     expect(add).not.toHaveBeenCalled();
     expect(await screen.findByRole('status')).toHaveTextContent('Done');
+    expect(screen.queryByRole('form', { name: 'Re-run Step' })).toBeNull();
+    unmount();
+
+    render(panel(props));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(rerun).toHaveBeenCalledTimes(2));
     expect(rerun.mock.calls[1]?.[0]).toMatchObject({ run: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(cancel).toHaveBeenCalledOnce();
   });
 
-  it('Action section: Ignore case for text checks, Number locale for compare operators', async () => {
-    render(
-      <BuilderPanel
-        builder={builder}
-        draft={{ ...draft, interaction: 'assert', action: 'addAssertion' }}
-        selectedStepId={null}
-        onAdded={() => undefined}
-        onClose={() => undefined}
-      />,
-    );
-    fireEvent.click(screen.getByLabelText('Ignore case'));
-    expect(screen.queryByLabelText('Number locale')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(add).toHaveBeenCalledOnce());
-    expect(add.mock.calls[0]?.[0].step.assertion).toMatchObject({ op: 'equals', ignoreCase: true });
-
-    fireEvent.change(screen.getByLabelText('Assertion'), { target: { value: 'greaterOrEqual' } });
-    expect(screen.queryByLabelText('Ignore case')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Number locale'), { target: { value: 'de-DE' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
-    expect(add.mock.calls[1]?.[0].step.assertion).toMatchObject({
-      op: 'greaterOrEqual',
-      locale: 'de-DE',
-    });
+  it('Cancel leaves the step as it is', () => {
+    const cancel = vi.fn();
+    render(panel({ draft: null, existing, onCancelExisting: cancel }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });
 

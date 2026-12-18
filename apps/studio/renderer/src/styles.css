@@ -1114,39 +1114,399 @@ input[type='radio'] {
   display: block;
   color: var(--saral-ink);
 }
+/* Docked Recorder (M13a; layout M12a-2): header / tree / grip / step card / status line.
+   The tree pane and the step card scroll on their own (siblings, never nested). */
 .recorder-window {
   display: flex;
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
   background: var(--saral-surface);
+  container-type: inline-size;
+  container-name: recorder;
+  position: relative;
 }
 .recorder-window-header {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--saral-space-2);
   align-items: center;
+  min-width: 0;
   padding: var(--saral-space-2);
   border-bottom: 1px solid var(--saral-border);
 }
-.recorder-window > p {
-  margin: 4px var(--saral-space-2);
+.recorder-window-header > strong {
+  min-width: 0;
+  color: var(--saral-ink);
+}
+.ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recorder-window-header .spacer {
+  flex: 1;
+}
+.recorder-window-header button {
+  flex: none;
+  display: inline-flex;
+  gap: var(--saral-space-1);
+  align-items: center;
+}
+.rec-pill {
+  border-radius: var(--saral-radius-pill);
+  padding: 1px var(--saral-space-2);
+  font-size: var(--saral-text-xs);
+  background: var(--saral-danger-soft);
+  color: var(--saral-danger);
+  border: 1px solid transparent;
+}
+.rec-pill[aria-pressed='true'],
+.rec-pill.paused {
+  background: var(--saral-warning-soft);
+  color: var(--saral-warning);
+  border-color: transparent;
 }
 .recorder-window-body {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  min-width: 0;
 }
 .recorder-window-tree {
-  max-height: 45vh;
+  flex: none;
+  min-height: 0;
   overflow: auto;
+  padding: 0 var(--saral-space-2);
+}
+.recorder-window .test-viewer.compact .editor-split {
+  display: block;
+}
+.recorder-window .test-viewer.compact .tree-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: var(--saral-space-1) 0;
+  background: var(--saral-surface);
+}
+.recorder-window .test-viewer.compact .tree-toolbar button {
+  padding: 1px var(--saral-space-2);
+  font-size: var(--saral-text-xs);
+  min-height: 0;
+}
+.recorder-grip {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  height: 10px;
+  align-items: center;
+  cursor: row-resize;
+  color: var(--saral-text-muted);
+  border-top: 1px solid var(--saral-border);
   border-bottom: 1px solid var(--saral-border);
+  background: var(--saral-surface-sunken);
+  touch-action: none;
+}
+.recorder-grip:focus-visible {
+  outline: 2px solid var(--saral-focus);
+  outline-offset: -2px;
 }
 .recorder-window .builder-panel {
+  flex: 1;
+  min-height: 0;
   width: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-left: none;
+  box-shadow: none;
+  padding: 0;
+}
+.recorder-window .builder-recording {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+}
+.recorder-statusbar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: var(--saral-space-1) var(--saral-space-2);
+  border-top: 1px solid var(--saral-border);
+  background: var(--saral-surface-sunken);
+  font-size: var(--saral-text-xs);
+}
+.recorder-statusbar p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@keyframes saral-step-flash {
+  0% {
+    background: var(--saral-accent-soft);
+    box-shadow: inset 3px 0 0 var(--saral-accent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* More menu */
+.menu-anchor {
+  position: relative;
+  flex: none;
+}
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2em;
+}
+.popup-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 15rem;
+  max-width: calc(100vw - 16px);
+  padding: var(--saral-space-1) 0;
+  background: var(--saral-surface);
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-md);
+  box-shadow: var(--saral-shadow-2);
+}
+.popup-menu button {
+  display: flex;
+  gap: var(--saral-space-2);
+  align-items: center;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  padding: var(--saral-space-1) var(--saral-space-3);
+}
+.popup-menu button:focus-visible {
+  outline: 2px solid var(--saral-focus);
+  outline-offset: -2px;
+}
+.popup-menu hr {
+  border: none;
+  border-top: 1px solid var(--saral-border);
+  margin: var(--saral-space-1) 0;
+}
+.menu-check {
+  display: inline-flex;
+  width: 14px;
+}
+
+/* Variables / Status history over the step card */
+.recorder-overlay {
+  position: absolute;
+  inset: 48px var(--saral-space-2) var(--saral-space-2);
+  z-index: 15;
+  overflow: auto;
+  padding: var(--saral-space-2) var(--saral-space-3);
+  background: var(--saral-surface);
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-lg);
+  box-shadow: var(--saral-shadow-3);
+}
+.recorder-overlay-head {
+  display: flex;
+  align-items: center;
+  gap: var(--saral-space-2);
+}
+.recorder-overlay-head .spacer {
+  flex: 1;
+}
+
+/* Step card (M12a-2) */
+.builder-panel .ellipsis {
+  min-width: 0;
+}
+.step-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.step-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--saral-space-3);
+}
+.builder-panel .builder-footer {
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: var(--saral-space-2) var(--saral-space-3);
+  border-top: 1px solid var(--saral-border);
+  background: var(--saral-surface);
+  position: sticky;
+  bottom: 0;
+}
+.recorder-status {
+  flex: none;
+  margin: 0;
+  padding: var(--saral-space-1) var(--saral-space-3);
+  font-size: var(--saral-text-xs);
+  overflow-wrap: anywhere;
+}
+.step-title {
+  display: flex;
+  gap: var(--saral-space-2);
+  align-items: flex-start;
+  color: var(--saral-ink);
+  margin-bottom: var(--saral-space-2);
+}
+.step-title h3 {
+  margin: 0;
+  font-size: var(--saral-text-md);
+  line-height: var(--saral-leading-md);
+  overflow-wrap: anywhere;
+}
+.step-title p {
+  margin: 0;
+}
+.action-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--saral-space-2);
+  align-items: center;
+  margin-bottom: var(--saral-space-3);
+}
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--saral-border-input);
+  border-radius: var(--saral-radius-md);
+  overflow: hidden;
+}
+.segmented button {
+  border: none;
+  border-radius: 0;
+  border-right: 1px solid var(--saral-border);
+  padding: var(--saral-space-1) var(--saral-space-3);
+  background: var(--saral-surface);
+}
+.segmented button:last-child {
+  border-right: none;
+}
+.segmented button[aria-checked='true'] {
+  background: var(--saral-ink);
+  color: var(--saral-on-ink);
+}
+.segmented button:focus-visible {
+  outline: 2px solid var(--saral-focus);
+  outline-offset: -2px;
+}
+.action-picker select.active {
+  border-color: var(--saral-ink);
+  color: var(--saral-ink);
+  font-weight: 600;
+}
+.value-input,
+.assert-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-1);
+  margin-bottom: var(--saral-space-3);
+}
+.value-input input:not([type='checkbox']),
+.value-input select,
+.assert-editor .value-editor input {
+  font-size: var(--saral-text-md);
+  padding: var(--saral-space-2);
+  width: 100%;
+  box-sizing: border-box;
+}
+.value-input .hint,
+.current-row .hint {
+  margin: 0;
+  color: var(--saral-text-muted);
+  font-size: var(--saral-text-xs);
+}
+.value-input button.link {
+  align-self: flex-start;
+  color: var(--saral-link);
+  font-size: var(--saral-text-xs);
+}
+.date-row {
+  display: flex;
+  gap: var(--saral-space-2);
+  align-items: flex-end;
+}
+.date-row label {
+  flex: 1;
+}
+.current-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--saral-space-2);
+  align-items: center;
+}
+.check.toggle {
+  font-size: var(--saral-text-md);
+}
+details.advanced {
+  margin-top: var(--saral-space-2);
+  border-top: 1px solid var(--saral-border);
+}
+details.advanced > summary {
+  cursor: pointer;
+  padding: var(--saral-space-2) 0;
+  color: var(--saral-ink);
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+details.advanced > summary span {
+  font-weight: 400;
+}
+.recorder-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-2);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--saral-space-4);
+  color: var(--saral-text-muted);
+}
+.recorder-empty strong {
+  color: var(--saral-ink);
+}
+.recorder-empty p {
+  margin: 0;
+  max-width: 22rem;
+}
+
+/* Narrow docked widths (360–479 px): tighter header and card. */
+@container recorder (max-width: 479px) {
+  .recorder-window-header {
+    gap: var(--saral-space-1);
+    padding: var(--saral-space-1) var(--saral-space-2);
+  }
+  .recorder-window-header .logo-mark {
+    display: none;
+  }
+  .step-card-body {
+    padding: var(--saral-space-2);
+  }
+  .segmented button {
+    padding: var(--saral-space-1) var(--saral-space-2);
+  }
+  .builder-panel .builder-footer {
+    padding: var(--saral-space-2);
+  }
 }
 .row.run-passed {
   box-shadow: inset 3px 0 0 var(--saral-success);

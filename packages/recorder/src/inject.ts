@@ -6,6 +6,8 @@ import { aimMismatch, type AimCheck } from './aim';
 export interface RecorderMenuItem {
   action: string;
   label: string;
+  /** Tooltip. */
+  tip: string;
 }
 
 /**
@@ -31,27 +33,67 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   const GLOBAL_NAV =
     'one-app-nav-bar, .slds-context-bar, one-app-launcher-header, one-appnav, .oneGlobalNav, .slds-global-header, one-utility-bar';
   const FOOTER = '.modal-footer, footer, .slds-modal__footer, .forceModalActionContainer';
-  const MENU: RecorderMenuItem[] = [
-    { action: 'addStep', label: 'Add to test' },
-    { action: 'addAssertion', label: 'Add assertion' },
-    { action: 'checkLayout', label: 'Check page layout' },
-    { action: 'refreshLocators', label: 'Refresh locators' },
-    { action: 'inspect', label: 'Inspect' },
+  const MENU: (RecorderMenuItem | null)[] = [
+    { action: 'setValue', label: 'Set value…', tip: 'Record a step that fills in this field' },
+    {
+      action: 'addAssertion',
+      label: 'Assert value…',
+      tip: 'Record a check of the value this field shows now',
+    },
+    { action: 'clickElement', label: 'Click', tip: 'Record a click on this element' },
+    null,
+    {
+      action: 'addStep',
+      label: 'Open in Recorder',
+      tip: 'Open this element in the Saral Recorder with every option',
+    },
+    {
+      action: 'checkLayout',
+      label: 'Check page layout',
+      tip: 'Add a step that checks this page against its layout',
+    },
+    { action: 'refreshLocators', label: 'Refresh locators', tip: 'Find this element again' },
+    { action: 'inspect', label: 'Inspect', tip: 'Log what was captured to the console' },
   ];
+  const QUICK = ['setValue', 'addAssertion', 'clickElement'];
+  const ACTION_WORD: Record<string, string> = {
+    set: 'Set',
+    select: 'Select',
+    assert: 'Assert',
+    click: 'Click',
+  };
 
   /* eslint-disable @typescript-eslint/no-explicit-any -- DOM nodes, see above */
   let enabled = true;
   let recordClicks = false;
+  /**
+   * The Engine is running a step in this browser: its clicks are real input events (a picklist
+   * set clicks the combobox, then an option), so they must not close the Quick add popover or
+   * the menu as if the user clicked elsewhere.
+   */
+  let driving = false;
   let host: any = null;
   let box: any = null;
   let menu: any = null;
   let warnEl: any = null;
   let warnTimer: any = null;
   let menuTarget: any = null;
+  /** Element of the last menu pick: the capture badge goes there. */
+  let menuTargetLast: any = null;
   /** Field label of `menuTarget` when it was right-clicked, re-checked when a menu item is picked. */
   let menuTargetField: string | null = null;
   /** Element highlighted by the last hover: what the user (or a test) aimed at. */
   let hovered: any = null;
+  /** Capture badge, Quick add popover, result chip and Recording markers (M12a-2). */
+  let badgeEl: any = null;
+  let badgeTarget: any = null;
+  let badgeTimer: any = null;
+  let pop: any = null;
+  let popTarget: any = null;
+  let chipEl: any = null;
+  let chipTimer: any = null;
+  let marks: { el: any; node: any }[] = [];
+  let placeTimer: any = null;
 
   const parentOf = (el: any): any => {
     if (el.parentElement) return el.parentElement;
@@ -257,6 +299,288 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   const hideWarn = () => {
     if (warnEl) warnEl.style.display = 'none';
   };
+  /** Where the anchored UI goes: below the element, kept inside the viewport. */
+  const placeNear = (node: any, el: any, w: number, h: number, above = false) => {
+    const r = el.getBoundingClientRect();
+    const left = Math.max(4, Math.min(r.left, g.innerWidth - w - 4));
+    let top = above ? r.top - h - 4 : r.bottom + 6;
+    if (!above && top + h > g.innerHeight - 4) top = Math.max(4, r.top - h - 6);
+    if (above && top < 4) top = r.bottom + 4;
+    node.style.left = `${left}px`;
+    node.style.top = `${top}px`;
+  };
+  /** Re-places the badge, popover and markers (the page scrolls and Lightning re-renders). */
+  const place = () => {
+    if (badgeEl && badgeEl.style.display === 'block') {
+      if (!badgeTarget || !badgeTarget.isConnected) hideBadge();
+      else {
+        const r = badgeTarget.getBoundingClientRect();
+        const ring = badgeEl.parentNode.querySelector('.badge-ring');
+        Object.assign(ring.style, {
+          display: 'block',
+          left: `${r.left - 3}px`,
+          top: `${r.top - 3}px`,
+          width: `${r.width}px`,
+          height: `${r.height}px`,
+        });
+        placeNear(badgeEl, badgeTarget, badgeEl.offsetWidth || 120, 20, true);
+      }
+    }
+    // Lightning redraws fields (picklists after a change): the popover stays where it was.
+    if (pop && pop.style.display === 'block' && popTarget && popTarget.isConnected)
+      placeNear(pop, popTarget, 280, pop.offsetHeight || 160);
+    marks = marks.filter((m) => {
+      if (!m.el.isConnected) {
+        m.node.remove();
+        return false;
+      }
+      const r = m.el.getBoundingClientRect();
+      const hidden = r.width === 0 && r.height === 0;
+      m.node.style.display = hidden ? 'none' : 'block';
+      m.node.style.left = `${Math.max(0, r.left - 10)}px`;
+      m.node.style.top = `${Math.max(0, r.top - 8)}px`;
+      return true;
+    });
+    const anchored =
+      marks.length > 0 ||
+      (badgeEl && badgeEl.style.display === 'block') ||
+      (pop && pop.style.display === 'block');
+    if (anchored && !placeTimer) placeTimer = g.setInterval(place, 250);
+    if (!anchored && placeTimer) {
+      g.clearInterval(placeTimer);
+      placeTimer = null;
+    }
+  };
+  const hideBadge = () => {
+    if (!badgeEl) return;
+    badgeEl.style.display = 'none';
+    const ring = badgeEl.parentNode && badgeEl.parentNode.querySelector('.badge-ring');
+    if (ring) ring.style.display = 'none';
+    badgeTarget = null;
+  };
+  /** Capture badge: what was captured (`Last Name · Set`) on the right-clicked element. */
+  const showBadge = (el: any, text: string) => {
+    ensureUi();
+    if (!badgeEl || !el) return;
+    badgeTarget = el;
+    badgeEl.textContent = text;
+    badgeEl.style.display = 'block';
+    if (badgeTimer) g.clearTimeout(badgeTimer);
+    badgeTimer = g.setTimeout(hideBadge, 6000);
+    place();
+  };
+  /** Result chip near the element (or the top right corner) for a few seconds. */
+  const showChip = (el: any, text: string, kind: 'ok' | 'fail' | 'info', autoHide = true) => {
+    ensureUi();
+    if (!chipEl) return;
+    chipEl.textContent = `${kind === 'ok' ? '✓ ' : kind === 'fail' ? '✗ ' : ''}${text}`.slice(
+      0,
+      300,
+    );
+    chipEl.className = `chip ${kind}`;
+    chipEl.style.display = 'block';
+    if (el && el.isConnected) placeNear(chipEl, el, chipEl.offsetWidth || 200, 26, true);
+    else {
+      chipEl.style.left = `${Math.max(4, g.innerWidth - 340)}px`;
+      chipEl.style.top = '12px';
+    }
+    if (chipTimer) g.clearTimeout(chipTimer);
+    chipTimer = autoHide
+      ? g.setTimeout(() => {
+          if (chipEl) chipEl.style.display = 'none';
+        }, 4000)
+      : null;
+  };
+  const hidePop = () => {
+    if (!pop) return;
+    pop.style.display = 'none';
+    pop.textContent = '';
+    popTarget = null;
+    place();
+  };
+  /** Quick add, step 1: the popover opens at once while the host reads the field. */
+  const openPop = (el: any, what: string) => {
+    ensureUi();
+    if (!pop) return;
+    popTarget = el;
+    pop.textContent = '';
+    const t = doc.createElement('p');
+    t.className = 't';
+    t.textContent = `${what}: reading the field…`;
+    pop.appendChild(t);
+    pop.style.display = 'block';
+    place();
+  };
+  /** Quick add, step 2: the host's offer (field title, actions, value input). */
+  // `offer` is a QuickAddOffer (capture.ts), typed loosely like the rest of this file.
+  const fillPop = (offer: any) => {
+    ensureUi();
+    // Closed meanwhile (Esc, a click elsewhere): the offer is not shown.
+    if (!pop || !popTarget) return;
+    let interaction: string = offer.interaction;
+    pop.textContent = '';
+    const title = doc.createElement('p');
+    title.className = 't';
+    title.textContent = offer.title;
+    pop.appendChild(title);
+    const chips = doc.createElement('div');
+    chips.className = 'chips';
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', 'Action');
+    pop.appendChild(chips);
+    const slot = doc.createElement('div');
+    pop.appendChild(slot);
+    const msg = doc.createElement('p');
+    msg.className = 'msg';
+    msg.setAttribute('role', 'status');
+    let input: any = null;
+    const valueOfInput = (): string =>
+      !input ? '' : input.type === 'checkbox' ? String(!!input.checked) : String(input.value);
+    const drawInput = () => {
+      slot.textContent = '';
+      input = null;
+      if (interaction === 'click') {
+        const h = doc.createElement('p');
+        h.className = 'hint';
+        h.textContent = 'Save & Run clicks it now and records the step.';
+        slot.appendChild(h);
+        return;
+      }
+      const start = interaction === 'assert' ? offer.current : offer.value;
+      const label = interaction === 'assert' ? 'Expected value' : 'Value';
+      if (offer.input === 'picklist' && offer.options.length && interaction !== 'assert') {
+        input = doc.createElement('select');
+        for (const o of ['', ...offer.options]) {
+          const opt = doc.createElement('option');
+          opt.value = o;
+          opt.textContent = o || '--None--';
+          input.appendChild(opt);
+        }
+        input.value = offer.options.includes(start) ? start : '';
+      } else if (offer.input === 'boolean') {
+        const wrap = doc.createElement('label');
+        wrap.className = 'cb';
+        input = doc.createElement('input');
+        input.type = 'checkbox';
+        input.checked = start === 'true';
+        wrap.appendChild(input);
+        wrap.appendChild(doc.createTextNode(label === 'Value' ? 'Checked' : 'Expected: checked'));
+        slot.appendChild(wrap);
+      } else {
+        input = doc.createElement('input');
+        input.type = 'text';
+        input.value = start ?? '';
+        input.placeholder = interaction === 'assert' ? 'Expected value' : 'Value or {Variable}';
+      }
+      input.setAttribute('aria-label', label);
+      if (offer.input !== 'boolean') slot.appendChild(input);
+      if (interaction === 'assert') {
+        const h = doc.createElement('p');
+        h.className = 'hint';
+        h.textContent = offer.current ? `On page now: ${offer.current}` : 'The field is empty now.';
+        slot.appendChild(h);
+      }
+      input.addEventListener('keydown', (e: any) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          void submit(false);
+        }
+      });
+      g.setTimeout(() => input && input.focus(), 0);
+    };
+    for (const i of offer.interactions) {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.textContent = ACTION_WORD[i] || i;
+      b.title =
+        i === 'assert'
+          ? 'Check the value the field shows'
+          : i === 'click'
+            ? 'Click the element'
+            : 'Fill in the field';
+      b.setAttribute('aria-pressed', String(i === interaction));
+      b.addEventListener('click', () => {
+        interaction = i;
+        for (const c of chips.children) c.setAttribute('aria-pressed', String(c === b));
+        drawInput();
+      });
+      chips.appendChild(b);
+    }
+    const row = doc.createElement('div');
+    row.className = 'row';
+    const run = doc.createElement('button');
+    run.type = 'button';
+    run.className = 'primary';
+    run.textContent = 'Save & Run';
+    run.title = 'Save the step and run it in this browser (Enter)';
+    const more = doc.createElement('button');
+    more.type = 'button';
+    more.textContent = 'More options';
+    more.title = 'Open the step in the Saral Recorder with every option';
+    const cancel = doc.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.title = 'Close without recording (Esc)';
+    row.append(run, more, cancel);
+    pop.appendChild(row);
+    pop.appendChild(msg);
+    const submit = async (asMore: boolean) => {
+      if (typeof g.__saralQuickAdd !== 'function') return;
+      const el = popTarget;
+      const ask = { id: offer.id, interaction, value: valueOfInput(), more: asMore };
+      // The popover closes at once and the chip follows the step: a step still running never
+      // touches the popover of the next right-click.
+      hidePop();
+      showChip(
+        el,
+        asMore ? 'Opening in the Saral Recorder…' : 'Saving and running…',
+        'info',
+        false,
+      );
+      let answer: any;
+      try {
+        answer = await g.__saralQuickAdd(ask);
+      } catch (e) {
+        answer = { ok: false, message: String((e && (e as any).message) || e) };
+      }
+      if (answer)
+        showChip(
+          el,
+          answer.message,
+          answer.ok === true ? 'ok' : answer.ok === false ? 'fail' : 'info',
+        );
+    };
+    run.addEventListener('click', () => void submit(false));
+    more.addEventListener('click', () => void submit(true));
+    cancel.addEventListener('click', () => hidePop());
+    drawInput();
+    place();
+  };
+  const clearMarks = () => {
+    for (const m of marks) m.node.remove();
+    marks = [];
+    place();
+  };
+  /** Recording marker: number `n` on an element that already has a step. */
+  const mark = (el: any, n: number, title: string, flash?: string) => {
+    ensureUi();
+    if (!host || !el) return;
+    const layer = host.shadowRoot.querySelector('.marks');
+    const node = doc.createElement('div');
+    node.className = `mark${flash ? ` ${flash} flash` : ''}`;
+    node.textContent = flash === 'ok' ? '✓' : flash === 'fail' ? '✗' : String(n);
+    node.setAttribute('data-n', String(n));
+    node.setAttribute('aria-label', `Step ${n}: ${title}`);
+    layer.appendChild(node);
+    marks.push({ el, node });
+    if (flash)
+      g.setTimeout(() => {
+        node.className = 'mark';
+        node.textContent = String(n);
+      }, 2500);
+    place();
+  };
+
   const ensureUi = () => {
     if (host || !doc.documentElement) return;
     host = doc.createElement('saral-recorder');
@@ -269,19 +593,53 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       .menu button{all:unset;display:block;width:100%;box-sizing:border-box;padding:6px 12px;cursor:pointer;color:#181818}
       .menu button:hover{background:#e6f2f1}
       .warn{position:fixed;display:none;pointer-events:none;max-width:300px;background:#fef1ee;border:1px solid #ba0517;color:#3e3e3c;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.2);font:13px system-ui,sans-serif;padding:8px 10px}
-    </style><div class="box"></div><div class="menu" role="menu"></div><div class="warn" role="alert"></div>`;
+      .menu hr{border:none;border-top:1px solid #e5e0d5;margin:4px 0}
+      .menu button[data-quick]{font-weight:600}
+      .badge{position:fixed;display:none;pointer-events:none;background:#e08a1e;color:#2a2620;font:600 12px system-ui,sans-serif;padding:2px 8px;border-radius:4px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+      .badge-ring{position:fixed;display:none;pointer-events:none;border:2px solid #e08a1e;border-radius:4px}
+      .mark{position:fixed;pointer-events:none;width:18px;height:18px;border-radius:50%;background:#2e3470;color:#fff;font:600 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+      .mark.ok{background:#276a4c}.mark.fail{background:#a8352a}
+      .mark.flash{animation:saralflash 1.4s ease-out}
+      @keyframes saralflash{0%{transform:scale(1.8)}60%{transform:scale(1)}}
+      .chip{position:fixed;display:none;pointer-events:none;max-width:320px;font:13px system-ui,sans-serif;padding:4px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+      .chip.ok{background:#e1efe6;color:#276a4c}.chip.fail{background:#f8e3df;color:#a8352a}.chip.info{background:#e6e7f4;color:#2e3470}
+      .pop{position:fixed;display:none;pointer-events:auto;width:280px;box-sizing:border-box;background:#fffdf8;border:1px solid #ddd5c5;border-radius:10px;box-shadow:0 4px 12px rgba(42,38,32,.18);font:13px system-ui,sans-serif;color:#2a2620;padding:10px}
+      .pop .t{font-weight:600;margin:0 0 8px}
+      .pop .chips{display:flex;gap:4px;margin:0 0 8px}
+      .pop .chips button{all:unset;cursor:pointer;padding:3px 10px;border-radius:999px;border:1px solid #8a7f6c;font-size:12px}
+      .pop .chips button[aria-pressed="true"]{background:#2e3470;border-color:#2e3470;color:#fff}
+      .pop input,.pop select{box-sizing:border-box;width:100%;font:14px system-ui,sans-serif;padding:6px 8px;border:1px solid #8a7f6c;border-radius:6px;background:#fff;color:#2a2620}
+      .pop label.cb{display:flex;gap:6px;align-items:center}
+      .pop label.cb input{width:auto}
+      .pop .hint{color:#62594b;font-size:12px;margin:4px 0 0}
+      .pop .row{display:flex;gap:6px;margin-top:10px;align-items:center}
+      .pop .row button{all:unset;cursor:pointer;padding:5px 10px;border-radius:6px;border:1px solid #8a7f6c;font-size:12px}
+      .pop .row button.primary{background:#e08a1e;border-color:#e08a1e;color:#2a2620;font-weight:600}
+      .pop .row button:focus-visible,.pop .chips button:focus-visible{outline:2px solid #2e3470;outline-offset:1px}
+      .pop .msg{color:#62594b;font-size:12px;margin:6px 0 0}
+    </style><div class="box"></div><div class="badge-ring"></div><div class="badge" role="status" aria-label="Captured"></div><div class="marks"></div><div class="menu" role="menu"></div><div class="warn" role="alert"></div><div class="pop" role="dialog" aria-label="Quick add"></div><div class="chip" role="status" aria-label="Step result"></div>`;
     box = root.querySelector('.box');
     menu = root.querySelector('.menu');
     warnEl = root.querySelector('.warn');
+    badgeEl = root.querySelector('.badge');
+    pop = root.querySelector('.pop');
+    chipEl = root.querySelector('.chip');
     for (const m of MENU) {
+      if (!m) {
+        menu.appendChild(doc.createElement('hr'));
+        continue;
+      }
       const b = doc.createElement('button');
       b.textContent = m.label;
+      b.title = m.tip;
       b.setAttribute('role', 'menuitem');
+      if (QUICK.includes(m.action)) b.setAttribute('data-quick', '');
       b.addEventListener('click', (e: any) => {
         e.stopPropagation();
         const t = menuTarget;
         const aimed = menuTargetField;
         hideMenu();
+        menuTargetLast = t;
         if (!t) return;
         // Lightning may have re-rendered the form since the right-click: never capture a node
         // that left the page or now belongs to another field.
@@ -294,6 +652,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
           warn(stale, r.left, r.top);
           return;
         }
+        if (QUICK.includes(m.action)) openPop(t, m.label.replace('…', ''));
         const c = capture(t, m.action);
         if (m.action === 'inspect') g.console.log('[saral] capture', c);
       });
@@ -357,18 +716,31 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       menuTargetField = field;
       menu.style.display = 'block';
       menu.style.left = `${Math.max(0, Math.min(e.clientX, g.innerWidth - 180))}px`;
-      menu.style.top = `${Math.max(0, Math.min(e.clientY, g.innerHeight - 150))}px`;
+      menu.style.top = `${Math.max(0, Math.min(e.clientY, g.innerHeight - 250))}px`;
     },
     true,
   );
   g.addEventListener(
     'mousedown',
     (e: any) => {
-      if (menu && menu.style.display === 'block' && !isOurs(e)) hideMenu();
+      if (isOurs(e)) return;
+      if (driving) return;
+      if (menu && menu.style.display === 'block') hideMenu();
+      if (pop && pop.style.display === 'block') hidePop();
     },
     true,
   );
-  g.addEventListener('keydown', (e: any) => e.key === 'Escape' && hideMenu(), true);
+  g.addEventListener(
+    'keydown',
+    (e: any) => {
+      if (e.key !== 'Escape') return;
+      hideMenu();
+      hidePop();
+    },
+    true,
+  );
+  g.addEventListener('scroll', () => place(), true);
+  g.addEventListener('resize', () => place());
   g.addEventListener(
     'click',
     (e: any) => {
@@ -385,6 +757,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       .then((s: any) => {
         if (!s) return;
         recordClicks = !!s.recordClicks;
+        driving = !!s.driving;
         if (s.enabled === false) g.__saralRecorder.enable(false);
       })
       .catch(() => undefined);
@@ -395,6 +768,8 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       enabled = on;
       if (!on) {
         hideMenu();
+        hidePop();
+        hideBadge();
         if (box) box.style.display = 'none';
       }
     },
@@ -403,7 +778,25 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       recordClicks = on;
     },
     isRecordingClicks: () => recordClicks,
+    setDriving(on: boolean) {
+      driving = on;
+    },
     capture,
+    /** Capture badge on the element of the last right-click. */
+    badge(text: string) {
+      showBadge(menuTargetLast, text);
+    },
+    /** Quick add popover next to the element of the last quick right-click. */
+    quickAdd: fillPop,
+    /** The host could not offer a Quick add (unknown element, error): close it with a message. */
+    quickAddFailed(message: string) {
+      const el = popTarget;
+      hidePop();
+      showChip(el, message, 'fail');
+    },
+    mark,
+    clearMarks,
+    chip: (text: string, kind: 'ok' | 'fail' | 'info') => showChip(null, text, kind),
   };
 }
 

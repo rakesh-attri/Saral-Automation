@@ -187,6 +187,13 @@ export interface IpcContract {
     result: { test: TestCase };
   };
   'builder:setRecordClicks': { args: [on: boolean]; result: BuilderStateDto };
+  /** Pause (true) / resume recording: hover highlight and right-click menu off / on (M12a-2). */
+  'builder:setPaused': { args: [on: boolean]; result: BuilderStateDto };
+  /** *Use current value*: what the element shows in the Recorder's browser now (M12a-2). */
+  'builder:readValue': {
+    args: [target: Target, page: PageContext, frame: FrameScope | null];
+    result: string;
+  };
   /** Where recorded clicks go: the step selected in the tree. */
   'builder:setCursor': { args: [stepId: string | null]; result: null };
   /** Variables panel: the session's variables and the last step's output (secrets masked). */
@@ -445,6 +452,8 @@ export interface BuilderStateDto {
   autoNav?: boolean;
   /** The Recorder runs in the Docked Recorder window (M13a). */
   docked?: boolean;
+  /** Recording paused (M12a-2). */
+  paused?: boolean;
 }
 
 /** Options of a Saral Recorder launch (New Test dialog, Docked Recorder). */
@@ -742,6 +751,8 @@ export const bridgeChannels = {
   builderAcceptNav: 'builder:acceptNav',
   builderStoreRecordId: 'builder:storeRecordId',
   builderSetRecordClicks: 'builder:setRecordClicks',
+  builderSetPaused: 'builder:setPaused',
+  builderReadValue: 'builder:readValue',
   builderSetCursor: 'builder:setCursor',
   builderVariables: 'builder:variables',
   runStart: 'run:start',

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestCaseSchema } from '@saral/model';
 import type { RunEventDto, SaralBridge } from '../../../shared/ipc';
@@ -48,11 +48,21 @@ describe('Docked Recorder: Run test (M12a-1)', () => {
   const endRun = (runId: string) =>
     act(() => runEvent({ runId, kind: 'end', summary: {}, reports: {} } as unknown as RunEventDto));
 
+  /** Opens the More menu and returns the item. */
+  const menuItem = async (name: string | RegExp, role = 'menuitem') => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    return screen.getByRole(role as 'menuitem', { name });
+  };
+
   it("runs in the Recorder's own browser by default; Fresh browser opens a new one and is kept", async () => {
     const { unmount } = render(<RecorderApp />);
     const runTest = await screen.findByRole('button', { name: 'Run test' });
-    const fresh = screen.getByRole('checkbox', { name: 'Fresh browser' });
-    expect(fresh).not.toBeChecked();
+    expect(await menuItem('Fresh browser', 'menuitemcheckbox')).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
 
     fireEvent.click(runTest);
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
@@ -61,10 +71,11 @@ describe('Docked Recorder: Run test (M12a-1)', () => {
       expect.objectContaining({ tests: [state.relPath], inRecorder: true }),
     );
     await screen.findByText('Running the test in this browser…');
-    expect(fresh).toBeDisabled();
+    expect(await menuItem('Fresh browser', 'menuitemcheckbox')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
     endRun('run-1');
 
-    fireEvent.click(fresh);
+    fireEvent.click(await menuItem('Fresh browser', 'menuitemcheckbox'));
     fireEvent.click(runTest);
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(2));
     expect(runStart).toHaveBeenLastCalledWith('/p', expect.objectContaining({ inRecorder: false }));
@@ -73,7 +84,93 @@ describe('Docked Recorder: Run test (M12a-1)', () => {
     // The choice is remembered for the next Recorder window.
     unmount();
     render(<RecorderApp />);
-    expect(await screen.findByRole('checkbox', { name: 'Fresh browser' })).toBeChecked();
+    expect(await menuItem('Fresh browser', 'menuitemcheckbox')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+});
+
+describe('Docked Recorder: layout (M12a-2)', () => {
+  let paused: ReturnType<typeof vi.fn>;
+  let undock: ReturnType<typeof vi.fn>;
+  let builderEvent: (e: unknown) => void = () => undefined;
+  beforeEach(() => {
+    localStorage.clear();
+    paused = vi.fn(async (on: boolean) => ({ ...state, paused: on }));
+    undock = vi.fn(async () => null);
+    window.saral = bridge({
+      builderState: vi.fn(async () => ({ ...state, recordClicks: false, autoNav: true })),
+      builderSetPaused: paused,
+      undockRecorder: undock,
+      builderVariables: vi.fn(async () => ({ variables: [], lastOutput: null })),
+      onBuilderEvent: vi.fn((cb: (e: unknown) => void) => {
+        builderEvent = cb;
+        return () => undefined;
+      }),
+    });
+  });
+
+  it('one header: the test name once, Recording / Paused, Run test and the More menu', async () => {
+    render(<RecorderApp />);
+    const header = (await screen.findByRole('button', { name: 'Run test' })).closest(
+      'header',
+    ) as HTMLElement;
+    expect(header).toHaveTextContent('NewLead');
+    expect(screen.queryByText('Saral Recorder', { selector: 'strong' })).toBeNull();
+    expect(
+      within(header)
+        .getAllByRole('button')
+        .map((b) => b.textContent?.trim()),
+    ).toEqual(['Recording', 'Run test', '']);
+    fireEvent.click(screen.getByRole('button', { name: 'Recording: pause recording' }));
+    await waitFor(() => expect(paused).toHaveBeenCalledWith(true));
+    expect(await screen.findByRole('button', { name: 'Paused: resume recording' })).toBeVisible();
+    // Undock, Variables and the rest are in the More menu.
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    const items = [...screen.getByRole('menu', { name: 'More' }).querySelectorAll('button')].map(
+      (m) => m.textContent,
+    );
+    expect(items.slice(0, 5)).toEqual([
+      'Run from here',
+      'Fresh browser',
+      'Record clicks',
+      'Auto page steps',
+      'Resume recording',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Variables…' }));
+    expect(await screen.findByRole('dialog', { name: 'Variables' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Undock' }));
+    await waitFor(() => expect(undock).toHaveBeenCalledOnce());
+  });
+
+  it('the step tree is resizable with the keyboard and keeps its height', async () => {
+    const { unmount } = render(<RecorderApp />);
+    const grip = await screen.findByRole('separator', { name: 'Resize the step tree' });
+    const h = Number(grip.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(grip, { key: 'ArrowDown' });
+    expect(Number(grip.getAttribute('aria-valuenow'))).toBe(h + 20);
+    unmount();
+    render(<RecorderApp />);
+    expect(
+      Number(
+        (await screen.findByRole('separator', { name: 'Resize the step tree' })).getAttribute(
+          'aria-valuenow',
+        ),
+      ),
+    ).toBe(h + 20);
+  });
+
+  it('a recorded step is selected and highlighted; the status line shows what happened', async () => {
+    const { container } = render(<RecorderApp />);
+    await screen.findByRole('button', { name: 'Run test' });
+    act(() =>
+      builderEvent({ kind: 'recorded', relPath: state.relPath, stepId: 's_new1', status: 'Done' }),
+    );
+    expect(container.querySelector('style')?.textContent).toContain('[data-step-id="s_new1"]');
+    expect(screen.getByRole('status')).toHaveTextContent('Done');
   });
 });
 

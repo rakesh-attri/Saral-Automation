@@ -268,6 +268,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'builder:storeRecordId': (stepId, name, recordId) =>
       builder.storeRecordId(stepId, name, recordId),
     'builder:setRecordClicks': (on) => builder.setRecordClicks(on),
+    'builder:setPaused': (on) => builder.setPaused(on),
+    'builder:readValue': (target, page, frame) => builder.readValue(target, page, frame),
     'builder:setCursor': (stepId) => {
       builder.setCursor(stepId);
       return null;

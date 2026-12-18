@@ -1,0 +1,115 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Icon } from '../ui/Icon';
+
+export type MenuEntry =
+  | {
+      kind: 'item';
+      label: string;
+      title: string;
+      onSelect: () => void;
+      disabled?: boolean | undefined;
+    }
+  | {
+      kind: 'check';
+      label: string;
+      title: string;
+      checked: boolean;
+      onChange: (on: boolean) => void;
+      disabled?: boolean | undefined;
+    }
+  | { kind: 'separator' };
+
+/**
+ * The Docked Recorder's *More* menu (⋯): everything that is not the main action. Opens below
+ * the button, closes on a pick, Esc or a click outside; ↑ ↓ move between items.
+ */
+export function RecorderMenu({ entries }: { entries: MenuEntry[] }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', outside);
+    root.current?.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')?.focus();
+    return () => document.removeEventListener('mousedown', outside);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [
+      ...(root.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ??
+        []),
+    ];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === 'ArrowDown' ? at + 1 : at - 1;
+    items[(next + items.length) % items.length]?.focus();
+  };
+  return (
+    <div className="menu-anchor" ref={root}>
+      <button
+        ref={button}
+        type="button"
+        className="icon-button"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="More: Run from here, browser and recording options, Variables, Undock…"
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="more" />
+      </button>
+      {open && (
+        <div role="menu" aria-label="More" className="popup-menu" onKeyDown={keys}>
+          {entries.map((e, i) =>
+            e.kind === 'separator' ? (
+              <hr key={i} />
+            ) : e.kind === 'check' ? (
+              <button
+                key={i}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={e.checked}
+                title={e.title}
+                disabled={e.disabled}
+                onClick={() => {
+                  e.onChange(!e.checked);
+                  close();
+                }}
+              >
+                <span className="menu-check">{e.checked && <Icon name="check" size={14} />}</span>
+                {e.label}
+              </button>
+            ) : (
+              <button
+                key={i}
+                type="button"
+                role="menuitem"
+                title={e.title}
+                disabled={e.disabled}
+                onClick={() => {
+                  close();
+                  e.onSelect();
+                }}
+              >
+                <span className="menu-check" />
+                {e.label}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

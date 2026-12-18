@@ -50,6 +50,11 @@ interface ViewerProps {
   dataFiles?: readonly string[];
   /** Debugger: breakpoints, the paused step and Run to here. */
   debug?: TestDebugProps | undefined;
+  /**
+   * Docked Recorder: no title and path line (the window header shows them) and no properties
+   * panel (steps are edited in the step card); the tree takes the whole width.
+   */
+  compact?: boolean;
 }
 
 export interface TestDebugProps {
@@ -78,6 +83,7 @@ export function TestViewer({
   onRerunStep,
   onOpenStep,
   dataFiles = [],
+  compact = false,
   debug,
 }: ViewerProps) {
   /** Test settings form shown above the tree. */
@@ -477,43 +483,64 @@ export function TestViewer({
   };
 
   return (
-    <article className="test-viewer" tabIndex={0} onKeyDown={onKeyDown} aria-label="Test editor">
-      <h2>
-        {test.name}
-        {doc.dirty && (
-          <span className="dirty" aria-label="unsaved changes" title="Unsaved changes">
-            {' '}
-            ●
-          </span>
-        )}
-      </h2>
-      <p className="muted">
-        {path} · {test.id}
-        {test.tags.length > 0 && ` · ${test.tags.join(', ')}`}
-        {recording && ' · recording — new steps go after the selected step'}
-      </p>
-      {test.description && <p>{test.description}</p>}
-      <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
-        {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
-        <span className="sep" />
-        {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
-        {recording && onRerunStep && button('rerun')}
-        {debug?.onRunFrom && button('runFrom')}
-        <span className="sep" />
-        {(['expandAll', 'collapseAll'] as const).map(button)}
-        <button
-          aria-pressed={explorer}
-          title="Drag fields onto a UI Page Context or an API step, objects onto the tree"
-          onClick={() => setExplorer((x) => !x)}
-        >
-          Metadata Explorer
-        </button>
-        <button aria-pressed={settings} onClick={() => setSettings((x) => !x)}>
-          Test settings
-        </button>
-        <span className="sep" />
-        {(['undo', 'redo', 'save'] as const).map(button)}
-      </div>
+    <article
+      className={`test-viewer${compact ? ' compact' : ''}`}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      aria-label="Test editor"
+    >
+      {!compact && (
+        <>
+          <h2>
+            {test.name}
+            {doc.dirty && (
+              <span className="dirty" aria-label="unsaved changes" title="Unsaved changes">
+                {' '}
+                ●
+              </span>
+            )}
+          </h2>
+          <p className="muted">
+            {path} · {test.id}
+            {test.tags.length > 0 && ` · ${test.tags.join(', ')}`}
+            {recording && ' · recording — new steps go after the selected step'}
+          </p>
+          {test.description && <p>{test.description}</p>}
+        </>
+      )}
+      {compact ? (
+        // Docked Recorder: the everyday actions; the rest are in the step menu (right-click).
+        <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
+          {button('addAfter')}
+          {button('del')}
+          {recording && onRerunStep && button('rerun')}
+          {debug?.onRunFrom && button('runFrom')}
+          <span className="sep" />
+          {(['undo', 'redo', 'save'] as const).map(button)}
+        </div>
+      ) : (
+        <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
+          {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
+          <span className="sep" />
+          {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
+          {recording && onRerunStep && button('rerun')}
+          {debug?.onRunFrom && button('runFrom')}
+          <span className="sep" />
+          {(['expandAll', 'collapseAll'] as const).map(button)}
+          <button
+            aria-pressed={explorer}
+            title="Drag fields onto a UI Page Context or an API step, objects onto the tree"
+            onClick={() => setExplorer((x) => !x)}
+          >
+            Metadata Explorer
+          </button>
+          <button aria-pressed={settings} onClick={() => setSettings((x) => !x)}>
+            Test settings
+          </button>
+          <span className="sep" />
+          {(['undo', 'redo', 'save'] as const).map(button)}
+        </div>
+      )}
       {draft && (
         <div className="draft-banner" role="group" aria-label="Recovered changes">
           <span>
@@ -562,7 +589,10 @@ export function TestViewer({
           selection={selection}
           onSelection={setSelection}
           onOp={(op) => void apply(op)}
-          onEdit={() => setFocusForm((n) => (n ?? 0) + 1)}
+          onEdit={() =>
+            // Docked Recorder: a double-clicked UI Action opens in the step card.
+            compact ? void actions.rerun.run() : setFocusForm((n) => (n ?? 0) + 1)
+          }
           renaming={renaming}
           onRenameDone={() => setRenaming(null)}
           onContextMenu={(_id, x, y) => setMenu({ x, y })}
@@ -600,18 +630,20 @@ export function TestViewer({
           onTestDrop={(testPath, to) => void dropTest(testPath, to)}
         />
         {explorer && <MetadataExplorer root={root} docked onOpenStep={onOpenStep} />}
-        <PropertiesPanel
-          root={root}
-          test={test}
-          ids={ids}
-          onApply={send}
-          flushRef={flushForm}
-          onPending={setFormPending}
-          onSelect={(id) => setSelection(single(id))}
-          focusToken={focusForm}
-          yaml={yaml}
-          onYaml={setYaml}
-        />
+        {!compact && (
+          <PropertiesPanel
+            root={root}
+            test={test}
+            ids={ids}
+            onApply={send}
+            flushRef={flushForm}
+            onPending={setFormPending}
+            onSelect={(id) => setSelection(single(id))}
+            focusToken={focusForm}
+            yaml={yaml}
+            onYaml={setYaml}
+          />
+        )}
       </div>
       {menu && (
         <div
@@ -642,8 +674,8 @@ export function TestViewer({
                 'del',
                 '-',
                 'rename',
-                'edit',
-                'yaml',
+                // Docked Recorder: no properties panel to edit in.
+                ...(compact ? [] : (['edit', 'yaml'] as const)),
                 ...(recording && onRerunStep ? (['rerun'] as const) : []),
                 ...(debug?.onRunFrom ? (['runFrom'] as const) : []),
                 '-',

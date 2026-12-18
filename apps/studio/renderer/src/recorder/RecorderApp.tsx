@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { DraftStep } from '@saral/recorder';
 import type { NavProposal } from '@saral/recorder/navigation';
 import type { BuilderStateDto, RunInfoDto } from '../../../shared/ipc';
@@ -11,15 +11,25 @@ import { StatusHistory, type StatusEntry } from '../components/StatusHistory';
 import { newRun, reduceRun, type RunState } from '../components/RunView';
 import { Icon } from '../components/ui/Icon';
 import { LogoMark } from '../components/ui/LogoMark';
+import { RecorderMenu, type MenuEntry } from '../components/recorder/RecorderMenu';
 
 /**
- * Docked Recorder (M13a): the Saral Recorder in its own compact window beside the browser. The
- * step tree (add from the Step Library, delete, move, group, disable, Save), the five sections
- * with Add / Add & Run / Save / Save & Run, Run test and Run from here, all through the same
- * IPC as Studio. Edits land in the same open test document, so both windows stay in step.
+ * Docked Recorder (M13a, layout M12a-2): the Saral Recorder in its own compact window beside the
+ * browser. One header (test name, Recording / Paused, Run test, More menu), the step tree
+ * (resizable), the step card with its footer, and one status line. Everything goes through the
+ * same IPC as Studio; edits land in the same open test document, so both windows stay in step.
  */
 /** *Fresh browser*: Run test opens a new browser instead of driving the Recorder's own. */
 const FRESH_KEY = 'saral.recorderFreshBrowser';
+/** Height of the step tree pane (px), kept between sessions. */
+const TREE_KEY = 'saral.recorderTreeHeight';
+const TREE_MIN = 120;
+const treeMax = () => Math.max(TREE_MIN, Math.round(window.innerHeight * 0.6));
+const clampTree = (h: number) => Math.min(treeMax(), Math.max(TREE_MIN, Math.round(h)));
+
+/** `tests/m13a/NewLead.test.yaml` → `NewLead`. */
+export const testName = (relPath: string): string =>
+  (relPath.split('/').pop() ?? relPath).replace(/\.test\.ya?ml$/, '');
 
 export function RecorderApp() {
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
@@ -37,6 +47,16 @@ export function RecorderApp() {
   const [fresh, setFresh] = useState(() => localStorage.getItem(FRESH_KEY) === 'true');
   /** Run from here asked on a page that is not the step's Page Context. */
   const [pageWarning, setPageWarning] = useState<string | null>(null);
+  /** Variables or Status history, opened from the More menu. */
+  const [panel, setPanel] = useState<'variables' | 'history' | null>(null);
+  const [treeH, setTreeH] = useState(() => {
+    const saved = Number(localStorage.getItem(TREE_KEY));
+    return clampTree(saved > 0 ? saved : 220);
+  });
+  /** The step just saved: highlighted in the tree for a moment. */
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const drag = useRef<{ y: number; h: number } | null>(null);
 
   useEffect(() => {
     void window.saral
@@ -62,6 +82,7 @@ export function RecorderApp() {
           break;
         case 'recorded':
           setSelection(single(e.stepId));
+          highlight(e.stepId);
           setMessage({ text: e.status });
           void window.saral.builderState().then(setBuilder);
           break;
@@ -92,6 +113,41 @@ export function RecorderApp() {
       ),
     [],
   );
+
+  /** Highlights the saved step in the tree and scrolls it into view once it shows. */
+  function highlight(id: string) {
+    if (!/^[\w-]+$/.test(id)) return;
+    setFlash(id);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 1600);
+    let tries = 0;
+    const scroll = () => {
+      const row = document.querySelector(`.recorder-window-tree [data-step-id="${id}"]`);
+      if (row) row.scrollIntoView({ block: 'nearest' });
+      else if (++tries < 20) setTimeout(scroll, 100);
+    };
+    scroll();
+  }
+
+  const resizeTree = (h: number) => {
+    const next = clampTree(h);
+    setTreeH(next);
+    localStorage.setItem(TREE_KEY, String(next));
+  };
+  const gripKeys = (e: KeyboardEvent) => {
+    const step = e.shiftKey ? 60 : 20;
+    if (e.key === 'ArrowUp') resizeTree(treeH - step);
+    else if (e.key === 'ArrowDown') resizeTree(treeH + step);
+    else return;
+    e.preventDefault();
+  };
+  const gripDown = (e: PointerEvent<HTMLDivElement>) => {
+    drag.current = { y: e.clientY, h: treeH };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const gripMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current) resizeTree(drag.current.h + e.clientY - drag.current.y);
+  };
 
   const select = (s: TreeSelection) => {
     setSelection(s);
@@ -162,72 +218,160 @@ export function RecorderApp() {
       </main>
     );
 
+  const paused = builder.paused ?? false;
+  const refusals = statusLog.filter((e) => e.refusal).length;
+  const added = (id: string) => {
+    select(single(id));
+    highlight(id);
+    setVarsSeq((n) => n + 1);
+  };
+  const menu: MenuEntry[] = [
+    {
+      kind: 'item',
+      label: 'Run from here',
+      title: 'Run the selected step and the steps after it, on the page as it is now',
+      disabled: running || !selection.focus,
+      onSelect: () => selection.focus && void runFromHere(selection.focus),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'check',
+      label: 'Fresh browser',
+      title: "Run in a new browser instead of the Saral Recorder's browser",
+      checked: fresh,
+      disabled: running,
+      onChange: (on) => {
+        setFresh(on);
+        localStorage.setItem(FRESH_KEY, String(on));
+      },
+    },
+    {
+      kind: 'check',
+      label: 'Record clicks',
+      title: 'Also record left-clicks on buttons as steps',
+      checked: builder.recordClicks,
+      onChange: (on) =>
+        void window.saral
+          .builderSetRecordClicks(on)
+          .then(setBuilder)
+          .catch((e: unknown) => setMessage({ text: String(e), error: true })),
+    },
+    {
+      kind: 'check',
+      label: 'Auto page steps',
+      title: 'Add UI Navigate and UI Page Context steps when the page changes, without asking',
+      checked: builder.autoNav ?? false,
+      onChange: (on) =>
+        void window.saral
+          .builderSetAutoNav(on)
+          .then(setBuilder)
+          .catch((e: unknown) => setMessage({ text: String(e), error: true })),
+    },
+    {
+      kind: 'item',
+      label: paused ? 'Resume recording' : 'Pause recording',
+      title: paused
+        ? 'Turn the right-click menu and the highlight back on'
+        : 'Turn the right-click menu and the highlight off while you use the page',
+      onSelect: () => void togglePause(),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      label: 'Variables…',
+      title: "The session's variables and the last step's output",
+      onSelect: () => setPanel('variables'),
+    },
+    {
+      kind: 'item',
+      label: `Status history… (${statusLog.length})`,
+      title: `Messages of this session; Recorder refusals: ${refusals}`,
+      onSelect: () => setPanel('history'),
+    },
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      label: 'Open in Studio',
+      title: 'Bring the Studio window forward',
+      onSelect: () => void window.saral.focusStudio(),
+    },
+    {
+      kind: 'item',
+      label: 'Undock',
+      title: 'Close this window and show the Saral Recorder in Studio',
+      onSelect: () => void window.saral.undockRecorder(),
+    },
+    {
+      kind: 'item',
+      label: 'Close Saral Recorder',
+      title: "Stop recording and close the Saral Recorder's browser",
+      onSelect: () => void window.saral.closeBuilder().then(() => window.close()),
+    },
+  ];
+  async function togglePause() {
+    try {
+      setBuilder(await window.saral.builderSetPaused(!paused));
+    } catch (e) {
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
+  }
+  const runText = !run
+    ? null
+    : run.state === 'error'
+      ? `Run failed: ${run.error ?? 'unknown error'}`
+      : running
+        ? 'Running…'
+        : result
+          ? `Run ${result.status}${result.error ? `: ${result.error.message}` : ''}`
+          : 'Run finished';
+
   return (
     <main className="recorder-window" aria-label="Docked Recorder">
+      {flash && (
+        <style>{`.recorder-window [data-step-id="${flash}"]{animation:saral-step-flash 1.5s ease-out}`}</style>
+      )}
       <header className="recorder-window-header">
         <LogoMark size={18} />
-        <strong>Saral Recorder</strong>
-        <span className="muted" title={builder.relPath}>
-          {builder.connection} · {builder.relPath.split('/').pop()}
-        </span>
+        <strong className="ellipsis" title={`${builder.relPath} · ${builder.connection}`}>
+          {testName(builder.relPath)}
+        </strong>
+        <button
+          type="button"
+          className={`rec-pill${paused ? ' paused' : ''}`}
+          aria-pressed={paused}
+          aria-label={paused ? 'Paused: resume recording' : 'Recording: pause recording'}
+          title={
+            paused
+              ? 'Recording is paused: click to turn the right-click menu back on'
+              : 'Right-click elements in the browser to record. Click to pause.'
+          }
+          onClick={() => void togglePause()}
+        >
+          <Icon name={paused ? 'pause' : 'record'} size={12} />
+          {paused ? 'Paused' : 'Recording'}
+        </button>
         <span className="spacer" />
-        <button className="primary" disabled={running} onClick={() => void startRun()}>
+        {running && run && (
+          <button
+            type="button"
+            title="Stop the run"
+            onClick={() => void window.saral.runStop(run.info.runId)}
+          >
+            Stop
+          </button>
+        )}
+        <button
+          type="button"
+          className="primary"
+          disabled={running}
+          title="Run the whole test"
+          onClick={() => void startRun()}
+        >
           <Icon name="run" />
           Run test
         </button>
-        <button
-          disabled={running || !selection.focus}
-          title="Run the selected step and the steps after it, on the page as it is now"
-          onClick={() => selection.focus && void runFromHere(selection.focus)}
-        >
-          Run from here
-        </button>
-        <label
-          className="check"
-          title="Run in a new browser instead of the Saral Recorder's browser"
-        >
-          <input
-            type="checkbox"
-            checked={fresh}
-            disabled={running}
-            onChange={(e) => {
-              setFresh(e.target.checked);
-              localStorage.setItem(FRESH_KEY, String(e.target.checked));
-            }}
-          />{' '}
-          Fresh browser
-        </label>
-        {running && run && (
-          <button onClick={() => void window.saral.runStop(run.info.runId)}>Stop</button>
-        )}
-        <button
-          title="Bring the Studio window forward"
-          onClick={() => void window.saral.focusStudio()}
-        >
-          Open in Studio
-        </button>
-        <button
-          title="Close this window and show the Saral Recorder in Studio"
-          onClick={() => void window.saral.undockRecorder()}
-        >
-          Undock
-        </button>
+        <RecorderMenu entries={menu} />
       </header>
-      {run && (
-        <p
-          role="status"
-          aria-label="Last run"
-          className={result?.status === 'failed' || run.state === 'error' ? 'error' : 'muted'}
-        >
-          {run.state === 'error'
-            ? `Run failed: ${run.error ?? 'unknown error'}`
-            : running
-              ? 'Running…'
-              : result
-                ? `Run ${result.status}${result.error ? `: ${result.error.message}` : ''}`
-                : 'Run finished'}
-        </p>
-      )}
       {pageWarning && (
         <div role="alertdialog" aria-label="Wrong page for Run from here" className="draft-banner">
           <span>{pageWarning}</span>
@@ -243,18 +387,18 @@ export function RecorderApp() {
           <button onClick={() => setPageWarning(null)}>Cancel</button>
         </div>
       )}
-      {message && (
-        <p role={message.error ? 'alert' : 'status'} className={message.error ? 'error' : 'muted'}>
-          {message.text}
-        </p>
-      )}
       <div className="recorder-window-body">
-        <section className="recorder-window-tree">
+        <section
+          className="recorder-window-tree"
+          aria-label="Test steps"
+          style={{ height: `${treeH}px` }}
+        >
           <TestViewer
             key={builder.relPath}
             root={builder.root}
             path={builder.relPath}
             recording
+            compact
             selection={selection}
             onSelection={select}
             onRerunStep={(x) => {
@@ -270,9 +414,27 @@ export function RecorderApp() {
             }}
           />
         </section>
+        <div
+          className="recorder-grip"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize the step tree"
+          aria-valuemin={TREE_MIN}
+          aria-valuemax={treeMax()}
+          aria-valuenow={treeH}
+          tabIndex={0}
+          title="Drag (or use ↑ ↓) to give the step tree more or less room"
+          onKeyDown={gripKeys}
+          onPointerDown={gripDown}
+          onPointerMove={gripMove}
+          onPointerUp={() => (drag.current = null)}
+        >
+          <Icon name="grip" size={14} />
+        </div>
         <BuilderPanel
           key={draftSeq}
           builder={builder}
+          header={false}
           draft={rerun ? null : draft}
           existing={rerun}
           onCancelExisting={() => {
@@ -280,32 +442,67 @@ export function RecorderApp() {
             setDraftSeq((n) => n + 1);
           }}
           selectedStepId={selection.focus}
-          onAdded={(_test, id) => {
-            select(single(id));
-            setVarsSeq((n) => n + 1);
-          }}
+          onAdded={(_test, id) => added(id)}
           recording={
-            <>
-              <BuilderRecording
-                builder={builder}
-                proposals={proposals}
-                offers={offers}
-                selectedStepId={selection.focus}
-                onBuilder={setBuilder}
-                onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
-                onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
-                onAdded={(_test, id) => {
-                  select(single(id));
-                  setVarsSeq((n) => n + 1);
-                }}
-              />
-              <VariablesPanel refreshKey={varsSeq} />
-              <StatusHistory entries={statusLog} />
-            </>
+            <BuilderRecording
+              builder={builder}
+              proposals={proposals}
+              offers={offers}
+              selectedStepId={selection.focus}
+              onBuilder={setBuilder}
+              showRecordClicks={false}
+              onDismissProposal={(id) => setProposals((ps) => ps.filter((p) => p.id !== id))}
+              onDismissOffer={(id) => setOffers((os) => os.filter((o) => o.stepId !== id))}
+              onAdded={(_test, id) => added(id)}
+            />
           }
           onClose={() => void window.saral.closeBuilder().then(() => window.close())}
         />
       </div>
+      {(runText || message) && (
+        <footer className="recorder-statusbar">
+          {runText && (
+            <p
+              role="status"
+              aria-label="Last run"
+              title={runText}
+              className={result?.status === 'failed' || run?.state === 'error' ? 'error' : 'muted'}
+            >
+              {runText}
+            </p>
+          )}
+          {message && (
+            <p
+              role={message.error ? 'alert' : 'status'}
+              title={message.text}
+              className={message.error ? 'error' : 'muted'}
+            >
+              {message.text}
+            </p>
+          )}
+        </footer>
+      )}
+      {panel && (
+        <div
+          role="dialog"
+          aria-label={panel === 'variables' ? 'Variables' : 'Status history'}
+          className="recorder-overlay"
+          onKeyDown={(e) => e.key === 'Escape' && setPanel(null)}
+        >
+          <div className="recorder-overlay-head">
+            <strong>{panel === 'variables' ? 'Variables' : 'Status history'}</strong>
+            <span className="spacer" />
+            <button type="button" autoFocus onClick={() => setPanel(null)}>
+              Close
+            </button>
+          </div>
+          {panel === 'variables' ? (
+            <VariablesPanel refreshKey={varsSeq} />
+          ) : (
+            <StatusHistory entries={statusLog} open />
+          )}
+        </div>
+      )}
     </main>
   );
 }

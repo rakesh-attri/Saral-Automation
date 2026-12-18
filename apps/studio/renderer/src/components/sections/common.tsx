@@ -81,13 +81,16 @@ export function Check({
   label,
   checked,
   onChange,
+  title,
 }: {
   label: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  /** Tooltip. */
+  title?: string | undefined;
 }) {
   return (
-    <label className="check">
+    <label className="check" title={title}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />{' '}
       {label}
     </label>
@@ -147,6 +150,7 @@ export function ValueEditor({
       )}
       <select
         aria-label={`Insert into ${label}`}
+        title="Insert a function at the end of the value"
         value=""
         onChange={(e) => e.target.value && onChange(value + e.target.value)}
       >

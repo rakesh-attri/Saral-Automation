@@ -1,4 +1,4 @@
-import { Icon } from './ui/Icon';
+import { Icon, FIELD_TYPE_ICONS, type IconName } from './ui/Icon';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { LocatorCandidate } from '@saral/locators';
 import {
@@ -8,17 +8,21 @@ import {
   type TestCase,
   type UiActionStep,
 } from '@saral/model';
-import type { DraftStep } from '@saral/recorder';
+import type { DraftStep, ValueType } from '@saral/recorder';
+import { targetTitle } from '@saral/recorder/quick';
 import {
+  VALUE_INTERACTIONS,
   actionValueType,
   editsFromDraft,
   interactionsFor,
   isEditable,
   stepFromEdits,
+  withInteraction,
 } from '@saral/steps/builder';
 import type { BuilderStateDto } from '../../../shared/ipc';
 import { ExpressionContext } from './sections/expressions';
 import {
+  DETAIL_INTERACTIONS,
   ElementInfoSection,
   InteractionSection,
   OptionsSection,
@@ -27,6 +31,10 @@ import {
 } from './sections/ActionSections';
 import { RowScopeSection, isTableStep } from './sections/RowScope';
 import { PoElementForm, isInput } from './PoElementForm';
+import { ActionPicker } from './recorder/ActionPicker';
+import { ValueInput } from './recorder/ValueInput';
+import { AssertEditor } from './recorder/AssertEditor';
+import { advancedSummary } from './recorder/summary';
 
 /** Re-run Step: an existing `ui.action` step loaded into the side panel. */
 export interface ExistingStep {
@@ -46,8 +54,10 @@ interface Props {
   selectedStepId: string | null;
   onAdded: (test: TestCase, stepId: string) => void;
   onClose: () => void;
-  /** Recording controls (Record clicks, proposals, save offers) kept across draft remounts. */
+  /** Recording controls (proposals, save offers) kept across draft remounts. */
   recording?: ReactNode;
+  /** The panel's own title bar with *Close Saral Recorder* (Studio); the Docked Recorder has its own. */
+  header?: boolean;
 }
 
 /** The draft as a full `ui.action` step (schema defaults applied); null for unknown targets. */
@@ -56,9 +66,61 @@ function stepFromDraft(draft: DraftStep | null): UiActionStep | null {
   return edits ? UiActionStepSchema.parse(stepFromEdits(edits)) : null;
 }
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Step card title: `Lead · Last Name` with an icon by field type, and a subtitle. */
+function StepTitle({
+  step,
+  fieldMeta,
+  valueType,
+}: {
+  step: UiActionStep;
+  fieldMeta: FieldMeta | null;
+  valueType: ValueType;
+}) {
+  const t = step.target;
+  const object = 'object' in t && t.object ? t.object : null;
+  const name = targetTitle(t, fieldMeta?.label ?? null);
+  const icon: IconName =
+    t.kind === 'sfField' || t.kind === 'poField'
+      ? FIELD_TYPE_ICONS[valueType]
+      : t.kind === 'sfButton' || t.kind === 'sfAction' || t.kind === 'sfTab'
+        ? 'action'
+        : 'element';
+  const sub =
+    t.kind === 'sfField'
+      ? [
+          fieldMeta ? cap(fieldMeta.dataType) : cap(valueType),
+          fieldMeta?.required ? 'required' : null,
+          fieldMeta && !fieldMeta.updateable && !fieldMeta.createable ? 'read-only' : null,
+        ]
+      : [
+          t.kind === 'sfButton' || t.kind === 'sfAction'
+            ? 'Button'
+            : t.kind === 'sfTab'
+              ? 'Tab'
+              : t.kind === 'poField'
+                ? `Page object element · ${t.pageObject.path}`
+                : 'Table',
+        ];
+  return (
+    <div className="step-title">
+      <Icon name={icon} size={18} />
+      <div>
+        <h3 title={t.kind === 'sfField' ? `${t.object}.${t.field}` : undefined}>
+          {object && object !== name ? `${object} · ${name}` : name}
+        </h3>
+        <p className="muted small">{sub.filter(Boolean).join(' · ')}</p>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Builder side panel (spec §6.3): the five shared sections and Add / Add & Run.
- * Remount it (React `key`) for each new draft: the form state starts from the draft.
+ * Saral Recorder step card (spec §6.3, layout M12a-2): the element, the action as segmented
+ * buttons, the value (or the assert) up front; Location, Element, Action options, Timing and
+ * Behaviour under *Advanced*; footer *Save & Run* (Enter) / *Save step* / *Cancel*. After saving
+ * the card closes. Remount it (React `key`) for each new draft: the form starts from the draft.
  */
 export function BuilderPanel({
   builder,
@@ -69,6 +131,7 @@ export function BuilderPanel({
   onAdded,
   onClose,
   recording,
+  header = true,
 }: Props) {
   const [step, setStep] = useState<UiActionStep | null>(() =>
     existing ? existing.step : stepFromDraft(draft),
@@ -89,6 +152,8 @@ export function BuilderPanel({
       : null,
   );
   const [busy, setBusy] = useState(false);
+  /** The step was saved or the card cancelled: the card closes until the next draft. */
+  const [closed, setClosed] = useState(false);
   /** Re-run Step: picklist labels from the Metadata Cache (a draft brings its own). */
   const [existingPicklist, setExistingPicklist] = useState<string[]>([]);
   const plField = existing && step?.target.kind === 'sfField' ? step.target.field : null;
@@ -135,22 +200,44 @@ export function BuilderPanel({
     [step, fields, draft],
   );
 
-  if (!draft && !existing)
+  const titleBar = header ? (
+    <header>
+      <Icon name="record" />
+      <strong>Saral Recorder</strong>
+      <span className="muted ellipsis" title={builder.relPath}>
+        {builder.relPath.split('/').pop()}
+      </span>
+      <span className="spacer" />
+      <button onClick={onClose} title="Stop recording and close the Saral Recorder's browser">
+        Close Saral Recorder
+      </button>
+    </header>
+  ) : null;
+  const statusLine = status && (
+    <p role="status" className={`recorder-status ${status.error ? 'error' : 'muted'}`}>
+      {status.text}
+    </p>
+  );
+
+  if ((!draft && !existing) || closed)
     return (
       <aside className="builder-panel" aria-label="Saral Recorder">
-        <header>
-          <Icon name="record" />
-          <strong>Saral Recorder</strong>
-          <span className="spacer" />
-          <button onClick={onClose}>Close Saral Recorder</button>
-        </header>
+        {titleBar}
         {recording}
-        <p className="muted">
-          Saral Recorder is running on <code>{builder.connection}</code>, recording into{' '}
-          <code>{builder.relPath}</code>. Right-click an element in the browser and choose{' '}
-          <em>Add to test</em>. Page changes show up above as proposals; turn on{' '}
-          <em>Record clicks</em> to record button clicks.
-        </p>
+        <div className="recorder-empty">
+          <Icon name="action" size={24} />
+          <strong>Record a step</strong>
+          <p>
+            Right-click a field in the browser and choose <em>Set value…</em>,{' '}
+            <em>Assert value…</em> or <em>Click</em>. <em>Open in Recorder</em> shows every option
+            here.
+          </p>
+          <p className="muted small">
+            Saral Recorder is running on <code>{builder.connection}</code>, recording into{' '}
+            <code title={builder.relPath}>{builder.relPath.split('/').pop()}</code>.
+          </p>
+        </div>
+        {statusLine}
       </aside>
     );
 
@@ -167,14 +254,7 @@ export function BuilderPanel({
   const submit = async (run: boolean) => {
     if (!step || busy) return;
     setBusy(true);
-    const doing = existing
-      ? run
-        ? 'Saving and running'
-        : 'Saving'
-      : run
-        ? 'Adding and running'
-        : 'Adding';
-    setStatus({ text: `${doing}…` });
+    setStatus({ text: run ? 'Saving and running…' : 'Saving…' });
     try {
       const r = existing
         ? await window.saral.builderRerun({ stepId: existing.stepId, step, run })
@@ -186,6 +266,7 @@ export function BuilderPanel({
             run,
           });
       setStatus({ text: r.status, error: r.passed === false });
+      setClosed(true);
       onAdded(r.test, r.stepId);
     } catch (e) {
       setStatus({ text: String((e as Error).message ?? e), error: true });
@@ -195,13 +276,20 @@ export function BuilderPanel({
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void submit(true); // Enter = Add & Run
+    void submit(true); // Enter = Save & Run
+  };
+  const cancel = () => {
+    if (existing && onCancelExisting) onCancelExisting();
+    else {
+      setStatus(null);
+      setClosed(true);
+    }
   };
   const target = step?.target;
   const locator =
     step && target && (target.kind === 'sfField' || target.kind === 'sfButton') ? (
       <details className="locator">
-        <summary>Locator</summary>
+        <summary title="How the element is found on the page when the step runs">Locator</summary>
         <table aria-label="Locator candidates">
           <tbody>
             {candidates.map((c, i) => (
@@ -217,6 +305,7 @@ export function BuilderPanel({
         </table>
         <button
           type="button"
+          title="Find the element again on the page as it is now"
           onClick={() =>
             void window.saral
               .builderRefreshLocators(step.target, pageContext, step.frame ?? null)
@@ -228,6 +317,7 @@ export function BuilderPanel({
         </button>{' '}
         <button
           type="button"
+          title="Highlight the element the step will use"
           onClick={() =>
             void window.saral
               .builderTestLocator(step.target, pageContext, step.frame ?? null)
@@ -239,122 +329,179 @@ export function BuilderPanel({
         </button>
       </details>
     ) : null;
+  const readCurrent =
+    step && window.saral.builderReadValue
+      ? () => window.saral.builderReadValue(step.target, pageContext, step.frame ?? null)
+      : undefined;
+  const valueLabel = step?.interaction === 'selectByPosition' ? 'Index' : 'Value';
 
   return (
     <aside className="builder-panel" aria-label="Saral Recorder">
-      <header>
-        <Icon name="record" />
-        <strong>Saral Recorder</strong>
-        <span className="muted">{builder.relPath}</span>
-        <span className="spacer" />
-        <button onClick={onClose}>Close Saral Recorder</button>
-      </header>
+      {titleBar}
       {recording}
       <ExpressionContext.Provider value={{ variables: [], fields: fields.map((f) => f.apiName) }}>
-        <form onSubmit={onSubmit} aria-label={existing ? 'Re-run Step' : 'New step'}>
-          {existing ? (
-            <p className="muted" role="note">
-              Re-run Step <code>{existing.stepId}</code>: Save replaces it in place; Save &amp; Run
-              (Enter) also runs it in this browser.
-            </p>
-          ) : null}
-          {draft && !existing ? (
-            <ElementTreeSection
-              page={pageContext}
-              sub={draft.subContext}
-              wrap={wrap}
-              onPage={setPage}
-              onWrap={setWrap}
-            />
-          ) : null}
-          {step ? (
-            <>
-              <ElementInfoSection
-                step={step}
-                onChange={setStep}
-                fields={fields}
-                fieldMeta={fieldMeta}
-                valueType={valueType}
-                picklistValues={picklistValues}
-                locator={locator}
+        <form
+          onSubmit={onSubmit}
+          aria-label={existing ? 'Re-run Step' : 'New step'}
+          className="step-card"
+        >
+          <div className="step-card-body">
+            {existing ? (
+              <p className="muted small" role="note">
+                Editing step <code>{existing.stepId}</code>: Save &amp; Run replaces it and runs it
+                in this browser.
+              </p>
+            ) : null}
+            {step ? (
+              <>
+                <StepTitle step={step} fieldMeta={fieldMeta} valueType={valueType} />
+                <ActionPicker
+                  offered={interactions}
+                  value={step.interaction}
+                  onChange={(i) => setStep(withInteraction(step, i, valueType))}
+                />
+                {VALUE_INTERACTIONS.includes(step.interaction) && step.value && (
+                  <ValueInput
+                    key={`${step.interaction}:${valueType}`}
+                    label={valueLabel}
+                    type={step.interaction === 'selectByPosition' ? 'number' : valueType}
+                    value={step.value.expr}
+                    options={step.interaction === 'selectByPosition' ? [] : picklistValues}
+                    onChange={(expr) =>
+                      step.value && setStep({ ...step, value: { ...step.value, expr } })
+                    }
+                  />
+                )}
+                {step.interaction === 'assert' && (
+                  <AssertEditor
+                    step={step}
+                    options={picklistValues}
+                    current={draft?.value ?? null}
+                    readCurrent={readCurrent}
+                    onChange={setStep}
+                  />
+                )}
+                {DETAIL_INTERACTIONS.includes(step.interaction) && (
+                  <InteractionSection
+                    step={step}
+                    onChange={setStep}
+                    interactions={interactions}
+                    valueType={valueType}
+                    picklistValues={picklistValues}
+                    part="details"
+                    bare
+                  />
+                )}
+                {isTableStep(step) && <RowScopeSection step={step} onChange={setStep} />}
+                <details className="advanced">
+                  <summary title="Location, element, timing and behaviour of the step">
+                    Advanced{' '}
+                    <span className="muted small" aria-label="Advanced summary">
+                      {advancedSummary(step, pageContext)}
+                    </span>
+                  </summary>
+                  {!existing && draft ? (
+                    <ElementTreeSection
+                      page={pageContext}
+                      sub={draft.subContext}
+                      wrap={wrap}
+                      onPage={setPage}
+                      onWrap={setWrap}
+                    />
+                  ) : null}
+                  <ElementInfoSection
+                    step={step}
+                    onChange={setStep}
+                    fields={fields}
+                    fieldMeta={fieldMeta}
+                    valueType={valueType}
+                    picklistValues={picklistValues}
+                    locator={locator}
+                  />
+                  <InteractionSection
+                    step={step}
+                    onChange={setStep}
+                    interactions={interactions}
+                    valueType={valueType}
+                    picklistValues={picklistValues}
+                    part="extras"
+                  />
+                  <WaitsSection
+                    waits={step.waits}
+                    onChange={(waits) => setStep({ ...step, waits })}
+                  />
+                  <OptionsSection
+                    options={step.options}
+                    onChange={(options) => setStep({ ...step, options })}
+                  />
+                  {pageContext.kind === 'sfRecord' &&
+                    (pageContext.mode === 'new' || pageContext.mode === 'edit') &&
+                    !existing && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Add a step for every required field of this page that has none yet"
+                        onClick={() =>
+                          void window.saral
+                            .builderAddRequired(pageContext, selectedStepId)
+                            .then((r) => {
+                              setStatus({
+                                text: r.added.length
+                                  ? `Added required fields: ${r.added.join(', ')}`
+                                  : 'Every required field already has a step',
+                              });
+                              if (r.stepId) onAdded(r.test, r.stepId);
+                            })
+                            .catch((e: unknown) => setStatus({ text: String(e), error: true }))
+                        }
+                      >
+                        Add required fields
+                      </button>
+                    )}
+                </details>
+              </>
+            ) : draft && draft.target.kind === 'unknown' ? (
+              <PoElementForm
+                root={builder.root}
+                draft={draft}
+                onSaved={(path, element) => {
+                  const edits = editsFromDraft({
+                    ...draft,
+                    target: { kind: 'poField', pageObject: { path, element: element.name } },
+                    interaction: isInput(draft) ? 'set' : 'click',
+                  });
+                  if (edits) setStep(UiActionStepSchema.parse(stepFromEdits(edits)));
+                  setStatus({ text: `Saved ${element.name} to ${path}` });
+                }}
               />
-              {isTableStep(step) && <RowScopeSection step={step} onChange={setStep} />}
-              <InteractionSection
-                step={step}
-                onChange={setStep}
-                interactions={interactions}
-                valueType={valueType}
-                picklistValues={picklistValues}
-              />
-              <WaitsSection waits={step.waits} onChange={(waits) => setStep({ ...step, waits })} />
-              <OptionsSection
-                options={step.options}
-                onChange={(options) => setStep({ ...step, options })}
-              />
-            </>
-          ) : draft && draft.target.kind === 'unknown' ? (
-            <PoElementForm
-              root={builder.root}
-              draft={draft}
-              onSaved={(path, element) => {
-                const edits = editsFromDraft({
-                  ...draft,
-                  target: { kind: 'poField', pageObject: { path, element: element.name } },
-                  interaction: isInput(draft) ? 'set' : 'click',
-                });
-                if (edits) setStep(UiActionStepSchema.parse(stepFromEdits(edits)));
-                setStatus({ text: `Saved ${element.name} to ${path}` });
-              }}
-            />
-          ) : (
-            <p className="muted">Unknown element</p>
-          )}
-
-          {pageContext.kind === 'sfRecord' &&
-            (pageContext.mode === 'new' || pageContext.mode === 'edit') &&
-            !existing && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void window.saral
-                    .builderAddRequired(pageContext, selectedStepId)
-                    .then((r) => {
-                      setStatus({
-                        text: r.added.length
-                          ? `Added required fields: ${r.added.join(', ')}`
-                          : 'Every required field already has a step',
-                      });
-                      if (r.stepId) onAdded(r.test, r.stepId);
-                    })
-                    .catch((e: unknown) => setStatus({ text: String(e), error: true }))
-                }
-              >
-                Add required fields
-              </button>
+            ) : (
+              <p className="muted">Unknown element</p>
             )}
+          </div>
           <footer className="builder-footer">
-            <button type="button" disabled={!step || busy} onClick={() => void submit(false)}>
-              {existing ? 'Save' : 'Add'}
-            </button>
-            <button type="submit" disabled={!step || busy}>
-              {existing ? 'Save & Run' : 'Add & Run'}
+            <button
+              type="submit"
+              className="primary"
+              disabled={!step || busy}
+              title="Save the step and run it in the browser (Enter)"
+            >
+              Save &amp; Run
             </button>
             <button
               type="button"
-              onClick={() => (existing && onCancelExisting ? onCancelExisting() : setStep(null))}
-              disabled={busy}
+              disabled={!step || busy}
+              title="Save the step without running it"
+              onClick={() => void submit(false)}
             >
+              {existing ? 'Save' : 'Save step'}
+            </button>
+            <button type="button" onClick={cancel} disabled={busy} title="Close without saving">
               Cancel
             </button>
           </footer>
-          {status && (
-            <p role="status" className={status.error ? 'error' : 'muted'}>
-              {status.text}
-            </p>
-          )}
         </form>
       </ExpressionContext.Provider>
+      {statusLine}
     </aside>
   );
 }

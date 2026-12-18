@@ -152,6 +152,9 @@ export function defaultInteraction(
   action: CaptureAction,
 ): Interaction {
   if (action === 'addAssertion') return 'assert';
+  if (action === 'clickElement') return 'click';
+  if (action === 'setValue' && target.kind === 'sfField')
+    return valueTypeFor(field) === 'list' ? 'select' : 'set';
   if (target.kind === 'sfButton' || target.kind === 'sfAction' || target.kind === 'sfTab')
     return 'click';
   if (target.kind === 'sfField') {
@@ -229,11 +232,13 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     interaction =
       c.action === 'addAssertion'
         ? 'assert'
-        : actionCell || c.button
-          ? 'rowAction'
-          : row.cell
-            ? 'read'
-            : 'click';
+        : c.action === 'clickElement'
+          ? 'click'
+          : actionCell || c.button
+            ? 'rowAction'
+            : row.cell
+              ? 'read'
+              : 'click';
   }
   const subContext: string[] = [];
   if (c.modal) subContext.push(`Modal: ${c.modal.title || '(untitled)'}`);

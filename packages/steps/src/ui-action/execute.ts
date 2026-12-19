@@ -258,6 +258,22 @@ async function clickAndAnswer(
   }
 }
 
+/**
+ * After a click (M12a-5): done as soon as the clicked element is gone (a close button, a link that
+ * navigates) or the page is Lightning idle, whichever comes first. The runner then skips its own
+ * after-wait, so a close button does not wait for background requests.
+ */
+async function settleAfterClick(page: Page, loc: Locator, leftMs: number): Promise<boolean> {
+  const cap = Math.min(leftMs, 15_000);
+  const gone = loc.waitFor({ state: 'hidden', timeout: Math.min(cap, 5000) }).then(
+    () => 'gone' as const,
+    () => 'stays' as const,
+  );
+  const idle = lightningIdle(page, { timeoutMs: cap }).then(() => 'idle' as const);
+  const first = await Promise.race([gone.then((g) => (g === 'gone' ? g : idle)), idle]);
+  return first === 'gone' || first === 'idle';
+}
+
 /** Record page regions (M12a-5): their value is read without labels (highlights, path). */
 const isRegion = (t: Target): boolean =>
   (t.kind === 'sfField' && (t.area === 'header' || t.area === 'highlights')) ||
@@ -352,7 +368,7 @@ async function genericAction(
   switch (step.interaction) {
     case 'click': {
       const isSave =
-        step.target.kind === 'sfButton' &&
+        (step.target.kind === 'sfButton' || step.target.kind === 'sfAction') &&
         /^save(edit)?$/i.test(step.target.name) &&
         ['new', 'clone', 'edit'].includes(pc.mode ?? '');
       const base = isSave ? await saveBaseline(page) : null;
@@ -361,7 +377,10 @@ async function genericAction(
         step.target.kind === 'sfField' ? loc.locator('a[href]').filter({ visible: true }) : null;
       if (link && (await link.count()) === 1) await link.click({ timeout: t });
       else await loc.click({ timeout: t });
-      if (!isSave || !base) return {};
+      if (!isSave || !base) {
+        if (step.waits.after !== 'auto') return {};
+        return { settled: await settleAfterClick(page, loc, left()) };
+      }
       if (step.flags.expectSaveError) {
         // Expect save error: Salesforce must refuse the save (the error dialog, field errors).
         const out = await waitForSaveOutcome(page, base, {
@@ -734,8 +753,10 @@ export const uiAction: StepExecutor<UiActionStep> = {
     const poEl =
       po && target.kind === 'poField' ? poItem(po, target.pageObject.element ?? '') : null;
     ctx.lastElement = loc;
+    ctx.throwIfStopped();
     if (step.waits.before === 'auto')
       await autoWait(loc, { timeoutMs: left(), pollMs: step.waits.pollMs });
+    ctx.throwIfStopped();
     if (step.options.scrollIntoView)
       await loc.scrollIntoViewIfNeeded({ timeout: t }).catch(() => undefined);
     if (step.options.highlight) await highlight(loc);

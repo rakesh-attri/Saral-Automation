@@ -419,3 +419,49 @@
     - `m13a-recorder` 10/10 on its own. In the combined run, which competed with the Docker visual run for CPU, M13A-RUN1's first Run test reported "Run failed", and the retry's New Test timed out waiting for the Docked Recorder.
     - Layout-robustness 4/4 (move-field, rename-section, relabel-field, record-type).
   - Video: `quick-start.mp4` (4:30, 19 chapters) and `how-to-add-a-step.mp4` (30 s) re-recorded against saral-dev.
+
+## M12a-5 — Auto locators: any element of a Salesforce page without writing locators (2026-12-19)
+- **Tier 1, metadata** — the parts of a record page that were "unknown" before are Salesforce targets:
+  - *Record header* title and *Highlights fields*: `sfField` with `area: header | highlights`, mapped through the *Compact layout* (new `MetadataService.compactLayout`, UI API `layoutType=Compact`; compound items such as Name stand for their parent field). They only show values: Quick add offers *Assert value…* and *Click*.
+  - *Path stage* (new `sfPath`): click a stage, assert the current one.
+  - *Record actions* by API name (`sfAction` `Global.NewCase`, `Submit`, from the page's selection marker; the actions metadata now includes the record page's quick actions). Buttons in a modal's footer stay buttons.
+  - Record tabs (`sfTab`) and *Related list headers* (`sfRelatedList` without a Row Scope; new `MetadataService.relatedLists`).
+  - Resolved by role and label in the record page scope (`packages/locators/src/regions.ts`); values are read through shadow roots without screen reader text. Metadata Cache schema 4.
+- **Tier 2, standard Salesforce UI**:
+  - *Salesforce control* (new `sfControl`): role + accessible name inside its labelled container — modal (title), the "We hit a snag" error dialog, toast, card (title), section (heading). No selector is stored (`controls.ts`). The Recorder captures role, accessible name, container and the error text in the page.
+  - *Check Salesforce message*: Page Message renamed in the UI, with `action: check | read | close`; `pageError` covers the error dialog, page errors and field errors. *Assert value…* on the error dialog adds it and runs it.
+  - *Expect save error* (`flags.expectSaveError`): a Save that Salesforce refuses passes, one that saves fails. The Recorder marks the Save it just ran when the next recorded step checks the error, in the same undo entry.
+- **Tier 3, Smart locator** (new `smart` target) for everything else, custom components included: the best locator and up to two *Fallback locators* in the step — role + name, label, a stable `data-*` / `aria-label` / `name` / `title` / `placeholder` attribute, own text — scoped to the labelled container or the custom component, each matching exactly one element when recorded. Never XPath, CSS, positions, generated or record ids, or values of the record on the page. *Auto name* such as `Saral Tasks card · Add task`.
+  - No page-object form by default: the step card shows the Smart locator and *Save to page object* on demand, with a suggested file (`pageobjects/lead/LeadRecord.po.yaml`, `SaralRowTable.po.yaml`) and element name (`addTaskButton`). Elements with nothing stable still get the form.
+  - *Locator healed*: step results carry `locator: { strategy, matchedIndex, healed, matched }` (page-object elements too); the Run view and the HTML report show it, and *Update locator* (`test:updateLocator`) makes the matched locator primary in the step or the page object file.
+  - *Variable suggestion*: an assert or set whose value is a variable's value offers `{LeadName}`, with *Use the text instead*.
+- **UX and speed**:
+  - The red "this element needs more options" chip is a neutral hint: *Opened in the Saral Recorder to finish this step*.
+  - *Running indicator*: Save & Run shows `Running · 2.4 s` and *Stop* in the step card and the Quick add chip (`builder:stopStep`); a stopped step waits no more and does not act afterwards.
+  - *Self-closing click*: a click whose element goes away (close buttons, links that navigate) is done at once.
+  - *Step timing* (`timing: { waitMs, actionMs }`) for every step; each Save & Run adds `… · wait 25 ms · action 253 ms` to Status history, over 3 s marked *Slow*.
+  - Fixes for slow steps: one Lightning idle wait per Save & Run instead of two when the page already shows; reads and asserts wait at most 1 s for idle first (they retry until they hold). Measured on saral-dev: Set, Close error dialog, Check Salesforce message and the header assert take 0.04–0.41 s each (an assert just after a page load took 2.96 s before).
+  - *Failure summary*: test results carry `failure` (the failing step's name, error and screenshot, or the cause outside the steps: browser closed, time-out, engine). The Docked Recorder and the Run view show it with *Show step*; never a bare "Run failed". A step whose browser closed fails with "The browser closed while step "…" was running" and is not retried.
+- **Fixes found on the way**:
+  - Closing the Saral Recorder from the Docked Recorder left Studio showing it as docked, without *Continue recording*.
+  - Saving a test could fail with `EPERM` on Windows while another process had the file open: the rename is retried briefly.
+  - The Saral Tasks LWC fixture template had been reformatted by Prettier into markup the LWC compiler rejects; it is fixed and LWC templates are excluded from Prettier.
+- **Fixtures** (deployed to saral-dev): the Lead Dynamic Forms page gets a Related tab with the related-list container; new `lwc-dom` variant in `scripts/lib/deploy.mjs` (the Saral Tasks component with another DOM). A path on the Dynamic Forms page did not render on saral-dev, so the Path stage is covered by unit tests on our own markup.
+- **Test hook**: with `SARAL_DEBUG_PORT`, a second browser open at the same time gets the next port, so e2e tests can reach a run's fresh browser.
+- **Terms** (GLOSSARY): Record header, Highlights field, Compact layout, Path stage, Record action, Related list header, Salesforce control, Check Salesforce message, Expect save error, Smart locator, Auto name, Fallback locator, Locator healed, Update locator, Save to page object, Variable suggestion, Running indicator, Step timing, Failure summary, Self-closing click.
+- **Docs**: `docs/quick-start.md` (any element, Running indicator, failure summary), `docs/locators.md` (three tiers, self-healing).
+- **Tier rules found in e2e**: a Save in a modal footer stays a button (the footer uses the record actions markup); Visualforce, site and framed pages are custom pages, so their elements get a Smart locator, not a Salesforce control.
+- **Tests**:
+  - Unit / integration: metadata (compact layout, quick actions, related lists), regions, Salesforce controls and Smart locators on our own fixture pages (`recordPage.html.ts`, `controls.html.ts`), candidate ranking and rejection, healing with `matchedIndex`, Check Salesforce message and Expect save error, self-closing click under a spinner, Step timing and BrowserClosed in the runner, Failure summary, Update locator (Smart and page object), the Docked Recorder's failure summary and running indicator, Locator healed in the Run view, Save to page object.
+  - e2e against saral-dev, new `e2e/m12a5-auto-locators.spec.ts`:
+    - M12A5-ERR1 + HDR1: Last Name `{LeadName}` → Save (refused) → Check Salesforce message → Close error dialog → Company → Save (recorded click) → toast check → header assert offered as `{LeadName}`; the YAML has `expectSaveError`, an `sfControl`, `area: header` and no selector or page object.
+    - M12A5-SPD1: Status history timings of every simple step under 1.5 s (0.05–0.43 s measured), none slow; no page-object form.
+    - M12A5-RUN: the recorded test passes from the Docked Recorder.
+    - M12A5-LWC1: Task note and Add task recorded as Smart locators; after deploying the `lwc-dom` variant the test passes through the Engine (both on their primary `role` locator), then the component is restored.
+    - M12A5-CRASH1: the run's browser closed mid-run, from Studio's Run view and from the Docked Recorder (Fresh browser): both show "The browser closed…" with the step, no bare "Run failed".
+  - `e2e/studio/flows.spec.ts` M10-PO1 now opens *Save to page object* from the Smart locator step.
+- **Checks**:
+  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (120 files, 624 tests), `pnpm test:integration` (22 files, 124 tests).
+  - e2e against saral-dev: `m12a5-auto-locators` 6/6, `m13a-recorder` 10/10, `m13a-layout` 2/2, `studio/flows` 19/19, `fixtures/robustness` 1/1.
+  - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).
+  - `pnpm visual` 25/25 after `pnpm visual:update`: the test editor's Element section has *Shows on* (4 baselines).

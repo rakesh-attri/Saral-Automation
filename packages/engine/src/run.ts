@@ -30,7 +30,7 @@ import {
   loadTestCase,
 } from './project';
 import type { ExecutorRegistry } from './registry';
-import type { RowResult, StepResult, TestResult } from './result';
+import { failureSummary, type RowResult, type StepResult, type TestResult } from './result';
 import { groupResult, runSteps, skippedResult, toError, type StepsOutcome } from './runner';
 import { VariableStore, type SharedScopes } from './variables';
 import type { RunControl } from './debug';
@@ -207,6 +207,8 @@ export async function runTestCase(
     ...(videos.length ? { videos } : {}),
     ...(stopped ? { stopped: true } : {}),
   };
+  const failure = failureSummary(result);
+  if (failure) result.failure = failure;
   await writeFile(join(outDir, 'result.json'), JSON.stringify(result, null, 2));
   return result;
 }

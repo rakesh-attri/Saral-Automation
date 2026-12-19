@@ -1,6 +1,7 @@
 import { promoteLocator } from '@saral/model';
 import { describe, expect, it } from 'vitest';
 import { RawCaptureSchema } from './capture';
+import { classify } from './interpret';
 import { suggestVariable } from './quick';
 import { isUnstable, smartCandidates, smartElementName, smartName, smartScopeOf } from './smart';
 
@@ -101,6 +102,15 @@ describe('Smart locator candidates (M12a-5)', () => {
     expect(smartName(c, undefined, [{ kind: 'text', value: 'Print' }], page)).toBe(
       'Lead page · Print',
     );
+    // Visualforce on a Lightning tab: the page is named after the Visualforce page.
+    expect(
+      smartName(
+        cap({ frameUrl: 'https://x.vf.force.com/apex/SaralM10Page?sfdc.tabName=01r' }),
+        undefined,
+        [{ kind: 'label', value: 'Reference' }],
+        { kind: 'sfApp', recordType: null },
+      ),
+    ).toBe('SaralM10Page page · Reference');
     expect(smartElementName('Saral Tasks card · Add task', 'button')).toBe('addTaskButton');
     expect(smartElementName('Saral Tasks card · Task note', 'textbox')).toBe('taskNoteInput');
     expect(smartElementName('Lead page · Print', null)).toBe('print');
@@ -126,5 +136,26 @@ describe('Variable suggestion and Update locator (M12a-5)', () => {
     expect(promoteLocator(['a', 'b', 'c'], 2)).toEqual(['c', 'a', 'b']);
     expect(promoteLocator(['a', 'b'], 0)).toEqual(['a', 'b']);
     expect(promoteLocator(['a'], 5)).toEqual(['a']);
+  });
+});
+
+describe('Salesforce control or Smart locator (M12a-5)', () => {
+  it('a labelled input on a Lightning page is a control; on a Visualforce page it is left to tier 3', () => {
+    const c = cap({ tag: 'input', control: { role: 'textbox', name: 'Reference' } });
+    expect(classify(c, { kind: 'sfApp', recordType: null })).toEqual({
+      kind: 'sfControl',
+      role: 'textbox',
+      name: 'Reference',
+    });
+    expect(classify(c, { kind: 'vf', page: 'SaralM10Page', recordType: null }).kind).toBe(
+      'unknown',
+    );
+    // Visualforce on a Lightning tab: the top page is Lightning, the element is in a frame.
+    const inFrame = cap({
+      tag: 'input',
+      control: { role: 'textbox', name: 'Reference' },
+      frameUrl: 'https://x.vf.force.com/apex/SaralM10Page',
+    });
+    expect(classify(inFrame, { kind: 'sfApp', recordType: null }).kind).toBe('unknown');
   });
 });

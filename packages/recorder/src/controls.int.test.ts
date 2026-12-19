@@ -66,6 +66,15 @@ describe('Salesforce controls in the Saral Recorder (M12a-5)', () => {
     expect(quickOffer(close, 'q1')?.title).toBe('Error dialog · Close error dialog');
   });
 
+  it('Save in a modal footer stays a button (the footer uses the record actions markup)', async () => {
+    await recordViaMenu(page.getByRole('button', { name: 'Save', exact: true }), 'addStep');
+    expect((await interpret(await next(), { metadata: md })).target).toEqual({
+      kind: 'sfButton',
+      object: 'Lead',
+      name: 'SaveEdit',
+    });
+  });
+
   it("the modal's close button: a control in the dialog named by its title", async () => {
     await recordViaMenu(page.getByRole('button', { name: 'Cancel and close' }), 'addStep');
     expect((await interpret(await next(), { metadata: md })).target).toEqual({

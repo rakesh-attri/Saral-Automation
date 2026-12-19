@@ -582,6 +582,29 @@ describe('Builder host: toast checks and app navigation items (M12a-3)', () => {
     expect(ctx2.steps[0]).toMatchObject({ flags: { expectSaveError: false } });
   });
 
+  it('M12a-5: closing the Recorder (from the Docked Recorder too) tells every window', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const { session, close } = fakeSession();
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs: createDocumentStore({ emit: () => undefined }),
+      emit: (e) => events.push(e),
+      start: async () => session,
+    });
+    const rel = 'tests/lead/Close.test.yaml';
+    await saveFile(root, rel, 'test', { id: 't_c', name: 'Close', tags: [], steps: [] });
+    await host.launch(root, 'AdminDev', rel);
+    await host.close();
+    expect(close).toHaveBeenCalled();
+    expect(events).toContainEqual({ kind: 'closed' });
+    // Closing again: nothing runs, nothing to tell.
+    await host.close();
+    expect(events.filter((e) => e.kind === 'closed')).toHaveLength(1);
+  });
+
   it('Click on the Leads navigation item records and runs Go to Leads (no page object)', async () => {
     const root = await copy();
     const events: BuilderEvent[] = [];

@@ -159,11 +159,12 @@ async function focusConsoleTab(
   ctx.log(`console ${which} tab: ${(await tab.getAttribute('title')) ?? ''}`);
 }
 
-async function waitForPage(page: Page, p: PageContext, timeoutMs: number): Promise<void> {
+/** Waits until the browser shows `p`; true when it already did at the first check. */
+async function waitForPage(page: Page, p: PageContext, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
+  for (let first = true; ; first = false) {
     const modalOpen = (await activeScope(page)).kind === 'modal';
-    if (urlMatches(p, page.url(), modalOpen) !== false) return;
+    if (urlMatches(p, page.url(), modalOpen) !== false) return first;
     if (Date.now() > deadline)
       throw new Error(
         `Expected the ${describePage(p)} page but the browser is on ${new URL(page.url()).pathname}`,
@@ -179,9 +180,14 @@ export const uiPageContext: StepExecutor<UiPageContextStep> = {
   describe,
   async execute(step, ctx) {
     const page = await ctx.useConnection(step.connection);
+    const urlBefore = page.url();
     await navigateIfNeeded(step, ctx, page);
     if (step.page.consoleTab) await focusConsoleTab(page, step.page.consoleTab, ctx);
-    await waitForPage(page, step.page, ctx.settings.actionTimeoutMs);
+    const already =
+      (await waitForPage(page, step.page, ctx.settings.actionTimeoutMs)) &&
+      ctx.recorderStep &&
+      page.url() === urlBefore &&
+      !step.page.consoleTab;
     if (step.page.kind === 'pageObject' && step.page.pageObject) {
       // Page object page: its URL rule, and its frame when it lives in one.
       const po = await ctx.pageObject(step.page.pageObject.path);
@@ -203,7 +209,9 @@ export const uiPageContext: StepExecutor<UiPageContextStep> = {
       await findFrame(page, { url: `/apex/${step.page.page}` }, ctx.settings.actionTimeoutMs);
     const rec = RECORD_URL.exec(new URL(page.url()).pathname);
     if (rec?.[2]) ctx.setVar('RecordId', rec[2]);
-    await lightningIdle(page, { timeoutMs: 15_000 });
+    // Save & Run in the Saral Recorder, already on the page, nothing navigated: the step's own
+    // waits cover Lightning idle (one idle wait per Save & Run instead of two; M12a-5).
+    if (!already) await lightningIdle(page, { timeoutMs: 15_000, signal: ctx.stepSignal });
     const prev = ctx.pageContext;
     ctx.pageContext = step.page;
     try {

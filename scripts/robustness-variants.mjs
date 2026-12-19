@@ -20,7 +20,10 @@ if (!alias) {
 
 const wanted = process.argv.slice(2);
 // `df-*` variants change the Sales app's Dynamic Forms page: the M13a layout e2e uses them.
-const names = wanted.length ? wanted : Object.keys(VARIANTS).filter((n) => !n.startsWith('df-'));
+// `lwc-dom` changes the Saral Tasks component: the M12a-5 Smart locator e2e uses it.
+const names = wanted.length
+  ? wanted
+  : Object.keys(VARIANTS).filter((n) => !n.startsWith('df-') && n !== 'lwc-dom');
 const results = [];
 for (const name of names) {
   const variant = VARIANTS[name];

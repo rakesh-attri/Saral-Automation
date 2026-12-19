@@ -9,6 +9,7 @@ import { EMPTY_SELECTION, single, type TreeSelection } from '../components/StepT
 import { VariablesPanel } from '../components/VariablesPanel';
 import { plainMessage } from '../plainMessage';
 import { StatusHistory, type StatusEntry } from '../components/StatusHistory';
+import { FailureSummaryView } from '../components/FailureSummary';
 import { newRun, reduceRun, type RunState } from '../components/RunView';
 import { Icon } from '../components/ui/Icon';
 import { LogoMark } from '../components/ui/LogoMark';
@@ -91,7 +92,8 @@ export function RecorderApp() {
           setBuilder((b) => (b ? { ...b, docked: e.docked } : b));
           break;
         case 'status':
-          setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
+          // Step timing goes to the Status history only (the step card shows the result).
+          if (!e.timing) setMessage({ text: e.message, ...(e.error ? { error: true } : {}) });
           setStatusLog((l) =>
             [
               ...l,
@@ -100,6 +102,7 @@ export function RecorderApp() {
                 text: e.message,
                 error: !!e.error,
                 ...(e.refusal ? { refusal: e.refusal } : {}),
+                ...(e.timing?.slow ? { slow: true } : {}),
               },
             ].slice(-100),
           );
@@ -319,11 +322,14 @@ export function RecorderApp() {
   const runText = !run
     ? null
     : run.state === 'error'
-      ? `Run failed: ${run.error ?? 'unknown error'}`
+      ? `Saral could not run the test: ${run.error ?? 'no cause was given'}`
       : running
         ? 'Running…'
         : result
-          ? `Run ${result.status}${result.error ? `: ${result.error.message}` : ''}`
+          ? result.status === 'passed'
+            ? 'Run passed'
+            : (result.failure?.text ??
+              `Run failed: ${result.error?.message ?? 'no step reported an error'}`)
           : 'Run finished';
 
   return (
@@ -462,7 +468,7 @@ export function RecorderApp() {
       </div>
       {(runText || message) && (
         <footer className="recorder-statusbar">
-          {runText && (
+          {runText && !(result?.failure && !running) && (
             <p
               role="status"
               aria-label="Last run"
@@ -471,6 +477,13 @@ export function RecorderApp() {
             >
               {plainMessage(runText)}
             </p>
+          )}
+          {result?.failure && !running && builder && (
+            <FailureSummaryView
+              failure={result.failure}
+              root={builder.root}
+              onShowStep={(id) => setSelection(single(id))}
+            />
           )}
           {message && (
             <p

@@ -158,6 +158,20 @@ async function screenshot(ctx: RunContext, step: Step, tag: string, into: string
 }
 
 /** Runs one step: disabled → skip; before wait; execute (timeout, retries); after wait; screenshots. */
+/** Before a read or assert: at most this long for Lightning idle (M12a-5). */
+const READ_IDLE_MS = 1000;
+
+/** Messages Playwright gives when the page, context or browser it drove is gone. */
+const GONE =
+  /Target (page, context or browser|closed)|has been closed|Browser closed|browser has disconnected|Session closed|Target crashed|page crashed/i;
+
+/** Whether a step failed because its browser closed or crashed (not because of the page). */
+async function browserGone(ctx: RunContext, e: unknown): Promise<boolean> {
+  if (!GONE.test(String((e as Error)?.message ?? e))) return false;
+  const page = await ctx.currentPage().catch(() => undefined);
+  return !page || page.isClosed() || !page.context().browser()?.isConnected();
+}
+
 export async function runStep(original: Step, ctx: RunContext): Promise<StepResult> {
   // Edit and continue: a step changed while the run was paused runs as edited.
   let step = ctx.control ? ctx.control.effective(original) : original;
@@ -215,14 +229,24 @@ export async function runStep(original: Step, ctx: RunContext): Promise<StepResu
       ? ctx.settings.autoRetries
       : c.options.retries;
   const timeoutMs = c.waits?.timeoutMs ?? 30_000;
+  // Reads and asserts change nothing and retry until they hold: before them, a short Lightning
+  // idle wait is enough (M12a-5: a check right after a page load must not wait for every
+  // background request).
+  const readsOnly =
+    step.type === 'ui.action' &&
+    ['read', 'assert', 'readAttribute', 'assertState', 'assertTable'].includes(step.interaction);
   const waitFor = async (phase: 'before' | 'after') => {
     if (!c.waits) return;
     await runWait(await ctx.currentPage(), {
       mode: c.waits[phase] as never,
       custom: (phase === 'before' ? c.waits.beforeCustom : c.waits.afterCustom) as never,
-      timeoutMs,
+      timeoutMs:
+        phase === 'before' && readsOnly && c.waits.before === 'auto'
+          ? Math.min(timeoutMs, READ_IDLE_MS)
+          : timeoutMs,
       ...(c.waits.pollMs ? { pollMs: c.waits.pollMs } : {}),
       text: (e) => ctx.text(e),
+      signal: ctx.stepSignal,
     });
   };
 
@@ -250,9 +274,12 @@ export async function runStep(original: Step, ctx: RunContext): Promise<StepResu
         // Opening the browser (login) has its own timeouts and is not part of the step's.
         const conn = (step as { connection?: unknown }).connection;
         if (step.type.startsWith('ui.') && typeof conn === 'string') await ctx.browser(conn);
+        const t0 = Date.now();
         await waitFor('before');
+        const t1 = Date.now();
         const run = executor.execute(step, ctx);
         const outcome = (isContainer ? await run : await withTimeout(run, timeoutMs)) ?? {};
+        const t2 = Date.now();
         // A dialog this step raised did not match its Handle Dialog step.
         const dialogError = isContainer ? null : ctx.takeDialogError();
         if (dialogError) throw dialogError;
@@ -276,7 +303,10 @@ export async function runStep(original: Step, ctx: RunContext): Promise<StepResu
           result.error = { name: 'ChildStepFailed', message: 'A child step failed' };
           break;
         }
-        await waitFor('after');
+        // An auto after-wait is skipped when the step settled the page itself.
+        if (!(outcome.settled && c.waits?.after === 'auto')) await waitFor('after');
+        if (!isContainer)
+          result.timing = { waitMs: t1 - t0 + (Date.now() - t2), actionMs: t2 - t1 };
         result.status = 'passed';
         delete result.error;
         break;
@@ -284,6 +314,14 @@ export async function runStep(original: Step, ctx: RunContext): Promise<StepResu
         if (e instanceof StepFailure) result.children = e.children;
         result.status = 'failed';
         result.error = toError((isContainer ? null : ctx.takeDialogError()) ?? e, ctx);
+        // The browser went away under the step: say so plainly, and do not retry (M12a-5).
+        if (!isContainer && (await browserGone(ctx, e))) {
+          result.error = {
+            name: 'BrowserClosed',
+            message: `The browser closed while step "${result.label}" was running`,
+          };
+          break;
+        }
         if (attempt > retries) break;
         ctx.log(`${step.id}: attempt ${attempt} failed (${result.error.message}); retrying`);
         await sleep(ctx.settings.retryDelayMs);

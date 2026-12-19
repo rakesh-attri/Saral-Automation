@@ -212,6 +212,8 @@ export interface IpcContract {
   'builder:setRecordClicks': { args: [on: boolean]; result: BuilderStateDto };
   /** Pause (true) / resume recording: hover highlight and right-click menu off / on (M12a-2). */
   'builder:setPaused': { args: [on: boolean]; result: BuilderStateDto };
+  /** Stop the step Save & Run is running (M12a-5); false when none runs. */
+  'builder:stopStep': { args: []; result: boolean };
   /** *Use current value*: what the element shows in the Recorder's browser now (M12a-2). */
   'builder:readValue': {
     args: [target: Target, page: PageContext, frame: FrameScope | null];
@@ -538,6 +540,11 @@ export type BuilderEvent =
       error?: boolean;
       /** Set for a Recorder refusal (logged in `.saral/recorder-log.jsonl`). */
       refusal?: { test: string; field?: string };
+      /**
+       * Step timing of a Save & Run (M12a-5): only logged in the Status history; `slow` when the
+       * step took over 3 s.
+       */
+      timing?: { waitMs: number; actionMs: number; slow: boolean };
     }
   | { kind: 'navigation'; proposal: NavProposal }
   /**
@@ -817,6 +824,7 @@ export const bridgeChannels = {
   builderStoreRecordId: 'builder:storeRecordId',
   builderSetRecordClicks: 'builder:setRecordClicks',
   builderSetPaused: 'builder:setPaused',
+  builderStopStep: 'builder:stopStep',
   builderReadValue: 'builder:readValue',
   builderSetCursor: 'builder:setCursor',
   builderVariables: 'builder:variables',

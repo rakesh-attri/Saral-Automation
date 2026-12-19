@@ -33,6 +33,7 @@ export function suggestPoPath(d: DraftStep): string {
 /** Whether the unknown element is a control a value is set into (input, select, textarea). */
 export const isInput = (d: DraftStep): boolean =>
   d.value !== null ||
+  d.interaction === 'set' ||
   (d.target.kind === 'unknown' && /^(input|select|textarea)\b/.test(d.target.description));
 
 const VALUE_TYPES: PoElement['valueType'][] = [

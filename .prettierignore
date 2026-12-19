@@ -7,3 +7,5 @@ docs
 .saral-e2e-logs
 .claude
 packages/reporter/src/tokens.generated.ts
+# LWC templates: Prettier rewrites {expressions} into quoted attributes the LWC compiler rejects.
+fixtures/sf-dev-org/force-app/**/lwc/**/*.html

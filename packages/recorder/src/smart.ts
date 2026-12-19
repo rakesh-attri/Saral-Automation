@@ -106,7 +106,7 @@ export function smartName(
     ? within.label
       ? `${within.label} ${SCOPE_WORD[within.kind]}`
       : SCOPE_WORD[within.kind].charAt(0).toUpperCase() + SCOPE_WORD[within.kind].slice(1)
-    : `${page.object ?? page.page ?? 'Page'} page`;
+    : `${page.object ?? page.page ?? /\/apex\/(\w+)/.exec(c.frameUrl)?.[1] ?? 'Page'} page`;
   return `${where} · ${what}`.slice(0, 120);
 }
 

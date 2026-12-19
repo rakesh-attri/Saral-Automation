@@ -119,7 +119,7 @@ const SAVE_BUTTON = /^save(edit)?$/i;
 /** Whether a draft is a Save on a new / edit / clone form (same rule as the ui.action executor). */
 export function isSaveDraft(d: Pick<DraftStep, 'target' | 'pageContext'>): boolean {
   return (
-    d.target.kind === 'sfButton' &&
+    (d.target.kind === 'sfButton' || d.target.kind === 'sfAction') &&
     SAVE_BUTTON.test(d.target.name) &&
     ['new', 'edit', 'clone'].includes(d.pageContext.mode ?? '')
   );
@@ -157,6 +157,8 @@ export class BuilderSession {
   /** Engine is executing (Add & Run): its own clicks are not recorded. */
   private busyUntil = 0;
   private busy = false;
+  /** Stop of the step Save & Run is running (M12a-5). */
+  private stopping: AbortController | null = null;
   private lastActionAt = 0;
   /** A recorded click whose interpretation has not finished yet. */
   private clickInFlight: Promise<void> | null = null;
@@ -278,6 +280,8 @@ export class BuilderSession {
       // A refused right-click: shown in the panel's status line, nothing is drafted.
       (message) => (opts.onRefusal ?? opts.onError)?.(message),
       opts.onQuickAdd,
+      // Stop on the Quick add chip: the step Save & Run is running (M12a-5).
+      () => void self?.stopStep(),
     );
     self = new BuilderSession(opts, browser, recorder, ctx);
     await self.watchNavigation();
@@ -500,6 +504,11 @@ export class BuilderSession {
       await this.recorder.quickAddResult(this.lastCaptureFrame, message, ok);
   }
 
+  /** The step continues in the step card: a neutral hint in the page (M12a-5). */
+  async quickAddHint(message: string): Promise<void> {
+    if (this.lastCaptureFrame) await this.recorder.quickAddHint(this.lastCaptureFrame, message);
+  }
+
   async quickAddFailed(message: string): Promise<void> {
     if (this.lastCaptureFrame) await this.recorder.quickAddFailed(this.lastCaptureFrame, message);
   }
@@ -582,10 +591,35 @@ export class BuilderSession {
     const wrapper: UiPageContextStep = { ...pageStep, steps: [step] };
     this.busy = true;
     await this.recorder.setDriving(true);
+    // Stop (M12a-5): aborts the step's waits and keeps it from acting; the result comes at once.
+    const stop = new AbortController();
+    this.stopping = stop;
+    this.ctx.stepSignal = stop.signal;
+    this.ctx.recorderStep = true;
     let outer: StepResult;
     try {
-      outer = await runStep(wrapper, this.ctx);
+      const stopped = new Promise<StepResult>((res) =>
+        stop.signal.addEventListener('abort', () =>
+          res({
+            id: step.id,
+            type: step.type,
+            label: step.label ?? step.type,
+            status: 'failed',
+            startedAt: new Date().toISOString(),
+            durationMs: 0,
+            attempts: 1,
+            screenshots: [],
+            logs: [],
+            children: [],
+            error: { name: 'Stopped', message: 'Stopped' },
+          }),
+        ),
+      );
+      outer = await Promise.race([runStep(wrapper, this.ctx), stopped]);
     } finally {
+      this.stopping = null;
+      this.ctx.stepSignal = undefined;
+      this.ctx.recorderStep = false;
       this.busy = false;
       await this.recorder.setDriving(false);
       // Click captures from the engine's own click can arrive just after the step returns.
@@ -595,11 +629,24 @@ export class BuilderSession {
     }
     const result = outer.children?.[0] ?? outer;
     const resolved = [...result.logs].reverse().find((l) => l.includes(' → '));
+    const t = result.timing;
+    const timing = t
+      ? ` · wait ${t.waitMs} ms · action ${t.actionMs} ms`
+      : ` (${result.durationMs} ms)`;
     const status =
-      result.status === 'passed'
-        ? `Done${resolved ? ` · ${resolved}` : ''} (${result.durationMs} ms)`
-        : `Failed: ${result.error?.message ?? 'unknown error'}`;
+      result.error?.name === 'Stopped'
+        ? 'Stopped'
+        : result.status === 'passed'
+          ? `Done${resolved ? ` · ${resolved}` : ''}${timing}`
+          : `Failed: ${result.error?.message ?? 'unknown error'}`;
     return { result, status };
+  }
+
+  /** Stops the step Save & Run is running (M12a-5). False when none runs. */
+  stopStep(): boolean {
+    if (!this.stopping) return false;
+    this.stopping.abort();
+    return true;
   }
 
   /**

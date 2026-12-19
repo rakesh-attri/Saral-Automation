@@ -171,12 +171,20 @@ export function classify(c: RawCapture, ctx: PageContext): DraftTarget {
   if (c.button && c.button.label && !(c.customHost && !c.selectionName)) {
     // A button of a modal header, card or section (not a page / form / footer action): a
     // Salesforce control in that container.
-    if (c.button.area === 'other' && c.container && !c.selectionName) {
+    if (
+      c.button.area === 'other' &&
+      c.container &&
+      !c.selectionName &&
+      ctx.kind !== 'vf' &&
+      c.frameUrl === c.url
+    ) {
       const ctl = controlTarget(c);
       if (ctl) return ctl;
     }
     // A record action in the header (quick action or standard button marker): its API name.
-    const action = c.button.area === 'header' ? actionName(c.selectionName, ctx.object) : null;
+    // Not in a modal: a form's footer (Save, Cancel) uses the same actions markup.
+    const action =
+      c.button.area === 'header' && !c.modal ? actionName(c.selectionName, ctx.object) : null;
     if (action)
       return { kind: 'sfAction', ...(ctx.object ? { object: ctx.object } : {}), name: action };
     return {
@@ -187,8 +195,15 @@ export function classify(c: RawCapture, ctx: PageContext): DraftTarget {
   }
   if (c.relatedList && ctx.object)
     return { kind: 'sfRelatedList', object: ctx.object, relationship: c.relatedList.title };
-  // Anything else of the standard Salesforce UI with a role and a name (tier 2).
-  const ctl = controlTarget(c);
+  // Anything else of the standard Salesforce UI with a role and a name (tier 2). Visualforce,
+  // site and page-object pages are custom pages, and so is anything in a frame (Visualforce on a
+  // Lightning tab): their elements get a Smart locator.
+  const custom =
+    ctx.kind === 'vf' ||
+    ctx.kind === 'community' ||
+    ctx.kind === 'pageObject' ||
+    c.frameUrl !== c.url;
+  const ctl = custom ? null : controlTarget(c);
   if (ctl && !c.inTableRow) return ctl;
   return {
     kind: 'unknown',

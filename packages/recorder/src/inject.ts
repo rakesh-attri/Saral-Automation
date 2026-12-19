@@ -828,17 +828,35 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       // The popover closes at once and the chip follows the step: a step still running never
       // touches the popover of the next right-click.
       hidePop();
-      showChip(
-        el,
-        asMore ? 'Opening in the Saral Recorder…' : 'Saving and running…',
-        'info',
-        false,
-      );
+      showChip(el, asMore ? 'Opening in the Saral Recorder…' : 'Running · 0.0 s', 'info', false);
+      // Running indicator (M12a-5): elapsed time and Stop while the step runs.
+      let tick: any = null;
+      if (!asMore && chipEl) {
+        const started = Date.now();
+        const label = doc.createElement('span');
+        label.textContent = 'Running · 0.0 s';
+        const stop = doc.createElement('button');
+        stop.type = 'button';
+        stop.className = 'chip-stop';
+        stop.textContent = 'Stop';
+        stop.title = 'Stop this step';
+        stop.addEventListener('click', () => {
+          stop.disabled = true;
+          if (typeof g.__saralStopStep === 'function') void g.__saralStopStep();
+        });
+        chipEl.textContent = '';
+        chipEl.append(label, ' ', stop);
+        tick = g.setInterval(() => {
+          label.textContent = `Running · ${((Date.now() - started) / 1000).toFixed(1)} s`;
+        }, 100);
+      }
       let answer: any;
       try {
         answer = await g.__saralQuickAdd(ask);
       } catch (e) {
         answer = { ok: false, message: String((e && (e as any).message) || e) };
+      } finally {
+        if (tick) g.clearInterval(tick);
       }
       if (answer)
         showChip(
@@ -898,6 +916,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       .mark.ok{background:#276a4c}.mark.fail{background:#a8352a}
       .mark.flash{animation:saralflash 1.4s ease-out}
       @keyframes saralflash{0%{transform:scale(1.8)}60%{transform:scale(1)}}
+      .chip-stop{pointer-events:auto;font:inherit;border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:0 8px;cursor:pointer}
       .chip{position:fixed;display:none;pointer-events:none;max-width:320px;font:13px system-ui,sans-serif;padding:4px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
       .chip.ok{background:#e1efe6;color:#276a4c}.chip.fail{background:#f8e3df;color:#a8352a}.chip.info{background:#e6e7f4;color:#2e3470}
       .pop{position:fixed;display:none;pointer-events:auto;width:280px;box-sizing:border-box;background:#fffdf8;border:1px solid #ddd5c5;border-radius:10px;box-shadow:0 4px 12px rgba(42,38,32,.18);font:13px system-ui,sans-serif;color:#2a2620;padding:10px}
@@ -1126,6 +1145,12 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       const el = popTarget;
       hidePop();
       showChip(el, message, 'fail');
+    },
+    /** The step continues in the step card (a table row): close with a neutral hint (M12a-5). */
+    quickAddHint(message: string) {
+      const el = popTarget;
+      hidePop();
+      showChip(el, message, 'info');
     },
     /** The host handled the quick action itself (a toast check, a nav item): close with a result. */
     quickAddResult(message: string, ok: boolean) {

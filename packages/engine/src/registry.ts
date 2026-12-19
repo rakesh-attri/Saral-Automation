@@ -16,6 +16,11 @@ export interface StepOutcome {
   skipped?: string;
   /** Locator that found the element (M12a-5). */
   locator?: LocatorUse;
+  /**
+   * The step already waited for the page to settle (or its element is gone, like a close
+   * button): the runner skips the `after: auto` wait (M12a-5).
+   */
+  settled?: boolean;
 }
 
 export interface StepExecutor<S extends Step = Step> {

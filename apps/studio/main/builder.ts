@@ -81,7 +81,16 @@ export interface BuilderLike {
   doStep(
     pageStep: UiPageContextStep,
     step: Step,
-  ): Promise<{ status: string; result: { status: string; output?: unknown } }>;
+  ): Promise<{
+    status: string;
+    result: {
+      status: string;
+      output?: unknown;
+      /** Step label and Step timing (M12a-5); absent in older fakes. */
+      label?: string;
+      timing?: { waitMs: number; actionMs: number };
+    };
+  }>;
   testLocator(
     target: Target,
     page: PageContext,
@@ -115,6 +124,10 @@ export interface BuilderLike {
   offerQuickAdd?(offer: QuickAddOffer): Promise<void>;
   /** Closes a pending Quick add popover with a message (optional in fakes). */
   quickAddFailed?(message: string): Promise<void>;
+  /** Neutral hint in the page: the step continues in the step card (M12a-5). */
+  quickAddHint?(message: string): Promise<void>;
+  /** Stop the step Save & Run is running (M12a-5). */
+  stopStep?(): boolean;
   /** Closes the Quick add popover with a result (optional in fakes; M12a-3). */
   quickAddResult?(message: string, ok: boolean): Promise<void>;
   /** Recording markers for the steps of a UI Page Context (optional in fakes). */
@@ -187,6 +200,8 @@ const VAR_NAME = /^[A-Za-z_]\w*$/;
 const READ_LIMIT_MS = 60_000;
 /** …and for the read alone (it runs in the edit queue). */
 const READ_ONE_MS = 10_000;
+/** A Save & Run over this is flagged slow in the Status history (M12a-5). */
+const SLOW_STEP_MS = 3000;
 const RECORD_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 
 /** Hosts at most one Builder session (one Chromium window) for the open project. */
@@ -258,6 +273,17 @@ export function createBuilderHost(deps: BuilderDeps) {
       void a.session.showMarkers(pageStep, flash ?? null).catch(() => undefined);
   };
 
+  /** Step timing of a Save & Run into the Status history (M12a-5); over 3 s is flagged. */
+  const emitTiming = (r: { label?: string; timing?: { waitMs: number; actionMs: number } }) => {
+    if (!r.timing) return;
+    const { waitMs, actionMs } = r.timing;
+    deps.emit({
+      kind: 'status',
+      message: `${r.label ?? 'Step'} · wait ${waitMs} ms · action ${actionMs} ms`,
+      timing: { waitMs, actionMs, slow: waitMs + actionMs > SLOW_STEP_MS },
+    });
+  };
+
   /** Variable suggestion (M12a-5): the session variable whose value is the draft's value. */
   const withSuggestion = (draft: DraftStep): DraftStep => {
     const vars = active?.session.variables?.() ?? [];
@@ -272,10 +298,9 @@ export function createBuilderHost(deps: BuilderDeps) {
     const id = `q${++quickSeq}`;
     const offer = quickOffer(withSuggestion(draft), id);
     if (!offer || !a.session.offerQuickAdd) {
-      // Needs the step card (unknown element, table row): open it there.
-      await a.session.quickAddFailed?.(
-        'Opened in the Saral Recorder: this element needs more options',
-      );
+      // Needs the step card (a table row, an element with nothing stable to find it by): a
+      // neutral hint, not an error, and the step card opens.
+      await a.session.quickAddHint?.('Opened in the Saral Recorder to finish this step');
       deps.emit({ kind: 'draft', draft: withSuggestion(draft) });
       return;
     }
@@ -449,6 +474,7 @@ export function createBuilderHost(deps: BuilderDeps) {
       });
       const done = await need().session.doStep(r.pageStep, r.step);
       const passed = done.result.status === 'passed';
+      emitTiming(done.result);
       if (r.save) refreshMarkers(need(), r.pageStep, { stepId: r.save, ok: true });
       refreshMarkers(need(), r.pageStep, { stepId: r.stepId, ok: passed });
       const status = `${r.save ? 'Save now expects this error · ' : ''}${done.status}`;
@@ -781,6 +807,11 @@ export function createBuilderHost(deps: BuilderDeps) {
     },
 
     /** Pause / resume recording (Docked Recorder header, M12a-2). */
+    /** Stop on the running Save & Run (M12a-5): ends the step; false when none runs. */
+    stopStep(): boolean {
+      return active?.session.stopStep?.() ?? false;
+    },
+
     async setPaused(on: boolean): Promise<BuilderStateDto> {
       const a = need();
       await a.session.setRecording?.(!on);
@@ -911,6 +942,9 @@ export function createBuilderHost(deps: BuilderDeps) {
       const a = active;
       active = null;
       if (a) await a.session.close().catch(() => undefined);
+      // Every window hears it: closed from the Docked Recorder, Studio drops its docked bar and
+      // offers Continue recording again (M12a-5).
+      if (a) deps.emit({ kind: 'closed' });
     },
 
     /** Add (save) or Add & Run (save, then run through the engine in the Builder browser). */
@@ -956,6 +990,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         }
         const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
+        emitTiming(done.result);
         a.lastFailedSave =
           !passed && isSaveDraft({ target: step.target, pageContext: r.pageStep.page })
             ? r.stepId

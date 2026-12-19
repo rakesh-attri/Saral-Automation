@@ -34,7 +34,9 @@ export const CONTROLS_PAGE = `<!doctype html><html><body>
 <section role="dialog" class="slds-modal slds-fade-in-open"><div>
   <button class="slds-modal__close" title="Cancel and close" onclick="window.closedModal=true"><span class="slds-assistive-text">Cancel and close</span></button>
   <h2 class="slds-modal__title">New Lead</h2>
-  <button name="SaveEdit">Save</button>
+  <footer class="slds-modal__footer"><runtime_platform_actions-actions-ribbon><ul>
+    <li data-target-selection-name="sfdc:StandardButton.Lead.SaveEdit"><button name="SaveEdit">Save</button></li>
+  </ul></runtime_platform_actions-actions-ribbon></footer>
 </div></section>
 <div role="dialog" aria-label="We hit a snag.">
   <button title="Close error dialog" onclick="this.parentElement.remove()"><span class="slds-assistive-text">Close error dialog</span></button>

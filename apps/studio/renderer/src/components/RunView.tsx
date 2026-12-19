@@ -13,6 +13,7 @@ import type {
   TestResult,
 } from '../../../shared/ipc';
 import { describeStep } from './StepTree';
+import { FailureSummaryView } from './FailureSummary';
 
 type LiveStatus = 'running' | 'passed' | 'failed' | 'skipped';
 
@@ -139,7 +140,7 @@ const MARK: Record<string, string> = {
   pending: '·',
 };
 
-function Screenshot({ root, path }: { root: string; path: string }) {
+export function Screenshot({ root, path }: { root: string; path: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   return src ? (
@@ -298,10 +299,14 @@ function TestBlock({
         {r && <span className="muted"> · {secs(r.durationMs)}</span>}
         {running && t.row && <span className="muted"> · data row {t.row}</span>}
       </summary>
-      {r?.error && (
-        <div className="run-error" role="note">
-          {r.error.message}
-        </div>
+      {r?.failure ? (
+        <FailureSummaryView failure={r.failure} root={root} />
+      ) : (
+        r?.error && (
+          <div className="run-error" role="note">
+            {r.error.message}
+          </div>
+        )
       )}
       {r?.rows && r.rows.length > 0 && (
         <table className="run-rows" aria-label={`Data rows of ${t.file}`}>
@@ -583,7 +588,7 @@ function RunTab({
       {note && <p className="muted">{note}</p>}
       {run.error && (
         <p role="alert" className="error">
-          {run.error}
+          Saral could not run the tests: {run.error}
         </p>
       )}
       <div className="run-body">

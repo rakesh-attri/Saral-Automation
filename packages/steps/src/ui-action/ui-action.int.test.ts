@@ -551,3 +551,30 @@ describe('Smart locators (M12a-5)', () => {
     expect(await page.getByRole('button', { name: 'Added Call back' }).count()).toBe(1);
   });
 });
+
+describe('Clicks that close their element (M12a-5)', () => {
+  it('a close button counts as done at once, even while the page still shows a spinner', async () => {
+    await page.evaluate(() => {
+      document.querySelector('.uiModal')?.remove();
+      const panel = document.createElement('div');
+      panel.innerHTML =
+        '<div class="slds-spinner" role="status">Loading</div>' +
+        '<button onclick="this.remove()">Close panel</button>';
+      (document.querySelector('.oneContent.active') ?? document.body).append(panel);
+    });
+    const r = await run([
+      {
+        id: 's_1',
+        type: 'ui.action',
+        target: { kind: 'sfControl', role: 'button', name: 'Close panel' },
+        interaction: 'click',
+        waits: { before: 'none', after: 'auto', timeoutMs: 20_000 },
+      },
+    ]);
+    const s1 = flattenResults(r.steps).find((s) => s.id === 's_1');
+    expect(s1?.status).toBe('passed');
+    // Lightning idle would wait for the spinner up to 15 s; the button is gone at once.
+    expect(s1?.durationMs).toBeLessThan(3000);
+    expect(await page.getByRole('button', { name: 'Close panel' }).count()).toBe(0);
+  });
+});

@@ -496,3 +496,58 @@ describe('Salesforce errors (M12a-5)', () => {
     );
   });
 });
+
+describe('Smart locators (M12a-5)', () => {
+  it('sets and clicks through a fallback when the primary fails; the result says it healed', async () => {
+    await page.evaluate(() => {
+      document.querySelector('.uiModal')?.remove();
+      const box = document.createElement('div');
+      box.innerHTML =
+        '<article class="slds-card"><h2 class="slds-card__header-title">Saral Tasks</h2>' +
+        '<input aria-label="Task note" class="note"><button onclick="this.textContent=\'Added \' + this.previousElementSibling.value">Add task</button></article>';
+      (document.querySelector('.oneContent.active') ?? document.body).append(box);
+    });
+    const within = { kind: 'card', label: 'Saral Tasks' };
+    const r = await run([
+      {
+        id: 's_1',
+        type: 'ui.action',
+        target: {
+          kind: 'smart',
+          name: 'Saral Tasks card · Task note',
+          locators: [{ kind: 'role', role: 'textbox', name: 'Task note' }],
+          within,
+        },
+        interaction: 'set',
+        value: { type: 'text', expr: 'Call back' },
+        waits: fast,
+      },
+      {
+        id: 's_2',
+        type: 'ui.action',
+        target: {
+          kind: 'smart',
+          name: 'Saral Tasks card · Add task',
+          locators: [
+            { kind: 'attr', name: 'data-id', value: 'addTask' },
+            { kind: 'role', role: 'button', name: 'Add task' },
+          ],
+          within,
+        },
+        interaction: 'click',
+        waits: fast,
+      },
+    ]);
+    const all = flattenResults(r.steps);
+    const by = (id: string) => all.find((s) => s.id === id);
+    expect(r.status).toBe('passed');
+    expect(by('s_1')?.locator).toEqual({
+      strategy: 'smartLocator',
+      matchedIndex: 0,
+      healed: false,
+      matched: 'role textbox "Task note"',
+    });
+    expect(by('s_2')?.locator).toMatchObject({ matchedIndex: 1, healed: true });
+    expect(await page.getByRole('button', { name: 'Added Call back' }).count()).toBe(1);
+  });
+});

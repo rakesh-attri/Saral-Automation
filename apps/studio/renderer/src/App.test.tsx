@@ -190,6 +190,7 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     onMetadataProgress: () => () => undefined,
     createTest: vi.fn(),
     saveTest: vi.fn(),
+    updateLocator: vi.fn(),
     launchBuilder: vi.fn(),
     builderState: vi.fn().mockResolvedValue(null),
     builderSetTest: vi.fn(),

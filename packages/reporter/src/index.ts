@@ -61,6 +61,7 @@ ul.steps{list-style:none;padding-left:18px;margin:4px 0}ul.steps li{margin:2px 0
 .err{background:var(--saral-danger-soft);border-left:3px solid var(--saral-danger);padding:4px 8px;white-space:pre-wrap;font-family:var(--saral-font-mono);font-size:12px}
 .shots img{max-width:320px;border:1px solid var(--saral-border);margin:4px 4px 0 0}
 .muted{color:var(--saral-text-muted)}code{font-family:var(--saral-font-mono)}
+.healed{background:var(--saral-warning-soft);border-radius:4px;padding:0 6px;font-size:12px}
 `;
 
 /** Logo mark, inline so the report stays one file. */
@@ -77,12 +78,19 @@ function stepHtml(s: StepResult, base: string): string {
     : '';
   const err = s.error ? `<div class="err">${esc(s.error.name)}: ${esc(s.error.message)}</div>` : '';
   const note = s.note ? ` <span class="muted">${esc(s.note)}</span>` : '';
+  // Locator healed (M12a-5): a Fallback locator found the element; Update locator in Studio.
+  const healed =
+    s.locator?.healed && s.locator.matchedIndex !== undefined
+      ? ` <span class="healed">Locator healed: fallback ${s.locator.matchedIndex}${
+          s.locator.matched ? ` (${esc(s.locator.matched)})` : ''
+        }</span>`
+      : '';
   const kids = s.children.length
     ? `<ul class="steps">${s.children.map((c) => stepHtml(c, base)).join('')}</ul>`
     : '';
   return `<li data-step="${esc(s.id)}"><span class="${s.status}">${statusMark(s.status)}</span> ${esc(
     s.label,
-  )} <span class="muted">${secs(s.durationMs)}${s.attempts > 1 ? ` · ${s.attempts} attempts` : ''}</span>${note}${err}${shots}${kids}</li>`;
+  )} <span class="muted">${secs(s.durationMs)}${s.attempts > 1 ? ` · ${s.attempts} attempts` : ''}</span>${note}${healed}${err}${shots}${kids}</li>`;
 }
 
 const statusMark = (s: string) =>

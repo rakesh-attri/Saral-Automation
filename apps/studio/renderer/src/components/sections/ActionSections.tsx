@@ -24,6 +24,7 @@ import {
   withInteraction,
   withValueType,
 } from '@saral/steps/builder';
+import { describeSmart } from '@saral/model';
 import { omit } from '@saral/steps/form';
 import { describePage } from '../StepTree';
 import {
@@ -251,6 +252,25 @@ export function ElementInfoSection({
         </p>
       ) : target.kind === 'sfListView' ? (
         <p>{target.object} list view</p>
+      ) : target.kind === 'smart' ? (
+        <>
+          <label>
+            Auto name
+            <input
+              value={target.name}
+              aria-invalid={!!err(errors, 'target.name') || undefined}
+              onChange={(e) => onChange({ ...step, target: { ...target, name: e.target.value } })}
+            />
+          </label>
+          <ol className="smart-locators" aria-label="Smart locator">
+            {target.locators.map((l, i) => (
+              <li key={i}>
+                <span className="chip">{i === 0 ? 'Primary' : `Fallback ${i}`}</span>{' '}
+                <code>{describeSmart(l)}</code>
+              </li>
+            ))}
+          </ol>
+        </>
       ) : target.kind === 'sfControl' ? (
         <>
           <label>

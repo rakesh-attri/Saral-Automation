@@ -15,6 +15,7 @@ import {
   type RunContext,
   type StepExecutor,
   type StepOutcome,
+  type LocatorUse,
 } from '@saral/engine';
 import {
   activeScope,
@@ -285,7 +286,7 @@ async function controlValue(loc: Locator): Promise<string> {
 const textOf = (t: Target, loc: Locator): Promise<string> =>
   isRegion(t)
     ? readRegionValue(loc)
-    : t.kind === 'sfControl'
+    : t.kind === 'sfControl' || t.kind === 'smart'
       ? controlValue(loc)
       : loc.innerText().then((s) => s.trim());
 
@@ -684,6 +685,8 @@ export const uiAction: StepExecutor<UiActionStep> = {
     if (step.interaction === 'rowAction') throw new Error('Row action needs a Row Scope');
     let loc: Locator;
     let handle: FieldHandle | null = null;
+    // Which locator found the element (Run report, Update locator; M12a-5).
+    let used: LocatorUse | undefined;
     if (target.kind === 'sfField' && !isRegion(target)) {
       const opts = { metadata: meta, actionTimeoutMs: Math.min(t, 15_000) };
       const onRecordPage = pc.kind === 'sfRecord' && (pc.mode === 'view' || pc.mode === 'edit');
@@ -704,6 +707,7 @@ export const uiAction: StepExecutor<UiActionStep> = {
         handle = await fieldHandle(target, pc, surface, { ...opts, timeoutMs: left() });
       }
       loc = handle.resolved.locator;
+      used = { strategy: handle.resolved.strategy };
       ctx.log(
         `${describeTarget(target)} → ${handle.resolved.strategy} in ${handle.resolved.scope} (${handle.adapter.kind})`,
       );
@@ -714,7 +718,18 @@ export const uiAction: StepExecutor<UiActionStep> = {
         ...(po ? { pageObjectDef: po } : {}),
       });
       loc = r.locator;
-      ctx.log(`${describeTarget(target)} → ${r.strategy} in ${r.scope}`);
+      used = {
+        strategy: r.strategy,
+        ...(r.matchedIndex !== undefined
+          ? { matchedIndex: r.matchedIndex, healed: r.matchedIndex > 0 }
+          : {}),
+        ...(r.matched ? { matched: r.matched } : {}),
+      };
+      ctx.log(
+        `${describeTarget(target)} → ${r.strategy}${r.matched ? ` ${r.matched}` : ''} in ${r.scope}`,
+      );
+      if (used.healed)
+        ctx.log(`locator healed: fallback ${r.matchedIndex} matched (${r.matched ?? ''})`);
     }
     const poEl =
       po && target.kind === 'poField' ? poItem(po, target.pageObject.element ?? '') : null;
@@ -724,9 +739,12 @@ export const uiAction: StepExecutor<UiActionStep> = {
     if (step.options.scrollIntoView)
       await loc.scrollIntoViewIfNeeded({ timeout: t }).catch(() => undefined);
     if (step.options.highlight) await highlight(loc);
-    if (poEl && !isPoTable(poEl)) return poAction(step, ctx, page, poEl, loc, meta, left);
-    return handle
-      ? fieldAction(step, ctx, page, handle, meta, left)
-      : genericAction(step, ctx, page, loc, meta, left);
+    const outcome =
+      poEl && !isPoTable(poEl)
+        ? await poAction(step, ctx, page, poEl, loc, meta, left)
+        : handle
+          ? await fieldAction(step, ctx, page, handle, meta, left)
+          : await genericAction(step, ctx, page, loc, meta, left);
+    return used ? { ...outcome, locator: used } : outcome;
   },
 };

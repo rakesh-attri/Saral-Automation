@@ -257,6 +257,7 @@ export async function runStep(original: Step, ctx: RunContext): Promise<StepResu
         const dialogError = isContainer ? null : ctx.takeDialogError();
         if (dialogError) throw dialogError;
         if (outcome.children) result.children = outcome.children;
+        if (outcome.locator) result.locator = outcome.locator;
         if (outcome.control) controls.set(result, outcome.control);
         if (outcome.skipped && !outcome.failed) {
           result.status = 'skipped';

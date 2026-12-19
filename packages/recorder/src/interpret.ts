@@ -1,5 +1,6 @@
 import {
   compoundParent,
+  countSmart,
   findFrame,
   framePath,
   listCandidates,
@@ -25,6 +26,7 @@ import type { Page } from 'playwright';
 import type { CaptureAction, RawCapture } from './capture';
 import { parseUrl } from './url';
 import { poCandidates, poElementName, rowDraft } from './candidates';
+import { smartCandidates, smartElementName, smartName, smartRole, smartScopeOf } from './smart';
 
 export { parseUrl };
 
@@ -59,6 +61,8 @@ export interface DraftStep {
   navTo?: { label: string; object: string } | null;
   /** Text of the Salesforce error the element is in: its check is a Check Salesforce message (M12a-5). */
   pageError?: string | null;
+  /** Variable suggestion: a variable whose value is the element's value (M12a-5). */
+  suggestedVariable?: string | null;
 }
 
 /** The object an app navigation bar link opens (`/lightning/o/Lead/home` → Lead). */
@@ -397,6 +401,33 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
 
   let surface: Surface | undefined = opts.page;
   if (opts.page && frame) surface = await findFrame(opts.page, frame, 2000).catch(() => undefined);
+
+  // Tier 3: an element no metadata or Salesforce pattern describes gets a Smart locator — its
+  // best locator and up to two Fallback locators, each matching exactly one element now.
+  if (target.kind === 'unknown' && !opts.web && !row) {
+    const within = smartScopeOf(c);
+    let locators = smartCandidates(c);
+    if (surface && locators.length) {
+      const counts = await countSmart(surface, within, locators).catch(() => locators.map(() => 0));
+      locators = locators.filter((_, i) => counts[i] === 1);
+    }
+    locators = locators.slice(0, 3);
+    if (locators.length)
+      target = {
+        kind: 'smart',
+        name: smartName(c, within, locators, pageContext),
+        locators,
+        ...(within ? { within } : {}),
+      };
+  }
+  if (target.kind === 'smart' && interaction === 'click' && c.action !== 'clickElement') {
+    const role = smartRole(c);
+    const typed =
+      (role &&
+        ['textbox', 'searchbox', 'combobox', 'checkbox', 'switch', 'radio'].includes(role)) ||
+      /^(input|textarea|select)$/.test(c.tag);
+    if (typed && c.action !== 'addAssertion') interaction = 'set';
+  }
   const locatorCandidates =
     surface && (target.kind === 'sfField' || target.kind === 'sfButton')
       ? await listCandidates(target, pageContext, surface, md ? { metadata: md } : {}).catch(
@@ -408,7 +439,7 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
   const navTo = navObj && c.navItem ? { label: c.navItem.label || navObj, object: navObj } : null;
 
   let value =
-    target.kind === 'sfField' || target.kind === 'sfControl'
+    target.kind === 'sfField' || target.kind === 'sfControl' || target.kind === 'smart'
       ? c.value
       : target.kind === 'sfPath' && !target.stage
         ? (region?.value ?? null)
@@ -424,15 +455,22 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     field,
     picklistValues,
     valueType:
-      target.kind === 'sfControl' && ['checkbox', 'switch', 'radio'].includes(target.role)
+      (target.kind === 'sfControl' && ['checkbox', 'switch', 'radio'].includes(target.role)) ||
+      (target.kind === 'smart' && ['checkbox', 'switch', 'radio'].includes(smartRole(c) ?? ''))
         ? 'boolean'
         : valueTypeFor(field),
     interaction,
     value,
     locatorCandidates,
     row,
-    poCandidates: target.kind === 'unknown' ? poCandidates(c) : [],
-    poName: target.kind === 'unknown' ? poElementName(c) : '',
+    // Save to page object: offered for elements without metadata (unknown or Smart locator).
+    poCandidates: target.kind === 'unknown' || target.kind === 'smart' ? poCandidates(c) : [],
+    poName:
+      target.kind === 'smart'
+        ? smartElementName(target.name, smartRole(c))
+        : target.kind === 'unknown'
+          ? poElementName(c)
+          : '',
     ...(c.toast ? { toast: c.toast } : {}),
     ...(c.pageError ? { pageError: c.pageError } : {}),
     ...(navTo ? { navTo } : {}),

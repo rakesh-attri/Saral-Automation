@@ -29,6 +29,8 @@ export function targetTitle(t: DraftTarget, fieldLabel?: string | null): string 
       if (t.area === 'header') return `${t.object} header · ${fieldLabel ?? t.field}`;
       if (t.area === 'highlights') return `${t.object} highlights · ${fieldLabel ?? t.field}`;
       return fieldLabel ?? t.field;
+    case 'smart':
+      return t.name;
     case 'sfControl': {
       const where = containerTitle(t.within);
       return where ? `${where} · ${t.name}` : t.name;
@@ -50,6 +52,28 @@ export function targetTitle(t: DraftTarget, fieldLabel?: string | null): string 
     case 'unknown':
       return t.description;
   }
+}
+
+/** Variables a suggestion never offers: they hold ids and rows, not values a user typed. */
+const SYSTEM_VARIABLES = new Set(['LastRecordId', 'RecordId', 'DataRow', 'DataRowNumber']);
+
+/**
+ * Variable suggestion (M12a-5): the variable whose value is `value` (text compared after
+ * trimming; a value an earlier step set or a test parameter), so an assert or set uses
+ * `{LeadName}` instead of a literal. Null when none or the value is too short to mean anything.
+ */
+export function suggestVariable(
+  value: string | null | undefined,
+  vars: readonly { name: string; value: unknown }[],
+): string | null {
+  const v = (value ?? '').trim();
+  if (v.length < 2) return null;
+  for (const x of vars) {
+    if (SYSTEM_VARIABLES.has(x.name) || !/^[A-Za-z_]\w*$/.test(x.name)) continue;
+    const val = typeof x.value === 'string' || typeof x.value === 'number' ? String(x.value) : null;
+    if (val !== null && val.trim() === v) return x.name;
+  }
+  return null;
 }
 
 /** The drafted element's title (field label from metadata when known). */
@@ -76,6 +100,13 @@ export function badgeText(d: Pick<DraftStep, 'target' | 'field' | 'interaction'>
  * (an element with no Salesforce match, or a table row).
  */
 export function quickOffer(d: DraftStep, id: string): QuickAddOffer | null {
+  const offer = baseOffer(d, id);
+  if (!offer || !d.suggestedVariable) return offer;
+  const ref = `{${d.suggestedVariable}}`;
+  return { ...offer, value: ref, suggestion: d.suggestedVariable };
+}
+
+function baseOffer(d: DraftStep, id: string): QuickAddOffer | null {
   if (d.target.kind === 'unknown' || d.row) return null;
   const field = d.target.kind === 'sfField' || d.target.kind === 'poField';
   const fill: QuickInteraction = d.valueType === 'list' ? 'select' : 'set';
@@ -99,9 +130,13 @@ export function quickOffer(d: DraftStep, id: string): QuickAddOffer | null {
     };
   }
   // Salesforce controls: inputs take a value, checkboxes a checked state, the rest a click.
-  if (d.target.kind === 'sfControl') {
-    const role = d.target.role;
-    const valued = VALUE_ROLES.includes(role) || CHECK_ROLES.includes(role);
+  if (d.target.kind === 'sfControl' || d.target.kind === 'smart') {
+    const t = d.target;
+    const role =
+      t.kind === 'sfControl' ? t.role : (t.locators.find((l) => l.kind === 'role')?.role ?? null);
+    const valued =
+      (role !== null && (VALUE_ROLES.includes(role) || CHECK_ROLES.includes(role))) ||
+      (t.kind === 'smart' && d.interaction === 'set');
     const interactions: QuickInteraction[] = valued
       ? ['set', 'assert', 'click']
       : ['click', 'assert'];
@@ -119,7 +154,7 @@ export function quickOffer(d: DraftStep, id: string): QuickAddOffer | null {
       title: draftTitle(d),
       interactions,
       interaction,
-      input: CHECK_ROLES.includes(role) ? 'boolean' : 'text',
+      input: (role && CHECK_ROLES.includes(role)) || d.valueType === 'boolean' ? 'boolean' : 'text',
       options: [],
       value: current,
       current,

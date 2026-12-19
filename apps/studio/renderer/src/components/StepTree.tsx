@@ -44,6 +44,8 @@ function describeTarget(t: Target): string {
       return t.stage ? `${t.object} path · ${t.stage}` : `${t.object} path · current stage`;
     case 'sfControl':
       return t.within?.label ? `${t.within.label} · ${t.name}` : t.name;
+    case 'smart':
+      return t.name;
     case 'sfButton':
     case 'sfAction':
     case 'sfTab':

@@ -32,7 +32,7 @@ export const REGION_STRATEGIES = [
   'relatedListHeader',
 ] as const;
 /** Salesforce controls (M12a-5). */
-export const CONTROL_STRATEGIES = ['controlRole', 'controlLabel'] as const;
+export const CONTROL_STRATEGIES = ['controlRole', 'controlLabel', 'smartLocator'] as const;
 export type StrategyName =
   | (typeof FIELD_STRATEGIES)[number]
   | (typeof BUTTON_STRATEGIES)[number]
@@ -72,4 +72,11 @@ export interface Resolved {
   field: FieldMeta | null;
   /** Compound sub-field key (`firstName`, `street`, …) when the field lives inside Name / Address. */
   subField: string | null;
+  /**
+   * Position of the locator that matched in a Smart locator's or page-object element's ranked
+   * list (M12a-5): above 0 a Fallback locator healed the step.
+   */
+  matchedIndex?: number;
+  /** That locator in words (`role button "Add task"`). */
+  matched?: string;
 }

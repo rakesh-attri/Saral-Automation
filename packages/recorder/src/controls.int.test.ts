@@ -76,7 +76,7 @@ describe('Salesforce controls in the Saral Recorder (M12a-5)', () => {
     });
   });
 
-  it('card buttons and section inputs; elements of a custom component are left to tier 3', async () => {
+  it('card buttons and section inputs; an element of a custom component gets a Smart locator', async () => {
     await page
       .locator('section[role="dialog"], div[role="dialog"]')
       .evaluateAll((els) => els.forEach((e) => e.remove()));
@@ -112,6 +112,23 @@ describe('Salesforce controls in the Saral Recorder (M12a-5)', () => {
     );
     const custom = await next();
     expect(custom.customHost).toBe('c-task-board');
-    expect((await interpret(custom, { metadata: md })).target.kind).toBe('unknown');
+    // Tier 3: a Smart locator, each locator checked live for exactly one match.
+    const smart = await interpret(custom, { metadata: md, page });
+    expect(smart.target).toEqual({
+      kind: 'smart',
+      name: 'Task Board card · Add',
+      locators: [
+        { kind: 'role', role: 'button', name: 'Add' },
+        { kind: 'text', value: 'Add' },
+      ],
+      within: { kind: 'card', label: 'Task Board' },
+    });
+    expect(smart.poName).toBe('addButton');
+    expect(smart.poCandidates.length).toBeGreaterThan(0);
+    expect(quickOffer(smart, 'q3')).toMatchObject({
+      title: 'Task Board card · Add',
+      interactions: ['click', 'assert'],
+      interaction: 'click',
+    });
   });
 });

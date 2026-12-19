@@ -6,6 +6,7 @@ import { BUTTON_CHAIN, FIELD_CHAIN, compoundKey } from './strategies';
 import type { MetadataSource, ResolveOptions, Resolved, StrategyName } from './types';
 import { isPoTable, poItem, resolvePoLocators } from './pageObject';
 import { resolveControl } from './controls';
+import { resolveSmart } from './smart';
 import {
   HEADER_CHAIN,
   highlightsChain,
@@ -32,6 +33,8 @@ export function describeTarget(t: Target): string {
       if (t.area === 'header') return `${t.object} header ${t.field}`;
       if (t.area === 'highlights') return `${t.object} highlights field ${t.field}`;
       return `field ${t.object}.${t.field}`;
+    case 'smart':
+      return t.name;
     case 'sfControl':
       return `${t.role} "${t.name}"${t.within ? ` in the ${t.within.kind}${t.within.label ? ` "${t.within.label}"` : ''}` : ''}`;
     case 'sfPath':
@@ -185,6 +188,14 @@ export async function resolve(
     const label = await highlightsLabel(target.object, target.field, pageContext, opts.metadata);
     return resolveRegion(target, highlightsChain(label), page, deadline, label, field);
   }
+
+  if (target.kind === 'smart')
+    return resolveSmart(
+      target,
+      page,
+      deadline,
+      (tried, detail) => new LocatorNotFoundError(target, tried, detail),
+    );
 
   if (target.kind === 'sfControl')
     return resolveControl(
@@ -345,9 +356,12 @@ export async function resolve(
         `${po.name}.${item.name} is a table: use Row Scope`,
       );
     const m = await resolvePoLocators(page, po, item, Math.max(200, deadline - Date.now()));
+    const hit = item.locators[m.index];
     return {
       locator: m.locator,
       strategy: 'pageObject',
+      matchedIndex: m.index,
+      ...(hit ? { matched: `${hit.kind} ${JSON.stringify(hit.value)}` } : {}),
       tried: [],
       scope: 'page',
       label: item.label ?? item.name,

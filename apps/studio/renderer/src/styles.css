@@ -1042,6 +1042,17 @@ input[type='radio'] {
   border-radius: 0;
 }
 
+.run-healed {
+  background: var(--saral-warning-soft);
+  border-radius: var(--saral-radius-sm);
+  padding: var(--saral-space-1) var(--saral-space-2);
+  margin: var(--saral-space-1) 0;
+}
+.smart-locators {
+  margin: var(--saral-space-1) 0;
+  padding-left: var(--saral-space-5);
+}
+
 /* Dialogs and menus */
 .dialog {
   border: 1px solid var(--saral-border);

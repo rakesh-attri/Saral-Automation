@@ -60,6 +60,53 @@ export const ControlContainerSchema = z.strictObject({
 });
 export type ControlContainer = z.infer<typeof ControlContainerSchema>;
 
+/**
+ * One locator of a Smart locator (M12a-5), what a user or a screen reader would name the element
+ * by — never XPath, CSS, a position or a generated id:
+ * - `role`: ARIA role and accessible name (`button` "Add task");
+ * - `label`: the label of an input;
+ * - `attr`: a stable attribute (`data-*`, `aria-label`, `name`, `title`, `placeholder`);
+ * - `text`: the element's own visible text.
+ */
+export const SmartLocatorSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('role'), role: ControlRoleSchema, name: z.string().min(1) }),
+  z.strictObject({ kind: z.literal('label'), value: z.string().min(1) }),
+  z.strictObject({
+    kind: z.literal('attr'),
+    name: z
+      .string()
+      .regex(
+        /^(data-[a-z0-9-]+|aria-label|name|title|placeholder)$/,
+        'A data-* attribute, aria-label, name, title or placeholder',
+      ),
+    value: z.string().min(1),
+  }),
+  z.strictObject({ kind: z.literal('text'), value: z.string().min(1).max(80) }),
+]);
+export type SmartLocator = z.infer<typeof SmartLocatorSchema>;
+
+/** A Smart locator in words, for reports, the step card and the Saral Recorder. */
+export function describeSmart(l: SmartLocator): string {
+  switch (l.kind) {
+    case 'role':
+      return `role ${l.role} "${l.name}"`;
+    case 'label':
+      return `label "${l.value}"`;
+    case 'attr':
+      return `${l.name}="${l.value}"`;
+    case 'text':
+      return `text "${l.value}"`;
+  }
+}
+
+/** Where a Smart locator looks: a labelled container, or a custom component by its tag. */
+export const SmartScopeSchema = z.strictObject({
+  kind: z.enum(['modal', 'errorDialog', 'toast', 'card', 'section', 'component']),
+  /** Modal / card title, section heading; for `component` the component's tag (`c-task-board`). */
+  label: z.string().min(1).optional(),
+});
+export type SmartScope = z.infer<typeof SmartScopeSchema>;
+
 /** Semantic targets only — never raw XPath/CSS (selectors are resolved at run time by packages/locators). */
 export const TargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -107,6 +154,17 @@ export const TargetSchema = z.discriminatedUnion('kind', [
     role: ControlRoleSchema,
     name: NameSchema,
     within: ControlContainerSchema.optional(),
+  }),
+  /**
+   * Smart locator (M12a-5): an element no metadata describes (a custom component, a page part),
+   * found by its best locator, with up to two Fallback locators tried in order when it fails.
+   * `name` is the element's auto name (`Saral Tasks card · Add task`).
+   */
+  z.strictObject({
+    kind: z.literal('smart'),
+    name: NameSchema,
+    locators: z.array(SmartLocatorSchema).min(1).max(3),
+    within: SmartScopeSchema.optional(),
   }),
   z.strictObject({
     kind: z.literal('sfPath'),

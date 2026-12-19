@@ -147,9 +147,20 @@ export function editsFromDraft(d: DraftStep): BuilderEdits | null {
     column: '',
     interaction: d.interaction,
     valueType: d.valueType,
-    value: d.interaction === 'assert' ? '' : (d.value ?? ''),
+    // Variable suggestion (M12a-5): {Name} instead of the literal when a variable holds it.
+    value:
+      d.interaction === 'assert'
+        ? ''
+        : d.suggestedVariable
+          ? `{${d.suggestedVariable}}`
+          : (d.value ?? ''),
     assertOp: 'equals',
-    expected: d.interaction === 'assert' ? (d.value ?? '') : '',
+    expected:
+      d.interaction === 'assert'
+        ? d.suggestedVariable
+          ? `{${d.suggestedVariable}}`
+          : (d.value ?? '')
+        : '',
     assertIgnoreCase: false,
     assertLocale: '',
     attribute: 'visible',

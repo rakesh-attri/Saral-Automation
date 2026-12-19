@@ -9,6 +9,8 @@ export function describeTarget(t: Target): string {
       return `${t.object}.${t.field}`;
     case 'sfPath':
       return t.stage ? `${t.object} path stage ${t.stage}` : `${t.object} path stage`;
+    case 'smart':
+      return t.name;
     case 'sfControl':
       return `${t.within?.label ? `${t.within.label} ` : t.within ? `${t.within.kind} ` : ''}${t.role} "${t.name}"`;
     case 'sfButton':

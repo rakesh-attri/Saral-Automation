@@ -394,6 +394,40 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     }
     return null;
   };
+  /** Every element matching `sel` in the document and its open shadow roots (at most `max`). */
+  const deepAll = (sel: string, max = 200): any[] => {
+    const out: any[] = [];
+    const walk = (root: any) => {
+      if (out.length >= max) return;
+      for (const e of root.querySelectorAll('*')) {
+        if (out.length >= max) return;
+        if (e.matches(sel)) out.push(e);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(doc);
+    return out;
+  };
+  /** Record values on the page (header, highlights, layout items): never in a Smart locator. */
+  const recordValuesOf = (): string[] => {
+    const vals = new Set<string>();
+    const add = (s: string) => {
+      const v = clean(s);
+      if (v && v.length < 200) vals.add(v);
+    };
+    for (const e of deepAll('[slot="primaryField"]', 5)) add(flatText(e));
+    for (const e of deepAll('records-highlights-details-item', 30)) add(lightText(e));
+    for (const item of deepAll(LAYOUT, 120)) {
+      const input = deepFind(item, 'input, textarea');
+      if (input && input.value) add(input.value);
+      const out = deepFind(
+        item,
+        '.test-id__field-value, lightning-formatted-text, lightning-formatted-name, records-formula-output',
+      );
+      if (out) add(flatText(out));
+    }
+    return [...vals].slice(0, 200);
+  };
   const capture = (el: any, action: string) => {
     const path = ancestors(el);
     let selectionName: string | null = null;
@@ -514,6 +548,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       container: containerOf(el),
       pageError: pageErrorOf(el),
       customHost: customHostOf(path),
+      recordValues: action === 'click' ? [] : recordValuesOf(),
     };
     // Left-click recording: only record-page / list / modal buttons, never global navigation.
     const btn = button as { area: string } | null;
@@ -691,7 +726,9 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
         slot.appendChild(h);
         return;
       }
-      const start = interaction === 'assert' ? offer.current : offer.value;
+      // Variable suggestion: start from {Name} when a variable holds the value (M12a-5).
+      const suggested = offer.suggestion ? `{${offer.suggestion}}` : null;
+      const start = suggested ?? (interaction === 'assert' ? offer.current : offer.value);
       const label = interaction === 'assert' ? 'Expected value' : 'Value';
       if (offer.input === 'picklist' && offer.options.length && interaction !== 'assert') {
         input = doc.createElement('select');
@@ -723,6 +760,21 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
         const h = doc.createElement('p');
         h.className = 'hint';
         h.textContent = offer.current ? `On page now: ${offer.current}` : 'The field is empty now.';
+        slot.appendChild(h);
+      }
+      if (suggested && offer.input !== 'boolean') {
+        const h = doc.createElement('p');
+        h.className = 'hint';
+        h.textContent = `Same value as ${suggested}. `;
+        const back = doc.createElement('button');
+        back.type = 'button';
+        back.className = 'link';
+        back.textContent = 'Use the text instead';
+        back.addEventListener('click', () => {
+          if (input) input.value = offer.current;
+          h.remove();
+        });
+        h.appendChild(back);
         slot.appendChild(h);
       }
       input.addEventListener('keydown', (e: any) => {

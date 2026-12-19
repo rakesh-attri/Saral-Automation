@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { Step } from '@saral/model';
 import type { RunContext } from './context';
-import type { StepResult } from './result';
+import type { LocatorUse, StepResult } from './result';
 
 /** What an executor returns. Containers return their children's results. */
 export interface StepOutcome {
@@ -14,6 +14,8 @@ export interface StepOutcome {
   control?: 'break';
   /** The step did not run its children (If with a false condition); shown as skipped. */
   skipped?: string;
+  /** Locator that found the element (M12a-5). */
+  locator?: LocatorUse;
 }
 
 export interface StepExecutor<S extends Step = Step> {

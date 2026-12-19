@@ -6,6 +6,19 @@ export interface StepError {
   stack?: string;
 }
 
+/**
+ * Which locator found the step's element (M12a-5). `matchedIndex` is the position in a Smart
+ * locator's or a page-object element's ranked list; above 0 the primary failed and a Fallback
+ * locator matched (Locator healed).
+ */
+export interface LocatorUse {
+  strategy: string;
+  matchedIndex?: number;
+  healed?: boolean;
+  /** The locator that matched, in words: `role button "Add task"`. */
+  matched?: string;
+}
+
 /** Per-step result (structured; reporters and the Studio run view render it). */
 export interface StepResult {
   id: string;
@@ -19,6 +32,8 @@ export interface StepResult {
   /** Absolute paths of screenshots taken for this step. */
   screenshots: string[];
   output?: unknown;
+  /** Locator that found the element (UI steps; M12a-5). */
+  locator?: LocatorUse;
   /** Why a step was skipped (branch not taken, an earlier step failed…). */
   note?: string;
   logs: string[];

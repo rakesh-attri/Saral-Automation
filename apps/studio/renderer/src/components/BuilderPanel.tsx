@@ -153,6 +153,8 @@ export function BuilderPanel({
       : null,
   );
   const [busy, setBusy] = useState(false);
+  /** Save to page object is open for a Smart locator step (M12a-5). */
+  const [savingPo, setSavingPo] = useState(false);
   /** The step was saved or the card cancelled: the card closes until the next draft. */
   const [closed, setClosed] = useState(false);
   /** Re-run Step: picklist labels from the Metadata Cache (a draft brings its own). */
@@ -360,6 +362,34 @@ export function BuilderPanel({
             {step ? (
               <>
                 <StepTitle step={step} fieldMeta={fieldMeta} valueType={valueType} />
+                {draft && step.target.kind === 'smart' && (
+                  <details
+                    className="save-po"
+                    open={savingPo}
+                    onToggle={(e) => setSavingPo(e.currentTarget.open)}
+                  >
+                    <summary title="Keep this element in a page object file to use it in other tests">
+                      Save to page object
+                    </summary>
+                    {savingPo && (
+                      <PoElementForm
+                        root={builder.root}
+                        draft={draft}
+                        onSaved={(path, element) => {
+                          setStep({
+                            ...step,
+                            target: {
+                              kind: 'poField',
+                              pageObject: { path, element: element.name },
+                            },
+                          });
+                          setSavingPo(false);
+                          setStatus({ text: `Saved ${element.name} to ${path}` });
+                        }}
+                      />
+                    )}
+                  </details>
+                )}
                 <ActionPicker
                   offered={interactions}
                   value={step.interaction}

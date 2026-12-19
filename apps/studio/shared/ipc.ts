@@ -128,6 +128,11 @@ export interface IpcContract {
   'test:folders': { args: [root: string]; result: string[] };
   'test:createFolder': { args: [root: string, folder: string]; result: string };
   'test:save': { args: [root: string, relPath: string, test: unknown]; result: TestCase };
+  /** Update locator (M12a-5): the Fallback locator that healed a step becomes its primary. */
+  'test:updateLocator': {
+    args: [root: string, relPath: string, stepId: string, index: number];
+    result: { updated: 'test' | 'pageObject'; path: string };
+  };
   /** Open test documents (main holds them with their operation log; files change only on save). */
   'doc:open': { args: [root: string, relPath: string]; result: OpenDocResult };
   /** Applies a tree operation (`TreeOp`, validated in main). */
@@ -778,6 +783,7 @@ export const bridgeChannels = {
   listTestFolders: 'test:folders',
   createTestFolder: 'test:createFolder',
   saveTest: 'test:save',
+  updateLocator: 'test:updateLocator',
   docOpen: 'doc:open',
   docApply: 'doc:apply',
   docUndo: 'doc:undo',

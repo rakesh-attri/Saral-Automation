@@ -190,6 +190,13 @@ export function setStepOption(
   return next;
 }
 
+/** Update locator (M12a-5): the locator at `index` moves to the front; the others keep their order. */
+export function promoteLocator<T>(list: readonly T[], index: number): T[] {
+  const hit = list[index];
+  if (hit === undefined || index === 0) return [...list];
+  return [hit, ...list.filter((_, i) => i !== index)];
+}
+
 /**
  * Expect save error (M12a-5): marks the `ui.action` Save click `stepId` so it passes when
  * Salesforce refuses the save. Returns a new test.

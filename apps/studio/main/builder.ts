@@ -45,6 +45,7 @@ import {
   isQuickAction,
   parseUrl,
   quickOffer,
+  suggestVariable,
   type DraftStep,
   type NavProposal,
   type QuickAddAnswer,
@@ -257,18 +258,25 @@ export function createBuilderHost(deps: BuilderDeps) {
       void a.session.showMarkers(pageStep, flash ?? null).catch(() => undefined);
   };
 
+  /** Variable suggestion (M12a-5): the session variable whose value is the draft's value. */
+  const withSuggestion = (draft: DraftStep): DraftStep => {
+    const vars = active?.session.variables?.() ?? [];
+    const name = suggestVariable(draft.value, vars);
+    return name ? { ...draft, suggestedVariable: name } : draft;
+  };
+
   /** Right-click Set value… / Assert value… / Click: the popover in the page offers the step. */
   const offerQuick = async (draft: DraftStep) => {
     const a = active;
     if (!a) return;
     const id = `q${++quickSeq}`;
-    const offer = quickOffer(draft, id);
+    const offer = quickOffer(withSuggestion(draft), id);
     if (!offer || !a.session.offerQuickAdd) {
       // Needs the step card (unknown element, table row): open it there.
       await a.session.quickAddFailed?.(
         'Opened in the Saral Recorder: this element needs more options',
       );
-      deps.emit({ kind: 'draft', draft });
+      deps.emit({ kind: 'draft', draft: withSuggestion(draft) });
       return;
     }
     // Assert value…: what the field shows now, read like a step reads it (the type adapter).
@@ -666,7 +674,7 @@ export function createBuilderHost(deps: BuilderDeps) {
                   ? void goToNav(draft.navTo)
                   : isQuickAction(draft.action)
                     ? void offerQuick(draft)
-                    : deps.emit({ kind: 'draft', draft }),
+                    : deps.emit({ kind: 'draft', draft: withSuggestion(draft) }),
         onQuickAdd: (req) => this.quickAdd(req),
         onNavigation: (proposal) => void onNavigation(proposal),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),

@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { updateLocator } from './locatorUpdate';
 import {
   PASSWORD_SECRET_REF,
   PasswordVariableSchema,
@@ -290,6 +291,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'test:folders': (root) => listTestFolders(root),
     'test:createFolder': (root, folder) => createTestFolder(root, folder),
     'test:save': (root, rel, test) => saveTest(root, rel, test),
+    'test:updateLocator': (root, rel, stepId, index) =>
+      updateLocator(docs, root, rel, stepId, index),
     'doc:open': (root, rel) => docs.open(root, rel),
     'doc:apply': (root, rel, op) => docs.apply(root, rel, op),
     'doc:undo': (root, rel) => docs.undo(root, rel),

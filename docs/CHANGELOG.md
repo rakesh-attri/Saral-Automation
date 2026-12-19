@@ -461,7 +461,7 @@
     - M12A5-CRASH1: the run's browser closed mid-run, from Studio's Run view and from the Docked Recorder (Fresh browser): both show "The browser closed…" with the step, no bare "Run failed".
   - `e2e/studio/flows.spec.ts` M10-PO1 now opens *Save to page object* from the Smart locator step.
 - **Checks**:
-  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (120 files, 624 tests), `pnpm test:integration` (22 files, 124 tests).
+  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (120 files, 624 tests), `pnpm test:integration` (23 files, 127 tests: new `evidence.int.test.ts`, screenshot precedence on a real page — an explicit step Behaviour wins over Run options, Inherit steps take Run options first).
   - e2e against saral-dev: `m12a5-auto-locators` 6/6, `m13a-recorder` 10/10, `m13a-layout` 2/2, `studio/flows` 19/19, `fixtures/robustness` 1/1.
   - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).
   - `pnpm visual` 25/25 after `pnpm visual:update`: the test editor's Element section has *Shows on* (4 baselines).
@@ -487,7 +487,7 @@
   - e2e against saral-dev, new `e2e/m12a6-evidence.spec.ts`: M12A6-TEST (video and screenshots on failure set in Test settings → failing test → video plays and the failure screenshot shows in the Run view; the HTML report embeds both), M12A6-PLAN (project video off, plan video always → the plan wins), M12A6-FINISH (Close with unsaved changes asks, Cancel keeps the Recorder; Finish saves and closes).
   - Visual: new views `test-settings-evidence`, `evidence-dialog`, `run-options`; baselines refreshed (Run options in the header, test names without `.test.yaml`, Finish in the Recorder header).
 - **Checks**:
-  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (122 files, 645 tests), `pnpm test:integration` (22 files, 124 tests).
+  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (122 files, 645 tests), `pnpm test:integration` (23 files, 127 tests: new `evidence.int.test.ts`, screenshot precedence on a real page — an explicit step Behaviour wins over Run options, Inherit steps take Run options first).
   - e2e against saral-dev: `m12a6-evidence` 3/3, `studio/flows` 19/19, `m11-studio` 2/2, `m9-runner` 2/2; `m12a5-auto-locators`, `m13a-recorder`, `m13a-layout` 18/18 when run on their own (3 failed only while three Docker visual runs shared the machine: "Navigate to app" timed out at 30 s).
   - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).
   - `pnpm visual` 31/31 after `pnpm visual:update`.

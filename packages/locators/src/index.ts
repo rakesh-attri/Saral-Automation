@@ -69,3 +69,4 @@ export async function fieldHandle(
 export * from './pageObject';
 export * from './table';
 export * from './regions';
+export * from './controls';

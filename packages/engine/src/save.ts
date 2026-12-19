@@ -6,6 +6,19 @@ import { peekToasts } from './toasts';
 export const SAVE_ERRORS =
   'records-record-edit-error, .pageLevelErrors, .forceFormPageError, [role="dialog"] .slds-theme_error, lightning-input-field .slds-form-element__help, .slds-has-error .slds-form-element__help';
 
+/**
+ * Close buttons of Salesforce messages (M12a-5): the toast's close, the "We hit a snag" error
+ * dialog's *Close error dialog*. One place for the Engine, the steps and the Saral Recorder.
+ */
+export const MESSAGE_CLOSE = {
+  toast: 'button[title="Close"], .toastClose, .slds-notify__close button',
+  pageError:
+    'button[title="Close error dialog"], .slds-popover__close button, records-record-edit-error-header button',
+} as const;
+
+/** The error dialog Lightning opens over a record form after a failed save ("We hit a snag."). */
+export const ERROR_DIALOG = '[role="dialog"]:has(records-record-edit-error)';
+
 /** Lightning toasts (the notification container in the page corner). */
 export const TOAST = '.forceToastMessage, .slds-notify_toast, .toastMessage';
 
@@ -106,7 +119,27 @@ async function errorTexts(page: Page): Promise<string[]> {
   const texts = await loc
     .evaluateAll((els) =>
       els.map((el) => {
-        const text = (el as HTMLElement).innerText.replace(/\s+/g, ' ').trim();
+        // Through shadow roots: the error dialog's list lives in records-record-edit-error's.
+        const flat = (n: Node): string => {
+          if (n.nodeType === 3) return n.textContent ?? '';
+          if (n.nodeType !== 1) return '';
+          const e = n as Element;
+          if (
+            /^(style|script|template|button)$/i.test(e.tagName) ||
+            e.classList.contains('slds-assistive-text') ||
+            e.classList.contains('assistiveText')
+          )
+            return '';
+          const kids: Node[] =
+            e instanceof HTMLSlotElement && e.assignedNodes({ flatten: true }).length
+              ? e.assignedNodes({ flatten: true })
+              : Array.from((e.shadowRoot ?? e).childNodes);
+          const inner = kids.map(flat).join('');
+          return /^(p|div|li|br|h\d|strong|ul|label|legend)$/i.test(e.tagName)
+            ? ` ${inner} `
+            : inner;
+        };
+        const text = flat(el).replace(/\s+/g, ' ').trim();
         const item = el.closest(
           'lightning-input-field, records-record-layout-item, record_flexipage-record-field, .slds-form-element',
         );

@@ -104,7 +104,14 @@ export interface BuilderEdits {
   assertLocale: string;
   attribute: string;
   menuItem: string;
-  flags: { leaveField: boolean; pressEnter: boolean; typeSlowly: boolean; clearBeforeSet: boolean };
+  flags: {
+    leaveField: boolean;
+    pressEnter: boolean;
+    typeSlowly: boolean;
+    clearBeforeSet: boolean;
+    /** Expect save error (M12a-5); optional so older edit states still load. */
+    expectSaveError?: boolean;
+  };
   waits: {
     before: 'auto' | 'none';
     after: 'auto' | 'none' | 'pageLoad' | 'sleep';
@@ -147,7 +154,13 @@ export function editsFromDraft(d: DraftStep): BuilderEdits | null {
     assertLocale: '',
     attribute: 'visible',
     menuItem: '',
-    flags: { leaveField: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
+    flags: {
+      leaveField: false,
+      pressEnter: false,
+      typeSlowly: false,
+      clearBeforeSet: false,
+      expectSaveError: false,
+    },
     waits: {
       before: 'auto',
       after: 'auto',
@@ -205,7 +218,8 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
   if ((e.interaction === 'rightClick' || e.interaction === 'rowAction') && e.menuItem)
     step['menuItem'] = e.menuItem;
   const f = e.flags;
-  if (f.leaveField || f.pressEnter || f.typeSlowly || f.clearBeforeSet) step['flags'] = { ...f };
+  if (f.leaveField || f.pressEnter || f.typeSlowly || f.clearBeforeSet || f.expectSaveError)
+    step['flags'] = { ...f };
   const w = e.waits;
   const waits: Record<string, unknown> = {};
   if (w.before !== 'auto') waits['before'] = w.before;

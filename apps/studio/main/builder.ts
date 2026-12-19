@@ -18,6 +18,7 @@ import {
   PageContextSchema,
   UiActionStepSchema,
   UiCheckLayoutStepSchema,
+  markExpectSaveError,
   UiPageMessageStepSchema,
   UiNavigateStepSchema,
   UiPageContextStepSchema,
@@ -153,6 +154,11 @@ interface Active {
   docked: boolean;
   /** Recording paused: no hover highlight, no right-click menu (M12a-2). */
   paused: boolean;
+  /**
+   * The Save click just added and run, when Salesforce refused the save: a Check Salesforce
+   * message on the error recorded next marks it Expect save error (M12a-5).
+   */
+  lastFailedSave?: string | null;
 }
 
 /** Host-side launch options: the Docked Recorder's browser bounds come from the window manager. */
@@ -373,14 +379,14 @@ export function createBuilderHost(deps: BuilderDeps) {
 
   /**
    * Assert value… on a toast (M12a-3): toasts close by themselves, so by Save & Run the message
-   * is gone. Adds a Page Message step (toast contains the text read at the right-click) inside the
+   * is gone. Adds a Check Salesforce message (toast contains the text read at the right-click) inside the
    * Page Context at the cursor; it counts as passed from that reading and is not run again. In a
    * test run it waits for the toast.
    */
   const assertToast = async (draft: DraftStep) => {
     const text = (draft.toast ?? '').trim();
     try {
-      const r = await edit('Add Page Message', (a, test) => {
+      const r = await edit('Add Check Salesforce message', (a, test) => {
         const step = UiPageMessageStepSchema.parse({
           id: newStepId(test),
           type: 'ui.pageMessage',
@@ -396,9 +402,59 @@ export function createBuilderHost(deps: BuilderDeps) {
         a.cursor = ins.stepId;
         return { ...ins, step, relPath: a.relPath };
       });
-      const status = `Added Page Message: toast contains "${text}" (checked now, passed)`;
+      const status = `Added Check Salesforce message: toast contains "${text}" (checked now, passed)`;
       await active?.session.quickAddResult?.('Toast check added', true);
       deps.emit({ kind: 'recorded', relPath: r.relPath, stepId: r.stepId, status });
+    } catch (err) {
+      await active?.session.quickAddResult?.((err as Error).message, false);
+      deps.emit({ kind: 'status', message: (err as Error).message, error: true });
+    }
+  };
+
+  /**
+   * Assert value… on the "We hit a snag" error dialog or a page error (M12a-5): adds a Check
+   * Salesforce message (Salesforce error contains the text read at the right-click) and runs it.
+   * Right after a Save that Salesforce refused, that Save step is marked Expect save error in the
+   * same edit (one undo entry), so the test records the failure as expected.
+   */
+  const assertPageError = async (draft: DraftStep) => {
+    const text = (draft.pageError ?? '').trim();
+    try {
+      const r = await edit('Add Check Salesforce message', (a, test) => {
+        const save = a.lastFailedSave && a.cursor === a.lastFailedSave ? a.lastFailedSave : null;
+        const base = save ? markExpectSaveError(test, save) : test;
+        const step = UiPageMessageStepSchema.parse({
+          id: newStepId(base),
+          type: 'ui.pageMessage',
+          source: 'pageError',
+          op: 'contains',
+          expected: text,
+        });
+        const ins = insertStep(base, step, {
+          selectedId: a.cursor,
+          pageContext: draft.pageContext,
+          connection: a.connection,
+        });
+        a.cursor = ins.stepId;
+        a.lastFailedSave = null;
+        return { ...ins, step, save, relPath: a.relPath };
+      });
+      const done = await need().session.doStep(r.pageStep, r.step);
+      const passed = done.result.status === 'passed';
+      if (r.save) refreshMarkers(need(), r.pageStep, { stepId: r.save, ok: true });
+      refreshMarkers(need(), r.pageStep, { stepId: r.stepId, ok: passed });
+      const status = `${r.save ? 'Save now expects this error · ' : ''}${done.status}`;
+      await active?.session.quickAddResult?.(
+        passed ? 'Salesforce message checked' : done.status,
+        passed,
+      );
+      deps.emit({
+        kind: 'recorded',
+        relPath: r.relPath,
+        stepId: r.stepId,
+        status,
+        ...(r.save ? { expectedSaveError: r.save } : {}),
+      });
     } catch (err) {
       await active?.session.quickAddResult?.((err as Error).message, false);
       deps.emit({ kind: 'status', message: (err as Error).message, error: true });
@@ -604,11 +660,13 @@ export function createBuilderHost(deps: BuilderDeps) {
             ? void checkLayout(draft)
             : draft.toast && draft.action === 'addAssertion'
               ? void assertToast(draft)
-              : draft.navTo && (draft.action === 'clickElement' || draft.action === 'addStep')
-                ? void goToNav(draft.navTo)
-                : isQuickAction(draft.action)
-                  ? void offerQuick(draft)
-                  : deps.emit({ kind: 'draft', draft }),
+              : draft.pageError && draft.action === 'addAssertion'
+                ? void assertPageError(draft)
+                : draft.navTo && (draft.action === 'clickElement' || draft.action === 'addStep')
+                  ? void goToNav(draft.navTo)
+                  : isQuickAction(draft.action)
+                    ? void offerQuick(draft)
+                    : deps.emit({ kind: 'draft', draft }),
         onQuickAdd: (req) => this.quickAdd(req),
         onNavigation: (proposal) => void onNavigation(proposal),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
@@ -636,6 +694,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         recordClicks: false,
         cursor: null,
         lastOutput: null,
+        lastFailedSave: null,
         autoNav: opts.autoNav ?? opts.docked ?? false,
         docked: opts.docked ?? false,
         paused: false,
@@ -883,11 +942,16 @@ export function createBuilderHost(deps: BuilderDeps) {
         a.cursor = r.stepId;
         mine.stepId = r.stepId;
         if (!input.run) {
+          a.lastFailedSave = null;
           refreshMarkers(a, r.pageStep);
           return { test: r.test, stepId: r.stepId, status: 'Saved', passed: null };
         }
         const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
+        a.lastFailedSave =
+          !passed && isSaveDraft({ target: step.target, pageContext: r.pageStep.page })
+            ? r.stepId
+            : null;
         refreshMarkers(a, r.pageStep, { stepId: r.stepId, ok: passed });
         const out = done.result.output;
         a.lastOutput = { stepId: r.stepId, value: out ?? null };

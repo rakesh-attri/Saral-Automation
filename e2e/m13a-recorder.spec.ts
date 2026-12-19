@@ -588,7 +588,7 @@ test('M12A3-NAV1 Click on the Leads navigation item records Go to Lead home (no 
   await expect(steps()).not.toContainText(/Page\.leads|leads s_/);
 });
 
-test('M12A3-TOAST1 Assert value… on the "was created" toast adds a passed Page Message step', async () => {
+test('M12A3-TOAST1 Assert value… on the "was created" toast adds a passed Check Salesforce message', async () => {
   test.setTimeout(300_000);
   const name = `Toast ${tag}`;
   await openNewLead({ 'Last Name': name, Company: 'M12a3 Co' });

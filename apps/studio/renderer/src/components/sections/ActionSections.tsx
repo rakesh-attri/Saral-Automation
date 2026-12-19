@@ -251,6 +251,23 @@ export function ElementInfoSection({
         </p>
       ) : target.kind === 'sfListView' ? (
         <p>{target.object} list view</p>
+      ) : target.kind === 'sfControl' ? (
+        <>
+          <label>
+            Control name
+            <input
+              value={target.name}
+              aria-invalid={!!err(errors, 'target.name') || undefined}
+              onChange={(e) => onChange({ ...step, target: { ...target, name: e.target.value } })}
+            />
+          </label>
+          <p>
+            {target.role}
+            {target.within
+              ? ` in the ${target.within.kind}${target.within.label ? ` "${target.within.label}"` : ''}`
+              : ''}
+          </p>
+        </>
       ) : target.kind === 'sfPath' ? (
         <label>
           Path stage

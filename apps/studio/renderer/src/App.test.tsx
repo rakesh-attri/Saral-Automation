@@ -43,6 +43,7 @@ const leadTest: ReadTestResult = {
               pressEnter: false,
               typeSlowly: false,
               clearBeforeSet: false,
+              expectSaveError: false,
             },
             waits: {
               before: 'auto',

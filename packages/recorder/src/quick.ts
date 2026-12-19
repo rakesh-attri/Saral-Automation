@@ -1,4 +1,25 @@
+import type { ControlContainer, ControlRole } from '@saral/model';
 import type { QuickAddOffer, QuickInteraction } from './capture';
+
+const CONTAINER_WORD: Record<ControlContainer['kind'], string> = {
+  modal: 'dialog',
+  errorDialog: 'error dialog',
+  toast: 'toast',
+  card: 'card',
+  section: 'section',
+};
+
+/** `Saral Tasks card`, `New Lead dialog`, `Error dialog` (M12a-5). */
+export function containerTitle(c: ControlContainer | undefined | null): string | null {
+  if (!c) return null;
+  const word = CONTAINER_WORD[c.kind];
+  return c.label ? `${c.label} ${word}` : word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** Roles that take a typed value: Set value… fills them (M12a-5). */
+export const VALUE_ROLES: readonly ControlRole[] = ['textbox', 'searchbox', 'combobox'];
+/** Roles that hold a checked state. */
+export const CHECK_ROLES: readonly ControlRole[] = ['checkbox', 'switch', 'radio'];
 import type { DraftStep, DraftTarget } from './interpret';
 
 /** Short name of a target for the capture badge, the popover and markers: `Last Name`, `Save`. */
@@ -8,6 +29,10 @@ export function targetTitle(t: DraftTarget, fieldLabel?: string | null): string 
       if (t.area === 'header') return `${t.object} header · ${fieldLabel ?? t.field}`;
       if (t.area === 'highlights') return `${t.object} highlights · ${fieldLabel ?? t.field}`;
       return fieldLabel ?? t.field;
+    case 'sfControl': {
+      const where = containerTitle(t.within);
+      return where ? `${where} · ${t.name}` : t.name;
+    }
     case 'sfPath':
       return t.stage ? `${t.object} path · ${t.stage}` : `${t.object} path · current stage`;
     case 'sfButton':
@@ -68,6 +93,33 @@ export function quickOffer(d: DraftStep, id: string): QuickAddOffer | null {
       interactions,
       interaction: assertable && d.action !== 'clickElement' ? 'assert' : 'click',
       input: 'text',
+      options: [],
+      value: current,
+      current,
+    };
+  }
+  // Salesforce controls: inputs take a value, checkboxes a checked state, the rest a click.
+  if (d.target.kind === 'sfControl') {
+    const role = d.target.role;
+    const valued = VALUE_ROLES.includes(role) || CHECK_ROLES.includes(role);
+    const interactions: QuickInteraction[] = valued
+      ? ['set', 'assert', 'click']
+      : ['click', 'assert'];
+    const interaction: QuickInteraction =
+      d.action === 'addAssertion'
+        ? 'assert'
+        : d.action === 'setValue' && valued
+          ? 'set'
+          : d.action === 'clickElement' || !valued
+            ? 'click'
+            : 'set';
+    const current = d.value ?? '';
+    return {
+      id,
+      title: draftTitle(d),
+      interactions,
+      interaction,
+      input: CHECK_ROLES.includes(role) ? 'boolean' : 'text',
       options: [],
       value: current,
       current,

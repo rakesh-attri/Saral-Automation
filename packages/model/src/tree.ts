@@ -541,7 +541,7 @@ const TYPE_TITLES: Record<StepType, string> = {
   sleep: 'Sleep',
   'ui.dialog': 'Handle Dialog',
   waitUntil: 'Wait until',
-  'ui.pageMessage': 'Page Message',
+  'ui.pageMessage': 'Check Salesforce message',
   'ui.window': 'UI Window',
   'ui.checkLayout': 'Check Page Layout',
   'ui.captureLayout': 'Capture Page Layout',

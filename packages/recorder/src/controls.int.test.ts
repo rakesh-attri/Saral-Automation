@@ -1,0 +1,117 @@
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { CONTROLS_PAGE } from '../../locators/src/controls.html';
+import {
+  attachRecorder,
+  interpret,
+  quickOffer,
+  recordViaMenu,
+  type InterpreterMetadata,
+  type RawCapture,
+} from './index';
+
+const ORIGIN = 'https://controls.lightning.test';
+const md: InterpreterMetadata = {
+  field: async () => null,
+  layout: async () => ({ object: 'Lead', mode: 'Create', recordTypeId: '', sections: [] }) as never,
+};
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let captures: RawCapture[];
+
+beforeAll(async () => {
+  browser = await chromium.launch();
+});
+afterAll(async () => {
+  await browser.close();
+});
+beforeEach(async () => {
+  await context?.close();
+  context = await browser.newContext();
+  await context.route(`${ORIGIN}/**`, (r) =>
+    r.fulfill({ contentType: 'text/html', body: CONTROLS_PAGE }),
+  );
+  captures = [];
+  await attachRecorder(context, (c) => {
+    captures.push(c);
+  });
+  page = await context.newPage();
+  await page.goto(`${ORIGIN}/lightning/o/Lead/new`);
+});
+
+const next = async () => {
+  await expect.poll(() => captures.length).toBeGreaterThan(0);
+  const c = captures.shift();
+  if (!c) throw new Error('no capture');
+  return c;
+};
+
+describe('Salesforce controls in the Saral Recorder (M12a-5)', () => {
+  it('Assert value… on the error dialog carries its text; Click on its close is a control in it', async () => {
+    await recordViaMenu(page.getByText('We hit a snag.'), 'addAssertion');
+    const a = await interpret(await next(), { metadata: md });
+    // The dialog's error list (the check text), without its heading.
+    expect(a.pageError).toBe('Review the following fields Company');
+    await recordViaMenu(page.getByRole('button', { name: 'Close error dialog' }), 'addStep');
+    const close = await interpret(await next(), { metadata: md });
+    expect(close.target).toEqual({
+      kind: 'sfControl',
+      role: 'button',
+      name: 'Close error dialog',
+      within: { kind: 'errorDialog' },
+    });
+    expect(close.interaction).toBe('click');
+    expect(quickOffer(close, 'q1')?.title).toBe('Error dialog · Close error dialog');
+  });
+
+  it("the modal's close button: a control in the dialog named by its title", async () => {
+    await recordViaMenu(page.getByRole('button', { name: 'Cancel and close' }), 'addStep');
+    expect((await interpret(await next(), { metadata: md })).target).toEqual({
+      kind: 'sfControl',
+      role: 'button',
+      name: 'Cancel and close',
+      within: { kind: 'modal', label: 'New Lead' },
+    });
+  });
+
+  it('card buttons and section inputs; elements of a custom component are left to tier 3', async () => {
+    await page
+      .locator('section[role="dialog"], div[role="dialog"]')
+      .evaluateAll((els) => els.forEach((e) => e.remove()));
+    await recordViaMenu(
+      page.locator('article', { hasText: 'Opportunities' }).getByRole('button', { name: 'New' }),
+      'addStep',
+    );
+    expect((await interpret(await next(), { metadata: md })).target).toEqual({
+      kind: 'sfControl',
+      role: 'button',
+      name: 'New',
+      within: { kind: 'card', label: 'Opportunities' },
+    });
+    await recordViaMenu(page.locator('#city'), 'setValue');
+    const city = await interpret(await next(), { metadata: md });
+    expect(city.target).toEqual({
+      kind: 'sfControl',
+      role: 'textbox',
+      name: 'City',
+      within: { kind: 'section', label: 'Address Information' },
+    });
+    expect(city.interaction).toBe('set');
+    expect(quickOffer(city, 'q2')).toMatchObject({
+      interactions: ['set', 'assert', 'click'],
+      interaction: 'set',
+      input: 'text',
+    });
+    // Close the Quick add popover before the next right-click.
+    await page.keyboard.press('Escape');
+    await recordViaMenu(
+      page.locator('c-task-board').getByRole('button', { name: 'Add' }),
+      'addStep',
+    );
+    const custom = await next();
+    expect(custom.customHost).toBe('c-task-board');
+    expect((await interpret(custom, { metadata: md })).target.kind).toBe('unknown');
+  });
+});

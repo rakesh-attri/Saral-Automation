@@ -15,7 +15,7 @@ describe('UI Window and Page Message schemas', () => {
       expected: 'saved',
     });
     expect(m).toMatchObject({ source: 'toast', op: 'contains', dismiss: false });
-    expect(describeMessage(m)).toBe('Page message: toast contains "saved"');
+    expect(describeMessage(m)).toBe('Check Salesforce message: toast contains "saved"');
     expect(stepUis.map((u) => u.type)).toEqual(
       expect.arrayContaining(['ui.window', 'ui.pageMessage']),
     );

@@ -107,6 +107,31 @@ export function relatedListHeaderChain(relationship: string): [StrategyName, Reg
   ];
 }
 
+/** Text of every element `loc` matches, through shadow roots (innerText skips them). */
+export async function flatTexts(loc: Locator): Promise<string[]> {
+  return loc.evaluateAll((els: Element[]) => {
+    const flat = (n: Node): string => {
+      if (n.nodeType === 3) return n.textContent ?? '';
+      if (n.nodeType !== 1) return '';
+      const e = n as Element;
+      if (
+        /^(style|script|template|button)$/i.test(e.tagName) ||
+        e.classList.contains('slds-assistive-text') ||
+        e.classList.contains('assistiveText')
+      )
+        return '';
+      if (e instanceof HTMLElement && e.hidden) return '';
+      const kids: Node[] =
+        e instanceof HTMLSlotElement && e.assignedNodes({ flatten: true }).length
+          ? e.assignedNodes({ flatten: true })
+          : Array.from((e.shadowRoot ?? e).childNodes);
+      const inner = kids.map(flat).join('');
+      return /^(p|div|li|br|h\d|strong|ul|label|legend)$/i.test(e.tagName) ? ` ${inner} ` : inner;
+    };
+    return els.map((e) => flat(e).replace(/\s+/g, ' ').trim());
+  });
+}
+
 /**
  * The value a region element shows: a highlights item's value (its light-DOM children, without
  * the label), a path item's stage title, otherwise the element's text.
@@ -119,7 +144,12 @@ export async function readRegionValue(loc: Locator): Promise<string> {
       if (n.nodeType === 3) return n.textContent ?? '';
       if (n.nodeType !== 1) return '';
       const e = n as Element;
-      if (/^(style|script|template)$/i.test(e.tagName)) return '';
+      if (
+        /^(style|script|template)$/i.test(e.tagName) ||
+        e.classList.contains('slds-assistive-text') ||
+        e.classList.contains('assistiveText')
+      )
+        return '';
       const kids: Node[] =
         e instanceof HTMLSlotElement
           ? e.assignedNodes({ flatten: true }).length
@@ -129,7 +159,7 @@ export async function readRegionValue(loc: Locator): Promise<string> {
             ? Array.from(e.shadowRoot.childNodes)
             : Array.from(e.childNodes);
       const inner = kids.map(flat).join('');
-      return /^(p|div|li|br|h\d)$/i.test(e.tagName) ? ` ${inner} ` : inner;
+      return /^(p|div|li|br|h\d|label|legend)$/i.test(e.tagName) ? ` ${inner} ` : inner;
     };
     const text = (e: Element) => clean(flat(e));
     const tag = el.tagName.toLowerCase();

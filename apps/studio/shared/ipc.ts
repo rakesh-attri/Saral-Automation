@@ -535,8 +535,17 @@ export type BuilderEvent =
       refusal?: { test: string; field?: string };
     }
   | { kind: 'navigation'; proposal: NavProposal }
-  /** A left-click on a button was recorded into the test. */
-  | { kind: 'recorded'; relPath: string; stepId: string; status: string }
+  /**
+   * A step was recorded into the test (a left-click, a toast or error check). `expectedSaveError`:
+   * the Save step that was marked Expect save error with it (M12a-5).
+   */
+  | {
+      kind: 'recorded';
+      relPath: string;
+      stepId: string;
+      status: string;
+      expectedSaveError?: string;
+    }
   /** A Save landed on a record: offer to store its id in a variable. */
   | { kind: 'saveOffer'; stepId: string; object: string; recordId: string }
   /** The Recorder stopped; `browser`: because its browser was closed (M12a-3). */

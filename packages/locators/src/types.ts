@@ -31,10 +31,13 @@ export const REGION_STRATEGIES = [
   'pathStage',
   'relatedListHeader',
 ] as const;
+/** Salesforce controls (M12a-5). */
+export const CONTROL_STRATEGIES = ['controlRole', 'controlLabel'] as const;
 export type StrategyName =
   | (typeof FIELD_STRATEGIES)[number]
   | (typeof BUTTON_STRATEGIES)[number]
-  | (typeof REGION_STRATEGIES)[number];
+  | (typeof REGION_STRATEGIES)[number]
+  | (typeof CONTROL_STRATEGIES)[number];
 
 /** User-defined fallback (from a page object); gets the active scope and returns a locator. */
 export type PageObjectResolver = (scope: Locator, page: Surface) => Locator | Promise<Locator>;

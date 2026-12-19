@@ -10,7 +10,13 @@ const action = (id: string): Step => ({
   type: 'ui.action',
   target: { kind: 'sfButton', name: 'SaveEdit' },
   interaction: 'click',
-  flags: { leaveField: false, pressEnter: false, typeSlowly: false, clearBeforeSet: false },
+  flags: {
+    leaveField: false,
+    pressEnter: false,
+    typeSlowly: false,
+    clearBeforeSet: false,
+    expectSaveError: false,
+  },
   waits: { before: 'auto', after: 'auto', timeoutMs: 30000, pollMs: 100, waitForRefresh: false },
   options: {
     screenshot: 'onFailure',

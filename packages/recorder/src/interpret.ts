@@ -7,6 +7,7 @@ import {
   type MetadataSource,
   type Surface,
 } from '@saral/locators';
+import { ControlRoleSchema } from '@saral/model';
 import type {
   ActionMeta,
   FieldMeta,
@@ -56,6 +57,8 @@ export interface DraftStep {
   toast?: string | null;
   /** An app navigation bar item for an object (the Leads tab): recorded as Go to (M12a-3). */
   navTo?: { label: string; object: string } | null;
+  /** Text of the Salesforce error the element is in: its check is a Check Salesforce message (M12a-5). */
+  pageError?: string | null;
 }
 
 /** The object an app navigation bar link opens (`/lightning/o/Lead/home` → Lead). */
@@ -101,6 +104,26 @@ export function actionName(
   return null;
 }
 
+/**
+ * Salesforce control (tier 2, M12a-5): the element's role and accessible name inside its
+ * labelled container. Null for elements of custom components (they get a Smart locator) and for
+ * elements without a role and a name.
+ */
+export function controlTarget(c: RawCapture): Target | null {
+  if (c.customHost || !c.control) return null;
+  const role = ControlRoleSchema.safeParse(c.control.role);
+  if (!role.success || !c.control.name.trim()) return null;
+  const within = c.container
+    ? { kind: c.container.kind, ...(c.container.label ? { label: c.container.label } : {}) }
+    : undefined;
+  return {
+    kind: 'sfControl',
+    role: role.data,
+    name: c.control.name.trim(),
+    ...(within ? { within } : {}),
+  };
+}
+
 /** Capture → semantic target (spec §6.2 "classify"). */
 export function classify(c: RawCapture, ctx: PageContext): DraftTarget {
   const rf = /^sfdc:RecordField\.(\w+)\.(\w+)$/.exec(c.selectionName ?? '');
@@ -135,7 +158,19 @@ export function classify(c: RawCapture, ctx: PageContext): DraftTarget {
   // Record header title: the compact layout's first field; `interpret` checks it against metadata.
   if (region?.kind === 'header' && ctx.object)
     return { kind: 'sfField', object: ctx.object, field: 'Name', section: null, area: 'header' };
-  if (c.button && c.button.label) {
+  // The error dialog and toasts: their controls (Close error dialog, the toast's close).
+  if (c.container?.kind === 'errorDialog' || c.container?.kind === 'toast') {
+    const ctl = controlTarget(c);
+    if (ctl) return ctl;
+  }
+  // A button of a custom component (no Salesforce marker): a Smart locator, not a label (tier 3).
+  if (c.button && c.button.label && !(c.customHost && !c.selectionName)) {
+    // A button of a modal header, card or section (not a page / form / footer action): a
+    // Salesforce control in that container.
+    if (c.button.area === 'other' && c.container && !c.selectionName) {
+      const ctl = controlTarget(c);
+      if (ctl) return ctl;
+    }
     // A record action in the header (quick action or standard button marker): its API name.
     const action = c.button.area === 'header' ? actionName(c.selectionName, ctx.object) : null;
     if (action)
@@ -148,6 +183,9 @@ export function classify(c: RawCapture, ctx: PageContext): DraftTarget {
   }
   if (c.relatedList && ctx.object)
     return { kind: 'sfRelatedList', object: ctx.object, relationship: c.relatedList.title };
+  // Anything else of the standard Salesforce UI with a role and a name (tier 2).
+  const ctl = controlTarget(c);
+  if (ctl && !c.inTableRow) return ctl;
   return {
     kind: 'unknown',
     description: `${c.tag}${c.label ? ` "${c.label}"` : c.text ? ` "${c.text.slice(0, 40)}"` : ''}`,
@@ -222,6 +260,11 @@ export function defaultInteraction(
     (target.kind === 'sfField' && target.area !== undefined && target.area !== 'form') ||
     (target.kind === 'sfPath' && !target.stage);
   if (readOnly) return action === 'setValue' ? 'assert' : 'read';
+  // Salesforce controls: inputs are filled, everything else is clicked.
+  if (target.kind === 'sfControl')
+    return ['textbox', 'searchbox', 'combobox', 'checkbox', 'switch', 'radio'].includes(target.role)
+      ? 'set'
+      : 'click';
   if (target.kind === 'sfPath') return 'click';
   if (action === 'setValue' && target.kind === 'sfField')
     return valueTypeFor(field) === 'list' ? 'select' : 'set';
@@ -365,7 +408,7 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
   const navTo = navObj && c.navItem ? { label: c.navItem.label || navObj, object: navObj } : null;
 
   let value =
-    target.kind === 'sfField'
+    target.kind === 'sfField' || target.kind === 'sfControl'
       ? c.value
       : target.kind === 'sfPath' && !target.stage
         ? (region?.value ?? null)
@@ -380,7 +423,10 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     target,
     field,
     picklistValues,
-    valueType: valueTypeFor(field),
+    valueType:
+      target.kind === 'sfControl' && ['checkbox', 'switch', 'radio'].includes(target.role)
+        ? 'boolean'
+        : valueTypeFor(field),
     interaction,
     value,
     locatorCandidates,
@@ -388,6 +434,7 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     poCandidates: target.kind === 'unknown' ? poCandidates(c) : [],
     poName: target.kind === 'unknown' ? poElementName(c) : '',
     ...(c.toast ? { toast: c.toast } : {}),
+    ...(c.pageError ? { pageError: c.pageError } : {}),
     ...(navTo ? { navTo } : {}),
   };
 }

@@ -5,6 +5,7 @@ import { activeScope } from './scope';
 import { BUTTON_CHAIN, FIELD_CHAIN, compoundKey } from './strategies';
 import type { MetadataSource, ResolveOptions, Resolved, StrategyName } from './types';
 import { isPoTable, poItem, resolvePoLocators } from './pageObject';
+import { resolveControl } from './controls';
 import {
   HEADER_CHAIN,
   highlightsChain,
@@ -31,6 +32,8 @@ export function describeTarget(t: Target): string {
       if (t.area === 'header') return `${t.object} header ${t.field}`;
       if (t.area === 'highlights') return `${t.object} highlights field ${t.field}`;
       return `field ${t.object}.${t.field}`;
+    case 'sfControl':
+      return `${t.role} "${t.name}"${t.within ? ` in the ${t.within.kind}${t.within.label ? ` "${t.within.label}"` : ''}` : ''}`;
     case 'sfPath':
       return t.stage ? `${t.object} path stage "${t.stage}"` : `${t.object} path (current stage)`;
     case 'sfButton':
@@ -182,6 +185,14 @@ export async function resolve(
     const label = await highlightsLabel(target.object, target.field, pageContext, opts.metadata);
     return resolveRegion(target, highlightsChain(label), page, deadline, label, field);
   }
+
+  if (target.kind === 'sfControl')
+    return resolveControl(
+      target,
+      page,
+      deadline,
+      (tried, detail) => new LocatorNotFoundError(target, tried, detail),
+    );
 
   if (target.kind === 'sfPath')
     return resolveRegion(target, pathChain(target.stage), page, deadline, target.stage ?? null);

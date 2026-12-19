@@ -182,12 +182,17 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
   const flatText = (n: any): string => {
     if (n.nodeType === 3) return n.textContent || '';
     if (n.nodeType !== 1 || /^(style|script|template)$/i.test(n.tagName)) return '';
+    if (
+      n.classList &&
+      (n.classList.contains('slds-assistive-text') || n.classList.contains('assistiveText'))
+    )
+      return '';
     const kids: any[] =
       n.tagName === 'SLOT' && n.assignedNodes({ flatten: true }).length
         ? n.assignedNodes({ flatten: true })
         : Array.from((n.shadowRoot || n).childNodes);
     const inner = kids.map(flatText).join('');
-    return /^(p|div|li|br|h\d)$/i.test(n.tagName) ? ` ${inner} ` : inner;
+    return /^(p|div|li|br|h\d|label|legend)$/i.test(n.tagName) ? ` ${inner} ` : inner;
   };
   /** Text of a highlights item's value: its light-DOM children (the label is in its shadow root). */
   const lightText = (el: any): string =>
@@ -260,6 +265,132 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
         label: clean(t && (t.getAttribute('title') || t.textContent)) || null,
         value: null,
       };
+    }
+    return null;
+  };
+  // ---- Role, accessible name, container (M12a-5) ----
+  const INTERACTIVE =
+    'button, a[href], input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="combobox"], [role="textbox"], [role="switch"], [role="radio"], [role="treeitem"]';
+  /** Platform component tags: everything else with a dash is a custom component. */
+  const PLATFORM =
+    /^(lightning|force|records|record_flexipage|one|lst|flexipage|runtime_|laf|forcegenerated|ui|aura|emailui|sfa|sales_|support|forcechatter|saral-recorder)/;
+  const roleOf = (e: any): string | null => {
+    const r = e.getAttribute('role');
+    if (r) return r.split(' ')[0];
+    const t = e.tagName.toLowerCase();
+    if (t === 'button') return 'button';
+    if (t === 'a' && e.hasAttribute('href')) return 'link';
+    if (t === 'select') return e.multiple ? 'listbox' : 'combobox';
+    if (t === 'textarea') return 'textbox';
+    if (t === 'input') {
+      const ty = (e.getAttribute('type') || 'text').toLowerCase();
+      if (ty === 'checkbox') return 'checkbox';
+      if (ty === 'radio') return 'radio';
+      if (['button', 'submit', 'reset'].includes(ty)) return 'button';
+      if (ty === 'search') return 'searchbox';
+      if (ty === 'hidden') return null;
+      return 'textbox';
+    }
+    if (/^h[1-6]$/.test(t)) return 'heading';
+    return null;
+  };
+  /** Accessible name: aria-labelledby, aria-label, a label, content (buttons, links), title. */
+  const nameOf = (e: any): string => {
+    const root = e.getRootNode ? e.getRootNode() : doc;
+    const ids = (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+    if (ids.length) {
+      const t = clean(
+        ids
+          .map((id: string) => {
+            const x = root.getElementById ? root.getElementById(id) : doc.getElementById(id);
+            return x ? flatText(x) : '';
+          })
+          .join(' '),
+      );
+      if (t) return t;
+    }
+    const aria = clean(e.getAttribute('aria-label'));
+    if (aria) return aria;
+    if (e.matches('input, textarea, select')) {
+      const id = e.getAttribute('id');
+      const forLabel = id && root.querySelector ? root.querySelector(`label[for="${id}"]`) : null;
+      const wrap = closest(e, 'label');
+      const l = forLabel || wrap;
+      if (l) return clean(flatText(l));
+      // Lightning base components keep the label beside the input in their own shadow root.
+      const host = closest(e, 'lightning-input, lightning-textarea, lightning-combobox');
+      const hl = host && (host.getAttribute('label') || '');
+      if (hl) return clean(hl);
+      return clean(e.getAttribute('title') || e.getAttribute('placeholder'));
+    }
+    const text = clean(flatText(e));
+    if (text) return text.slice(0, 120);
+    return clean(e.getAttribute('title') || e.getAttribute('alt'));
+  };
+  const controlOf = (el: any): { role: string; name: string } | null => {
+    const e = closest(el, INTERACTIVE) || el;
+    const role = roleOf(e);
+    const name = role ? nameOf(e) : '';
+    return role && name ? { role, name } : null;
+  };
+  const errorDialogOf = (el: any): any => {
+    for (const e of ancestors(el)) {
+      if (!e.matches) continue;
+      if (
+        e.matches(
+          'records-record-edit-error, records-record-edit-error-header, .pageLevelErrors, .forceFormPageError',
+        )
+      )
+        return closest(e, '[role="dialog"]') || e;
+      if (
+        e.matches('[role="dialog"]') &&
+        e.querySelector &&
+        e.querySelector('records-record-edit-error')
+      )
+        return e;
+    }
+    return null;
+  };
+  const containerOf = (el: any): { kind: string; label: string | null } | null => {
+    const err = errorDialogOf(el);
+    if (err) return { kind: 'errorDialog', label: null };
+    if (closest(el, '.forceToastMessage, .slds-notify_toast'))
+      return { kind: 'toast', label: null };
+    const modal = closest(el, MODAL);
+    if (modal) {
+      const h = deepFind(modal, 'h2, .slds-modal__title');
+      return { kind: 'modal', label: clean(h && flatText(h)) || null };
+    }
+    const card = closest(el, 'article.slds-card, lightning-card');
+    if (card) {
+      const h = deepFind(card, '.slds-card__header-title, h2');
+      return {
+        kind: 'card',
+        label: clean(h && flatText(h)) || card.getAttribute('aria-label') || null,
+      };
+    }
+    const section = closest(
+      el,
+      '.slds-section, records-record-layout-section, flexipage-field-section2',
+    );
+    if (section) {
+      const h = deepFind(section, '.slds-section__title, h3');
+      return { kind: 'section', label: clean(h && flatText(h)) || null };
+    }
+    return null;
+  };
+  const pageErrorOf = (el: any): string | null => {
+    const d = errorDialogOf(el);
+    if (!d) return null;
+    const body = d.matches('records-record-edit-error')
+      ? d
+      : deepFind(d, 'records-record-edit-error') || d;
+    return clean(flatText(body)) || null;
+  };
+  const customHostOf = (path: any[]): string | null => {
+    for (const e of path) {
+      const t = e.tagName ? e.tagName.toLowerCase() : '';
+      if (t.includes('-') && !PLATFORM.test(t)) return t;
     }
     return null;
   };
@@ -379,6 +510,10 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       toast: toastText(el),
       navItem: navItemOf(el),
       region,
+      control: controlOf(el),
+      container: containerOf(el),
+      pageError: pageErrorOf(el),
+      customHost: customHostOf(path),
     };
     // Left-click recording: only record-page / list / modal buttons, never global navigation.
     const btn = button as { area: string } | null;

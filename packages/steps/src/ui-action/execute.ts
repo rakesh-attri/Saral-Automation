@@ -263,8 +263,79 @@ const isRegion = (t: Target): boolean =>
   t.kind === 'sfPath' ||
   t.kind === 'sfRelatedList';
 
+/** What a control shows: an input's value, a checkbox's state, else its text (M12a-5). */
+async function controlValue(loc: Locator): Promise<string> {
+  const kind = await loc.evaluate((e: Element) => {
+    if (e instanceof HTMLInputElement && (e.type === 'checkbox' || e.type === 'radio'))
+      return 'check';
+    if (e.getAttribute('role') === 'checkbox' || e.getAttribute('role') === 'switch')
+      return 'ariaCheck';
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return 'input';
+    if (e instanceof HTMLSelectElement) return 'select';
+    return 'text';
+  });
+  if (kind === 'check') return String(await loc.isChecked());
+  if (kind === 'ariaCheck') return String((await loc.getAttribute('aria-checked')) === 'true');
+  if (kind === 'input') return loc.inputValue();
+  if (kind === 'select')
+    return loc.evaluate((e: Element) => (e as HTMLSelectElement).selectedOptions[0]?.text ?? '');
+  return readRegionValue(loc);
+}
+
 const textOf = (t: Target, loc: Locator): Promise<string> =>
-  isRegion(t) ? readRegionValue(loc) : loc.innerText().then((s) => s.trim());
+  isRegion(t)
+    ? readRegionValue(loc)
+    : t.kind === 'sfControl'
+      ? controlValue(loc)
+      : loc.innerText().then((s) => s.trim());
+
+/**
+ * Set on an element that is not a Salesforce field (a control, a Smart locator target): fills an
+ * input, ticks a checkbox, picks a combobox / select option by its label (M12a-5).
+ */
+async function setGeneric(page: Page, loc: Locator, value: string, t: number): Promise<void> {
+  const kind = await loc.evaluate((e: Element) => {
+    if (e instanceof HTMLInputElement && (e.type === 'checkbox' || e.type === 'radio'))
+      return 'check';
+    if (e instanceof HTMLSelectElement) return 'select';
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return 'input';
+    if ((e as HTMLElement).isContentEditable) return 'input';
+    const role = e.getAttribute('role');
+    if (role === 'checkbox' || role === 'switch') return 'ariaCheck';
+    if (role === 'combobox' || e.tagName === 'BUTTON') return 'combo';
+    return 'inner';
+  });
+  const on = /^(true|yes|1|on|checked)$/i.test(value.trim());
+  switch (kind) {
+    case 'check':
+      await loc.setChecked(on, { timeout: t });
+      return;
+    case 'ariaCheck':
+      if (((await loc.getAttribute('aria-checked')) === 'true') !== on)
+        await loc.click({ timeout: t });
+      return;
+    case 'select':
+      await loc.selectOption({ label: value }, { timeout: t });
+      return;
+    case 'input':
+      await loc.fill(value, { timeout: t });
+      return;
+    case 'combo':
+      await loc.click({ timeout: t });
+      await page
+        .getByRole('option', { name: value, exact: true })
+        .filter({ visible: true })
+        .first()
+        .click({ timeout: t });
+      return;
+    case 'inner': {
+      // A component host (lightning-input): its own input.
+      const inner = loc.locator('input, textarea, select').first();
+      if ((await inner.count()) === 0) throw new Error('This element does not take a value');
+      await setGeneric(page, inner, value, t);
+    }
+  }
+}
 
 async function genericAction(
   step: UiActionStep,
@@ -290,6 +361,19 @@ async function genericAction(
       if (link && (await link.count()) === 1) await link.click({ timeout: t });
       else await loc.click({ timeout: t });
       if (!isSave || !base) return {};
+      if (step.flags.expectSaveError) {
+        // Expect save error: Salesforce must refuse the save (the error dialog, field errors).
+        const out = await waitForSaveOutcome(page, base, {
+          mode: pc.mode ?? undefined,
+          timeoutMs: left(),
+        });
+        if (out.ok)
+          throw new Error(
+            `Saved${out.recordId ? ` record ${out.recordId}` : ''}, but this step expects Salesforce to show an error`,
+          );
+        ctx.log(`save refused as expected: ${out.errors.join(' | ')}`);
+        return { output: out.errors.join(' | ') };
+      }
       const saved = await waitForSave(page, pc, left(), base);
       const id = saved.recordId;
       if (id) ctx.setVar('LastRecordId', id);
@@ -328,6 +412,12 @@ async function genericAction(
       if (!step.dragTarget) throw new Error('Drag needs a drop target');
       const to = await resolve(step.dragTarget, pc, page, { metadata: meta, timeoutMs: t });
       await loc.dragTo(to.locator, { timeout: t });
+      return {};
+    }
+    case 'set':
+    case 'clear': {
+      const value = step.interaction === 'clear' ? '' : valueOf(step, ctx);
+      await setGeneric(page, loc, value, t);
       return {};
     }
     case 'read':

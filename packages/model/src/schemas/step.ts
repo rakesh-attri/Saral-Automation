@@ -33,6 +33,33 @@ export const PageContextSchema = z.strictObject({
 });
 export type PageContext = z.infer<typeof PageContextSchema>;
 
+/** ARIA roles a Salesforce control or a Smart locator names (M12a-5). */
+export const ControlRoleSchema = z.enum([
+  'button',
+  'link',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'listbox',
+  'checkbox',
+  'radio',
+  'switch',
+  'tab',
+  'menuitem',
+  'option',
+  'treeitem',
+  'heading',
+]);
+export type ControlRole = z.infer<typeof ControlRoleSchema>;
+
+/** The labelled container a control is found in (M12a-5). */
+export const ControlContainerSchema = z.strictObject({
+  kind: z.enum(['modal', 'errorDialog', 'toast', 'card', 'section']),
+  /** Modal title, card title or section heading; none for the error dialog and toasts. */
+  label: z.string().min(1).optional(),
+});
+export type ControlContainer = z.infer<typeof ControlContainerSchema>;
+
 /** Semantic targets only — never raw XPath/CSS (selectors are resolved at run time by packages/locators). */
 export const TargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -70,6 +97,17 @@ export const TargetSchema = z.discriminatedUnion('kind', [
    * Path stage (M12a-5): the path of a record page. With `stage`, a click selects that stage;
    * without it, read / assert compare the current stage.
    */
+  /**
+   * Salesforce control (M12a-5): a control of the standard Salesforce UI (Lightning base
+   * components, SLDS modals, cards, sections, toasts, the "We hit a snag" error dialog) by its
+   * role and accessible name, inside its labelled container. No selector.
+   */
+  z.strictObject({
+    kind: z.literal('sfControl'),
+    role: ControlRoleSchema,
+    name: NameSchema,
+    within: ControlContainerSchema.optional(),
+  }),
   z.strictObject({
     kind: z.literal('sfPath'),
     object: ApiNameSchema,
@@ -174,6 +212,12 @@ export const FlagsSchema = z.strictObject({
   pressEnter: z.boolean().default(false),
   typeSlowly: z.boolean().default(false),
   clearBeforeSet: z.boolean().default(false),
+  /**
+   * Expect save error (M12a-5): a click on Save passes when Salesforce shows a page or field error
+   * (the "We hit a snag" dialog) and fails when the record saves. Set by the Saral Recorder when a
+   * Check Salesforce message on the error follows the Save.
+   */
+  expectSaveError: z.boolean().default(false),
 });
 export type WaitMode = z.infer<typeof WaitModeSchema>;
 
@@ -461,8 +505,17 @@ export type WaitUntilStep = z.infer<typeof WaitUntilStepSchema>;
 export const UiPageMessageStepSchema = z.strictObject({
   ...stepBase,
   type: z.literal('ui.pageMessage'),
-  /** `toast`: the notification after save and similar actions; `pageError`: the form's or page's error box. */
+  /**
+   * `toast`: the notification after save and similar actions; `pageError`: the form's error
+   * dialog ("We hit a snag"), page-level error box and field errors.
+   */
   source: z.enum(['toast', 'pageError']).default('toast'),
+  /**
+   * Check Salesforce message (M12a-5): `check` asserts on the message (default), `read` only
+   * reads it (the step output; *Store result in variable*), `close` closes the toast or the error
+   * dialog.
+   */
+  action: z.enum(['check', 'read', 'close']).default('check'),
   op: AssertOpSchema.default('contains'),
   /** Expression; not used by `empty` / `notEmpty`. */
   expected: z.string().meta({ title: 'Expected' }).optional(),

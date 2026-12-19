@@ -145,6 +145,29 @@ export const RawCaptureSchema = z.strictObject({
    * field (its label), a Path stage (its name; `value` is the current stage), a tab or a related
    * list's header. `value` is the text the header, highlights field or path shows.
    */
+  /**
+   * Role and accessible name of the element (or the nearest interactive element around it), as
+   * a screen reader would announce it (M12a-5). Null when it has neither.
+   */
+  control: z.strictObject({ role: z.string(), name: z.string() }).nullable().default(null),
+  /**
+   * Nearest labelled container (M12a-5): an open modal, the "We hit a snag" error dialog, a
+   * toast, a card (title) or a form section (heading).
+   */
+  container: z
+    .strictObject({
+      kind: z.enum(['modal', 'errorDialog', 'toast', 'card', 'section']),
+      label: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
+  /** Text of the Salesforce error the element is in (error dialog, page error box; M12a-5). */
+  pageError: z.string().nullable().default(null),
+  /**
+   * Custom component host on the path (a `c-` or namespaced LWC / Aura tag), innermost; such
+   * elements get a Smart locator, not a Salesforce control (M12a-5).
+   */
+  customHost: z.string().nullable().default(null),
   region: z
     .strictObject({
       kind: z.enum(['header', 'highlights', 'path', 'tab', 'relatedListHeader']),

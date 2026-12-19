@@ -7,6 +7,7 @@ import {
   ObjectMetaSchema,
   ObjectSummarySchema,
   PicklistMetaSchema,
+  RelatedListMetaSchema,
   type ActionMeta,
   type ComponentKind,
   type ComponentMeta,
@@ -91,8 +92,9 @@ interface RawPicklists {
 interface RawLayout {
   id?: string | null;
   sections: {
-    id: string;
-    heading: string;
+    /** Null in compact layouts. */
+    id: string | null;
+    heading: string | null;
     useHeading?: boolean;
     columns: number;
     layoutRows: {
@@ -214,9 +216,9 @@ export function normalizeLayout(
     recordTypeId,
     mode,
     layoutId: raw.id ?? null,
-    sections: raw.sections.map((s) => ({
-      id: s.id,
-      heading: plain(s.heading),
+    sections: raw.sections.map((s, i) => ({
+      id: s.id ?? `section-${i + 1}`,
+      heading: plain(s.heading ?? ''),
       showHeading: s.useHeading ?? true,
       columns: s.columns,
       rows: s.layoutRows.map((r) =>
@@ -272,6 +274,9 @@ interface RawActions {
 }
 interface RawDescribeLayout {
   buttonLayoutSection?: { detailButtons?: { name: string; label: string }[] } | null;
+  quickActionList?: {
+    quickActionListItems?: { quickActionName: string; label: string; type?: string | null }[];
+  } | null;
 }
 
 /** Object-level actions (UI API) plus detail-page buttons from the describe layout. */
@@ -307,7 +312,65 @@ export async function fetchActions(
             source: 'layoutButton',
           }),
         );
+  // Quick actions shown on the record page (New Case, New Note…): record actions (M12a-5).
+  if (layout.status === 'fulfilled')
+    for (const q of layout.value.quickActionList?.quickActionListItems ?? [])
+      if (!out.some((a) => a.apiName === q.quickActionName))
+        out.push(
+          ActionMetaSchema.parse({
+            apiName: q.quickActionName,
+            label: plain(q.label),
+            type: q.type ?? 'QuickAction',
+            source: 'quickAction',
+          }),
+        );
   return out;
+}
+
+/**
+ * The compact layout of a record page (UI API `layoutType=Compact`): the record header's title
+ * field and the highlights panel fields (M12a-5). Stored as a View layout.
+ */
+export const fetchCompactLayout = async (
+  api: SfApi,
+  object: string,
+  recordTypeId: string = MASTER_RECORD_TYPE_ID,
+) =>
+  normalizeLayout(
+    await api.get<RawLayout>(
+      `/ui-api/layout/${enc(object)}?layoutType=Compact&mode=View&recordTypeId=${enc(recordTypeId)}`,
+    ),
+    object,
+    'View',
+    recordTypeId,
+  );
+
+interface RawRelatedLists {
+  relatedLists?: {
+    relatedListId?: string | null;
+    label?: string | null;
+    entityApiName?: string | null;
+  }[];
+}
+
+/** The related lists of an object's record page (UI API `related-list-info`, M12a-5). */
+export async function fetchRelatedLists(
+  api: SfApi,
+  object: string,
+  recordTypeId: string = MASTER_RECORD_TYPE_ID,
+) {
+  const raw = await api.get<RawRelatedLists>(
+    `/ui-api/related-list-info/${enc(object)}?recordTypeId=${enc(recordTypeId)}`,
+  );
+  return (raw.relatedLists ?? [])
+    .filter((r) => r.relatedListId)
+    .map((r) =>
+      RelatedListMetaSchema.parse({
+        relationship: r.relatedListId,
+        label: plain(r.label ?? r.relatedListId ?? ''),
+        object: r.entityApiName ?? null,
+      }),
+    );
 }
 
 interface RawApps {

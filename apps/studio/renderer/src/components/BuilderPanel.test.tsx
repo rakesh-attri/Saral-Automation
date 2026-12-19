@@ -300,6 +300,87 @@ describe('BuilderPanel · step card (M12a-2)', () => {
   });
 });
 
+describe('BuilderPanel · running indicator (M12a-5)', () => {
+  it('Save & Run shows the elapsed time and Stop while the step runs', async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    add.mockReturnValue(new Promise((r) => (finish = r)));
+    const stop = vi.fn().mockResolvedValue(true);
+    Object.assign(window.saral, { builderStopStep: stop });
+    render(panel());
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Run' }));
+    const running = await screen.findByRole('timer', { name: 'Running step' });
+    expect(running).toHaveTextContent(/^Running · \d+\.\d s$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(stop).toHaveBeenCalled();
+    finish({
+      test: { id: 't_a', name: 'a', tags: [], steps: [] },
+      stepId: 's_1',
+      status: 'Stopped',
+      passed: false,
+    });
+    await waitFor(() => expect(screen.queryByRole('timer', { name: 'Running step' })).toBeNull());
+  });
+});
+
+describe('BuilderPanel · Smart locator (M12a-5)', () => {
+  it('no page-object form by default; Save to page object suggests the file and the element name', async () => {
+    const counts = vi.fn().mockResolvedValue({ counts: [1], errors: [null] });
+    const addEl = vi.fn().mockResolvedValue({});
+    Object.assign(window.saral, {
+      listPageObjects: vi.fn().mockResolvedValue([]),
+      builderTestPoLocators: counts,
+      addPoElement: addEl,
+    });
+    render(
+      panel({
+        draft: {
+          ...draft,
+          action: 'clickElement',
+          pageContext: { kind: 'sfRecord', object: 'Lead', mode: 'view', recordType: null },
+          target: {
+            kind: 'smart',
+            name: 'Saral Tasks card · Add task',
+            locators: [
+              { kind: 'role', role: 'button', name: 'Add task' },
+              { kind: 'text', value: 'Add task' },
+            ],
+            within: { kind: 'card', label: 'Saral Tasks' },
+          },
+          field: null,
+          picklistValues: [],
+          valueType: 'text',
+          interaction: 'click',
+          value: null,
+          locatorCandidates: [],
+          poCandidates: [{ kind: 'text', value: 'Add task' }],
+          poName: 'addTaskButton',
+        },
+      }),
+    );
+    // Ready to run: no page-object form, no locator to write.
+    expect(screen.getByRole('button', { name: 'Save & Run' })).toBeEnabled();
+    expect(screen.queryByLabelText('Page object path')).toBeNull();
+    fireEvent.click(screen.getByText('Save to page object', { selector: 'summary' }));
+    expect(await screen.findByLabelText('Page object path')).toHaveValue(
+      'pageobjects/lead/LeadRecord.po.yaml',
+    );
+    expect(screen.getByLabelText('Element name')).toHaveValue('addTaskButton');
+    // Saving targets the page-object element; the form closes.
+    fireEvent.click(screen.getByRole('button', { name: 'Save to page object' }));
+    expect(await screen.findByRole('heading', { name: 'addTaskButton' })).toBeInTheDocument();
+    expect(addEl).toHaveBeenCalledWith(
+      builder.root,
+      'pageobjects/lead/LeadRecord.po.yaml',
+      expect.objectContaining({ name: 'addTaskButton' }),
+      null,
+    );
+    await waitFor(() => expect(screen.queryByLabelText('Page object path')).toBeNull());
+    expect(
+      screen.getByText(/^Page object element · pageobjects\/lead\/LeadRecord\.po\.yaml/),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('BuilderPanel · Re-run Step', () => {
   const existing = {
     stepId: 's_9a1c',

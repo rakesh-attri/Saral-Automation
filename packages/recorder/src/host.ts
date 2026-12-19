@@ -41,6 +41,8 @@ export interface AttachedRecorder {
   offerQuickAdd(frame: Frame, offer: QuickAddOffer): Promise<void>;
   /** Closes a pending Quick add popover with a message (nothing can be offered). */
   quickAddFailed(frame: Frame, message: string): Promise<void>;
+  /** The step continues in the step card: a neutral hint instead of the popover (M12a-5). */
+  quickAddHint(frame: Frame, message: string): Promise<void>;
   /** Closes a pending Quick add popover with the result of what the host did instead (M12a-3). */
   quickAddResult(frame: Frame, message: string, ok: boolean): Promise<void>;
   /**
@@ -68,7 +70,12 @@ export async function attachRecorder(
   onInvalid?: (error: Error) => void,
   onWarning?: WarningHandler,
   onQuickAdd?: QuickAddHandler,
+  /** Stop on the running Quick add chip (M12a-5). */
+  onStopStep?: () => void,
 ): Promise<AttachedRecorder> {
+  await context.exposeBinding('__saralStopStep', () => {
+    onStopStep?.();
+  });
   await context.exposeBinding(
     '__saralQuickAdd',
     async (_source, payload: unknown): Promise<QuickAddAnswer> => {
@@ -123,6 +130,14 @@ export async function attachRecorder(
       await frame
         .evaluate(
           (m) => (window as unknown as RecorderWindow).__saralRecorder?.quickAddFailed(m),
+          message,
+        )
+        .catch(() => undefined);
+    },
+    async quickAddHint(frame, message) {
+      await frame
+        .evaluate(
+          (m) => (window as unknown as RecorderWindow).__saralRecorder?.quickAddHint(m),
           message,
         )
         .catch(() => undefined);
@@ -196,6 +211,7 @@ interface RecorderWindow {
     badge(text: string): void;
     quickAdd(offer: QuickAddOffer): void;
     quickAddFailed(message: string): void;
+    quickAddHint(message: string): void;
     quickAddResult(message: string, ok: boolean): void;
     clearMarks(): void;
     setDriving(on: boolean): void;
@@ -287,7 +303,7 @@ export async function recordViaQuickAdd(
   }
   await run.click();
   if (!wait) return '';
-  // The chip says "Saving and running…" first, then ✓ / ✗ with the step's result.
+  // The chip says "Running · 1.2 s" (with Stop) first, then ✓ / ✗ with the step's result.
   const chip = frame
     .locator('saral-recorder')
     .getByRole('status', { name: 'Step result' })

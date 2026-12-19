@@ -6,6 +6,19 @@ export interface StepError {
   stack?: string;
 }
 
+/**
+ * Which locator found the step's element (M12a-5). `matchedIndex` is the position in a Smart
+ * locator's or a page-object element's ranked list; above 0 the primary failed and a Fallback
+ * locator matched (Locator healed).
+ */
+export interface LocatorUse {
+  strategy: string;
+  matchedIndex?: number;
+  healed?: boolean;
+  /** The locator that matched, in words: `role button "Add task"`. */
+  matched?: string;
+}
+
 /** Per-step result (structured; reporters and the Studio run view render it). */
 export interface StepResult {
   id: string;
@@ -19,10 +32,73 @@ export interface StepResult {
   /** Absolute paths of screenshots taken for this step. */
   screenshots: string[];
   output?: unknown;
+  /** Locator that found the element (UI steps; M12a-5). */
+  locator?: LocatorUse;
+  /**
+   * Step timing (leaf steps, M12a-5): time spent in the before / after waits and in the action
+   * itself (finding the element and acting on it), for the last attempt.
+   */
+  timing?: { waitMs: number; actionMs: number };
   /** Why a step was skipped (branch not taken, an earlier step failed…). */
   note?: string;
   logs: string[];
   children: StepResult[];
+}
+
+/**
+ * Failure summary (M12a-5): why a test failed, in one place, so no screen ever shows a bare
+ * "Run failed". `step`: a step failed (its error and screenshot); `browserClosed`: the browser
+ * closed or crashed, during step `stepId` when there was one; `timeout` / `engine`: the run
+ * failed outside any step.
+ */
+export interface FailureSummary {
+  kind: 'step' | 'browserClosed' | 'timeout' | 'engine';
+  /** The sentence to show: `Step "Save" failed: Company is required`. */
+  text: string;
+  stepId?: string;
+  label?: string;
+  message: string;
+  screenshot?: string;
+}
+
+/** The first failed step that failed on its own (not a container failing for a child). */
+function firstFailedLeaf(steps: readonly StepResult[]): StepResult | null {
+  for (const s of steps) {
+    if (s.status !== 'failed') continue;
+    const inner = firstFailedLeaf(s.children);
+    if (inner) return inner;
+    if (s.error && s.error.name !== 'ChildStepFailed') return s;
+  }
+  return null;
+}
+
+const GONE_TEXT =
+  /browser closed|has been closed|browser has disconnected|Target crashed|page crashed|Target (page, context or browser|closed)/i;
+
+/** Failure summary of a test result; undefined when it passed. */
+export function failureSummary(
+  r: Pick<TestResult, 'status' | 'steps' | 'error' | 'stopped'>,
+): FailureSummary | undefined {
+  if (r.status !== 'failed') return undefined;
+  const leaf = firstFailedLeaf(r.steps);
+  if (leaf?.error) {
+    const shot = leaf.screenshots[leaf.screenshots.length - 1];
+    const base = {
+      stepId: leaf.id,
+      label: leaf.label,
+      message: leaf.error.message,
+      ...(shot ? { screenshot: shot } : {}),
+    };
+    if (leaf.error.name === 'BrowserClosed')
+      return { kind: 'browserClosed', text: leaf.error.message, ...base };
+    return { kind: 'step', text: `Step "${leaf.label}" failed: ${leaf.error.message}`, ...base };
+  }
+  const message = r.error?.message ?? (r.stopped ? 'The run was stopped' : 'no step failed');
+  if (GONE_TEXT.test(message))
+    return { kind: 'browserClosed', text: `The browser closed: ${message}`, message };
+  if (/timed? ?out|Timeout|watchdog/i.test(message))
+    return { kind: 'timeout', text: `The test timed out outside its steps: ${message}`, message };
+  return { kind: 'engine', text: `Saral could not run the test: ${message}`, message };
 }
 
 /** One row of a data-driven run. */
@@ -76,6 +152,8 @@ export interface TestResult {
   sla?: { expectedMs?: number; maxMs?: number; breached: boolean; slow: boolean };
   /** Test Cycles: the outcome in each cycle it ran (`failed`, `passed`, `notRun`). */
   cycleHistory?: string[];
+  /** Why the test failed: the failing step, or the cause outside the steps (M12a-5). */
+  failure?: FailureSummary;
 }
 
 /** One pass of a plan run (Test Cycles): which tests ran and what they did. */

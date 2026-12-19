@@ -5,6 +5,16 @@ import { activeScope } from './scope';
 import { BUTTON_CHAIN, FIELD_CHAIN, compoundKey } from './strategies';
 import type { MetadataSource, ResolveOptions, Resolved, StrategyName } from './types';
 import { isPoTable, poItem, resolvePoLocators } from './pageObject';
+import { resolveControl } from './controls';
+import { resolveSmart } from './smart';
+import {
+  HEADER_CHAIN,
+  highlightsChain,
+  pathChain,
+  recordScope,
+  relatedListHeaderChain,
+  type RegionCandidate,
+} from './regions';
 
 export class LocatorNotFoundError extends Error {
   constructor(
@@ -20,7 +30,15 @@ export class LocatorNotFoundError extends Error {
 export function describeTarget(t: Target): string {
   switch (t.kind) {
     case 'sfField':
+      if (t.area === 'header') return `${t.object} header ${t.field}`;
+      if (t.area === 'highlights') return `${t.object} highlights field ${t.field}`;
       return `field ${t.object}.${t.field}`;
+    case 'smart':
+      return t.name;
+    case 'sfControl':
+      return `${t.role} "${t.name}"${t.within ? ` in the ${t.within.kind}${t.within.label ? ` "${t.within.label}"` : ''}` : ''}`;
+    case 'sfPath':
+      return t.stage ? `${t.object} path stage "${t.stage}"` : `${t.object} path (current stage)`;
     case 'sfButton':
       return `button "${t.name}"`;
     case 'sfAction':
@@ -90,6 +108,55 @@ async function labelsFor(
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Label of a highlights field: its compact layout item label, else its field label. */
+async function highlightsLabel(
+  object: string,
+  field: string,
+  ctx: PageContext,
+  md: MetadataSource | undefined,
+): Promise<string> {
+  const rt = ctx.recordType && /^012/.test(ctx.recordType) ? ctx.recordType : null;
+  const compact = md?.compactLayout ? await md.compactLayout(object, rt).catch(() => null) : null;
+  const item = layoutItemLabel(compact, field);
+  if (item) return item;
+  const meta = md ? await md.field(object, field).catch(() => null) : null;
+  return meta?.label ?? field;
+}
+
+/** Polls a region chain in the record page scope until one candidate matches one visible element. */
+async function resolveRegion(
+  target: Target,
+  chain: [StrategyName, RegionCandidate[]][],
+  page: Surface,
+  deadline: number,
+  label: string | null,
+  field: FieldMeta | null = null,
+): Promise<Resolved> {
+  for (;;) {
+    const scope = await recordScope(page);
+    const tried: StrategyName[] = [];
+    for (const [name, candidates] of chain) {
+      for (const c of candidates) {
+        const hit = await single(c(scope.locator));
+        if (hit)
+          return {
+            locator: hit,
+            strategy: name,
+            tried,
+            scope: scope.kind,
+            label,
+            field,
+            subField: null,
+          };
+      }
+      tried.push(name);
+    }
+    if (Date.now() >= deadline)
+      throw new LocatorNotFoundError(target, tried, `not found on the record page`);
+    await sleep(250);
+  }
+}
+
 /** Exactly one visible match, or null. */
 async function single(loc: Locator | null): Promise<Locator | null> {
   if (!loc) return null;
@@ -110,6 +177,46 @@ export async function resolve(
 ): Promise<Resolved> {
   const timeout = opts.timeoutMs ?? 15_000;
   const deadline = Date.now() + timeout;
+
+  // Record header title and Highlights fields (M12a-5): read-only, in the highlights panel.
+  if (target.kind === 'sfField' && (target.area === 'header' || target.area === 'highlights')) {
+    const field = opts.metadata
+      ? await opts.metadata.field(target.object, target.field).catch(() => null)
+      : null;
+    if (target.area === 'header')
+      return resolveRegion(target, HEADER_CHAIN, page, deadline, field?.label ?? null, field);
+    const label = await highlightsLabel(target.object, target.field, pageContext, opts.metadata);
+    return resolveRegion(target, highlightsChain(label), page, deadline, label, field);
+  }
+
+  if (target.kind === 'smart')
+    return resolveSmart(
+      target,
+      page,
+      deadline,
+      (tried, detail) => new LocatorNotFoundError(target, tried, detail),
+    );
+
+  if (target.kind === 'sfControl')
+    return resolveControl(
+      target,
+      page,
+      deadline,
+      (tried, detail) => new LocatorNotFoundError(target, tried, detail),
+    );
+
+  if (target.kind === 'sfPath')
+    return resolveRegion(target, pathChain(target.stage), page, deadline, target.stage ?? null);
+
+  // A related list without a Row Scope: its header link (open the list, read its title).
+  if (target.kind === 'sfRelatedList')
+    return resolveRegion(
+      target,
+      relatedListHeaderChain(target.relationship),
+      page,
+      deadline,
+      target.relationship,
+    );
 
   if (target.kind === 'sfField') {
     const labels = await labelsFor(
@@ -249,9 +356,12 @@ export async function resolve(
         `${po.name}.${item.name} is a table: use Row Scope`,
       );
     const m = await resolvePoLocators(page, po, item, Math.max(200, deadline - Date.now()));
+    const hit = item.locators[m.index];
     return {
       locator: m.locator,
       strategy: 'pageObject',
+      matchedIndex: m.index,
+      ...(hit ? { matched: `${hit.kind} ${JSON.stringify(hit.value)}` } : {}),
       tried: [],
       scope: 'page',
       label: item.label ?? item.name,

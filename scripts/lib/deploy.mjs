@@ -34,6 +34,50 @@ ${['Open - Not Contacted', 'Working - Contacted', 'Closed - Converted', 'Closed 
 </BusinessProcess>
 `;
 const PERMSET = 'permissionsets/Saral_E2E.permissionset-meta.xml';
+const LWC_HTML = 'lwc/saralRowTable/saralRowTable.html';
+/**
+ * The Saral Tasks component with a different DOM (M12a-5 Smart locator e2e): new wrappers and
+ * classes, the button before the input, no id / label-for. What a user sees stays: the input's
+ * accessible name "Task note", the button "Add task", the card title.
+ */
+const lwcDom = `<template>
+  <lightning-card title="Saral Tasks">
+    <section class="task-editor slds-grid slds-gutters slds-p-around_medium">
+      <div class="slds-col actions-col">
+        <div class="btn-wrap">
+          <button class="slds-button slds-button_outline-brand add-btn" onclick={add}>Add task</button>
+        </div>
+      </div>
+      <div class="slds-col input-col">
+        <span class="field-wrap">
+          <input class="task-input slds-input" aria-label="Task note" value={note} oninput={onNote} />
+        </span>
+      </div>
+    </section>
+    <div class="slds-p-around_small list-wrap">
+      <p class="count">{rows.length} tasks</p>
+      <table class="tasks slds-table">
+        <thead>
+          <tr>
+            <th>Task</th>
+            <th>Owner</th>
+            <th>State</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template for:each={rows} for:item="r">
+            <tr key={r.id}>
+              <td>{r.task}</td>
+              <td>{r.owner}</td>
+              <td>{r.state}</td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </lightning-card>
+</template>
+`;
 const read = (rel) => readFileSync(join(src, rel), 'utf8');
 
 const recordType = (active) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -48,6 +92,20 @@ const recordType = (active) => `<?xml version="1.0" encoding="UTF-8"?>
 
 /** Each variant returns { files: {relPath: content}, restore: {relPath: content} }. */
 export const VARIANTS = {
+  /** The Saral Tasks LWC with a different DOM (Smart locator e2e, M12a-5). */
+  'lwc-dom': () => {
+    // A component deploys as a whole bundle: its script and meta file go along unchanged.
+    const bundle = Object.fromEntries(
+      ['saralRowTable.js', 'saralRowTable.js-meta.xml'].map((f) => [
+        `lwc/saralRowTable/${f}`,
+        read(`lwc/saralRowTable/${f}`),
+      ]),
+    );
+    return {
+      files: { ...bundle, [LWC_HTML]: lwcDom },
+      restore: { ...bundle, [LWC_HTML]: read(LWC_HTML) },
+    };
+  },
   'move-field': () => {
     const xml = read(LAYOUT);
     const item =

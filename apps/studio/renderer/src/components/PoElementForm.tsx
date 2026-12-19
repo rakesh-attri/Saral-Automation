@@ -3,12 +3,29 @@ import type { PoElement, PoLocator } from '@saral/model';
 import type { DraftStep } from '@saral/recorder';
 import { LocatorList } from './PageObjectEditor';
 
-/** Default page-object path for a draft: the Visualforce page, the frame, or the site path. */
+const pascal = (s: string) =>
+  s
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join('');
+
+/**
+ * Default page-object path for a draft: the custom component (`c-saral-row-table` →
+ * `SaralRowTable`), the Visualforce page, the frame, the object's record or list page
+ * (`lead/LeadRecord`), or the site path (M12a-5).
+ */
 export function suggestPoPath(d: DraftStep): string {
+  const t = d.target;
+  if (t.kind === 'smart' && t.within?.kind === 'component' && t.within.label)
+    return `pageobjects/${pascal(t.within.label.replace(/^c-/, '')) || 'Component'}.po.yaml`;
+  const pc = d.pageContext;
+  if (pc.object && (pc.kind === 'sfRecord' || pc.kind === 'sfList'))
+    return `pageobjects/${pc.object.toLowerCase()}/${pascal(pc.object)}${pc.kind === 'sfList' ? 'List' : 'Record'}.po.yaml`;
   const base =
-    d.pageContext.page ??
+    pc.page ??
     d.frame?.url.split('/').filter(Boolean).pop() ??
-    (d.pageContext.kind === 'community' ? 'SitePage' : 'Page');
+    (pc.kind === 'community' ? 'SitePage' : 'Page');
   const name = base.replace(/[^A-Za-z0-9_]/g, '') || 'Page';
   return `pageobjects/${name.charAt(0).toUpperCase()}${name.slice(1)}.po.yaml`;
 }
@@ -16,6 +33,7 @@ export function suggestPoPath(d: DraftStep): string {
 /** Whether the unknown element is a control a value is set into (input, select, textarea). */
 export const isInput = (d: DraftStep): boolean =>
   d.value !== null ||
+  d.interaction === 'set' ||
   (d.target.kind === 'unknown' && /^(input|select|textarea)\b/.test(d.target.description));
 
 const VALUE_TYPES: PoElement['valueType'][] = [

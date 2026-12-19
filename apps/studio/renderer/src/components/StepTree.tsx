@@ -35,7 +35,17 @@ export function describePage(p: PageContext): string {
 function describeTarget(t: Target): string {
   switch (t.kind) {
     case 'sfField':
-      return t.field;
+      return t.area === 'header'
+        ? `${t.object} header · ${t.field}`
+        : t.area === 'highlights'
+          ? `${t.object} highlights · ${t.field}`
+          : t.field;
+    case 'sfPath':
+      return t.stage ? `${t.object} path · ${t.stage}` : `${t.object} path · current stage`;
+    case 'sfControl':
+      return t.within?.label ? `${t.within.label} · ${t.name}` : t.name;
+    case 'smart':
+      return t.name;
     case 'sfButton':
     case 'sfAction':
     case 'sfTab':
@@ -83,8 +93,12 @@ export function describeStep(s: Step): string {
       return `Set ${s.values.map((v) => `${v.name} = "${v.expr}"`).join(', ')}`;
     case 'assert':
       return `Assert ${s.actual} ${s.op}${s.expected !== undefined ? ` "${s.expected}"` : ''}`;
-    case 'ui.pageMessage':
-      return `Page message: ${s.source === 'toast' ? 'toast' : 'page error'} ${s.op}${s.expected !== undefined ? ` "${s.expected}"` : ''}`;
+    case 'ui.pageMessage': {
+      const what = s.source === 'toast' ? 'toast' : 'Salesforce error';
+      if (s.action === 'close') return `Check Salesforce message: close ${what}`;
+      if (s.action === 'read') return `Check Salesforce message: read ${what}`;
+      return `Check Salesforce message: ${what} ${s.op}${s.expected !== undefined ? ` "${s.expected}"` : ''}`;
+    }
     case 'sleep':
       return `Sleep ${s.ms} ms`;
     case 'ui.dialog':

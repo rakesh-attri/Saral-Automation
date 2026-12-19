@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createProject, loadProject, saveFile } from './node';
+import { createProject, loadProject, renameRetrying, saveFile } from './node';
 
 const SAMPLE = resolve(import.meta.dirname, '../../../fixtures/sample-project');
 const temps: string[] = [];
@@ -60,5 +60,20 @@ describe('project fs', () => {
     expect(p.errors).toHaveLength(1);
     expect(p.errors[0]?.file).toBe('tests/bad.test.yaml');
     expect(p.errors[0]?.issues[0]?.line).toBe(5);
+  });
+});
+
+describe('renameRetrying (M12a-5)', () => {
+  it('renames, and fails at once on errors a retry cannot fix', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'saral-rename-'));
+    await writeFile(join(dir, 'a.tmp'), 'x');
+    await renameRetrying(join(dir, 'a.tmp'), join(dir, 'a.yaml'));
+    expect(await readFile(join(dir, 'a.yaml'), 'utf8')).toBe('x');
+    const t0 = Date.now();
+    await expect(renameRetrying(join(dir, 'gone.tmp'), join(dir, 'b.yaml'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(Date.now() - t0).toBeLessThan(200);
+    await rm(dir, { recursive: true, force: true });
   });
 });

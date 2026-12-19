@@ -112,9 +112,20 @@ export const ActionMetaSchema = z.strictObject({
   apiName: z.string(),
   label: z.string(),
   type: z.string(),
-  source: z.enum(['uiApi', 'layoutButton']),
+  /** `quickAction`: a quick action on the record page (describe layout `quickActionList`, M12a-5). */
+  source: z.enum(['uiApi', 'layoutButton', 'quickAction']),
 });
 export type ActionMeta = z.infer<typeof ActionMetaSchema>;
+
+/** A related list of a record page (UI API `related-list-info`, M12a-5). */
+export const RelatedListMetaSchema = z.strictObject({
+  /** Relationship API name, as in the View All link (`CampaignMembers`). */
+  relationship: z.string(),
+  label: z.string(),
+  /** Object of the list's records. */
+  object: z.string().nullable(),
+});
+export type RelatedListMeta = z.infer<typeof RelatedListMetaSchema>;
 
 export const ComponentKindSchema = z.enum(['app', 'flexipage', 'lwc', 'aura', 'vf']);
 export type ComponentKind = z.infer<typeof ComponentKindSchema>;

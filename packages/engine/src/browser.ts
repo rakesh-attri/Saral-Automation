@@ -98,14 +98,20 @@ export function profileName(connection: string, browser: BrowserName = 'chromium
 /** Window size for headless runs, the same on every browser. */
 export const HEADLESS_VIEWPORT = { width: 1366, height: 900 } as const;
 
+/** Debug ports held by browsers this process opened (test hook below). */
+const debugPortsInUse = new Set<number>();
+
 /**
  * Test hook: `SARAL_DEBUG_PORT` opens a remote-debugging port on Chromium-family browsers, so a
- * Studio end-to-end test can attach to the Saral Recorder's browser and act like a user.
+ * Studio end-to-end test can attach to the Saral Recorder's browser and act like a user. A second
+ * browser open at the same time (a run's fresh browser) gets the next free port (M12a-5).
  */
-function debugPortArgs(browser: BrowserName | undefined): { args?: string[] } {
-  const port = process.env['SARAL_DEBUG_PORT']?.trim();
-  if (!port || (browser ?? browserFromEnv() ?? 'chromium') === 'firefox') return {};
-  return { args: [`--remote-debugging-port=${port}`] };
+function debugPort(browser: BrowserName | undefined): number | null {
+  const base = Number(process.env['SARAL_DEBUG_PORT']?.trim() ?? '');
+  if (!base || (browser ?? browserFromEnv() ?? 'chromium') === 'firefox') return null;
+  let port = base;
+  while (debugPortsInUse.has(port)) port++;
+  return port;
 }
 
 /** Opens a persistent context in the chosen browser (no login). */
@@ -143,7 +149,8 @@ export async function launchPersistent(opts: {
     return context;
   }
   try {
-    const debug = debugPortArgs(opts.browser).args ?? [];
+    const port = debugPort(opts.browser);
+    const debug = port ? [`--remote-debugging-port=${port}`] : [];
     const args = [...debug, ...perms.args, ...(x.args ?? [])];
     if (type !== firefox)
       await writeChromiumContentSettings(opts.userDataDir, perms.chromiumContentSettings);
@@ -162,6 +169,10 @@ export async function launchPersistent(opts: {
       ...(Object.keys(firefoxPrefs).length ? { firefoxUserPrefs: firefoxPrefs } : {}),
       ...(x.slowMoMs ? { slowMo: x.slowMoMs } : {}),
     });
+    if (port) {
+      debugPortsInUse.add(port);
+      context.on('close', () => debugPortsInUse.delete(port));
+    }
     await grantAll(context, perms.grant);
     return context;
   } catch (e) {

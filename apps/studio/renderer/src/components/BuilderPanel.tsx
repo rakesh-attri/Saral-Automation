@@ -153,6 +153,16 @@ export function BuilderPanel({
       : null,
   );
   const [busy, setBusy] = useState(false);
+  /** Save to page object is open for a Smart locator step (M12a-5). */
+  const [savingPo, setSavingPo] = useState(false);
+  /** Running indicator (M12a-5): when Save & Run started, and the time shown. */
+  const [runStart, setRunStart] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (runStart === null) return;
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, [runStart]);
   /** The step was saved or the card cancelled: the card closes until the next draft. */
   const [closed, setClosed] = useState(false);
   /** Re-run Step: picklist labels from the Metadata Cache (a draft brings its own). */
@@ -259,7 +269,8 @@ export function BuilderPanel({
   const submit = async (run: boolean) => {
     if (!step || busy) return;
     setBusy(true);
-    setStatus({ text: run ? 'Saving and running…' : 'Saving…' });
+    setRunStart(run ? Date.now() : null);
+    setStatus({ text: run ? 'Running…' : 'Saving…' });
     try {
       const r = existing
         ? await window.saral.builderRerun({ stepId: existing.stepId, step, run })
@@ -277,6 +288,7 @@ export function BuilderPanel({
       setStatus({ text: String((e as Error).message ?? e), error: true });
     } finally {
       setBusy(false);
+      setRunStart(null);
     }
   };
   const onSubmit = (e: FormEvent) => {
@@ -360,6 +372,34 @@ export function BuilderPanel({
             {step ? (
               <>
                 <StepTitle step={step} fieldMeta={fieldMeta} valueType={valueType} />
+                {draft && step.target.kind === 'smart' && (
+                  <details
+                    className="save-po"
+                    open={savingPo}
+                    onToggle={(e) => setSavingPo(e.currentTarget.open)}
+                  >
+                    <summary title="Keep this element in a page object file to use it in other tests">
+                      Save to page object
+                    </summary>
+                    {savingPo && (
+                      <PoElementForm
+                        root={builder.root}
+                        draft={draft}
+                        onSaved={(path, element) => {
+                          setStep({
+                            ...step,
+                            target: {
+                              kind: 'poField',
+                              pageObject: { path, element: element.name },
+                            },
+                          });
+                          setSavingPo(false);
+                          setStatus({ text: `Saved ${element.name} to ${path}` });
+                        }}
+                      />
+                    )}
+                  </details>
+                )}
                 <ActionPicker
                   offered={interactions}
                   value={step.interaction}
@@ -484,6 +524,21 @@ export function BuilderPanel({
             )}
           </div>
           <footer className="builder-footer">
+            {runStart !== null && (
+              <>
+                <span role="timer" aria-label="Running step" className="running-time">
+                  <span className="spinner" aria-hidden="true" /> Running ·{' '}
+                  {(Math.max(0, now - runStart) / 1000).toFixed(1)} s
+                </span>
+                <button
+                  type="button"
+                  title="Stop this step"
+                  onClick={() => void window.saral.builderStopStep()}
+                >
+                  Stop
+                </button>
+              </>
+            )}
             <button
               type="submit"
               className="primary"

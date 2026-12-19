@@ -43,6 +43,8 @@ export interface IdleOptions {
   /** No Lightning traffic for this long counts as idle. Default 300 ms. */
   quietMs?: number;
   pollMs?: number;
+  /** Ends the wait early (Stop; M12a-5). */
+  signal?: AbortSignal | undefined;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -74,7 +76,7 @@ export async function lightningIdle(page: Page, opts: IdleOptions = {}): Promise
   const t = trackers.get(page);
   if (!t) return true;
   while (Date.now() < deadline) {
-    if (page.isClosed()) return true;
+    if (page.isClosed() || opts.signal?.aborted) return true;
     const quietFor = Date.now() - t.lastActivity;
     if (t.pending.size === 0 && quietFor >= quiet) {
       const spinners = await page
@@ -121,6 +123,8 @@ export interface WaitRequest {
   pollMs?: number;
   /** Evaluates expressions in custom wait values. */
   text?: (expr: string) => string;
+  /** Ends the wait early (Stop; M12a-5). */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -140,6 +144,7 @@ export async function runWait(page: Page | undefined, w: WaitRequest): Promise<v
   const idle = {
     timeoutMs: Math.min(w.timeoutMs, 15_000),
     ...(w.pollMs ? { pollMs: w.pollMs } : {}),
+    signal: w.signal,
   };
   switch (mode) {
     case 'auto':

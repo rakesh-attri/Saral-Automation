@@ -128,6 +128,11 @@ export interface IpcContract {
   'test:folders': { args: [root: string]; result: string[] };
   'test:createFolder': { args: [root: string, folder: string]; result: string };
   'test:save': { args: [root: string, relPath: string, test: unknown]; result: TestCase };
+  /** Update locator (M12a-5): the Fallback locator that healed a step becomes its primary. */
+  'test:updateLocator': {
+    args: [root: string, relPath: string, stepId: string, index: number];
+    result: { updated: 'test' | 'pageObject'; path: string };
+  };
   /** Open test documents (main holds them with their operation log; files change only on save). */
   'doc:open': { args: [root: string, relPath: string]; result: OpenDocResult };
   /** Applies a tree operation (`TreeOp`, validated in main). */
@@ -207,6 +212,8 @@ export interface IpcContract {
   'builder:setRecordClicks': { args: [on: boolean]; result: BuilderStateDto };
   /** Pause (true) / resume recording: hover highlight and right-click menu off / on (M12a-2). */
   'builder:setPaused': { args: [on: boolean]; result: BuilderStateDto };
+  /** Stop the step Save & Run is running (M12a-5); false when none runs. */
+  'builder:stopStep': { args: []; result: boolean };
   /** *Use current value*: what the element shows in the Recorder's browser now (M12a-2). */
   'builder:readValue': {
     args: [target: Target, page: PageContext, frame: FrameScope | null];
@@ -533,10 +540,24 @@ export type BuilderEvent =
       error?: boolean;
       /** Set for a Recorder refusal (logged in `.saral/recorder-log.jsonl`). */
       refusal?: { test: string; field?: string };
+      /**
+       * Step timing of a Save & Run (M12a-5): only logged in the Status history; `slow` when the
+       * step took over 3 s.
+       */
+      timing?: { waitMs: number; actionMs: number; slow: boolean };
     }
   | { kind: 'navigation'; proposal: NavProposal }
-  /** A left-click on a button was recorded into the test. */
-  | { kind: 'recorded'; relPath: string; stepId: string; status: string }
+  /**
+   * A step was recorded into the test (a left-click, a toast or error check). `expectedSaveError`:
+   * the Save step that was marked Expect save error with it (M12a-5).
+   */
+  | {
+      kind: 'recorded';
+      relPath: string;
+      stepId: string;
+      status: string;
+      expectedSaveError?: string;
+    }
   /** A Save landed on a record: offer to store its id in a variable. */
   | { kind: 'saveOffer'; stepId: string; object: string; recordId: string }
   /** The Recorder stopped; `browser`: because its browser was closed (M12a-3). */
@@ -769,6 +790,7 @@ export const bridgeChannels = {
   listTestFolders: 'test:folders',
   createTestFolder: 'test:createFolder',
   saveTest: 'test:save',
+  updateLocator: 'test:updateLocator',
   docOpen: 'doc:open',
   docApply: 'doc:apply',
   docUndo: 'doc:undo',
@@ -802,6 +824,7 @@ export const bridgeChannels = {
   builderStoreRecordId: 'builder:storeRecordId',
   builderSetRecordClicks: 'builder:setRecordClicks',
   builderSetPaused: 'builder:setPaused',
+  builderStopStep: 'builder:stopStep',
   builderReadValue: 'builder:readValue',
   builderSetCursor: 'builder:setCursor',
   builderVariables: 'builder:variables',

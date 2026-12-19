@@ -388,3 +388,193 @@ describe('ui.action on elements', () => {
     expect(await stateOf(page.locator('#b'), 'required')).toBe('false');
   });
 });
+
+describe('Salesforce errors (M12a-5)', () => {
+  /** Save opens our stand-in for the "We hit a snag" dialog; its list is in a shadow root. */
+  const snagOnSave = () =>
+    page.evaluate(() => {
+      customElements.define(
+        'records-record-edit-error',
+        class extends HTMLElement {
+          connectedCallback() {
+            if (this.shadowRoot) return;
+            this.attachShadow({ mode: 'open' }).innerHTML =
+              '<div><strong>Review the following fields</strong><ul><li><a>Company</a></li></ul></div>';
+          }
+        },
+      );
+      document
+        .querySelectorAll('button[name="SaveEdit"]')
+        .forEach((b) =>
+          b.setAttribute(
+            'onclick',
+            `document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-label="We hit a snag."><button title="Close error dialog" onclick="this.parentElement.remove()"><span class="slds-assistive-text">Close error dialog</span></button><h2>We hit a snag.</h2><records-record-edit-error></records-record-edit-error></div>')`,
+          ),
+        );
+    });
+
+  it('Expect save error passes on the error dialog; Check Salesforce message checks, reads and closes it', async () => {
+    await snagOnSave();
+    const r = await run([
+      {
+        id: 's_1',
+        type: 'ui.action',
+        target: { kind: 'sfButton', name: 'SaveEdit' },
+        interaction: 'click',
+        flags: { expectSaveError: true },
+        waits: { ...fast, timeoutMs: 6000 },
+      },
+      {
+        id: 's_2',
+        type: 'ui.pageMessage',
+        source: 'pageError',
+        op: 'contains',
+        expected: 'Review the following fields Company',
+      },
+      {
+        id: 's_3',
+        type: 'ui.pageMessage',
+        source: 'pageError',
+        action: 'read',
+        options: { saveTo: 'errors' },
+      },
+      {
+        id: 's_4',
+        type: 'ui.action',
+        target: {
+          kind: 'sfControl',
+          role: 'button',
+          name: 'Close error dialog',
+          within: { kind: 'errorDialog' },
+        },
+        interaction: 'click',
+        waits: fast,
+      },
+      {
+        id: 's_5',
+        type: 'ui.pageMessage',
+        source: 'pageError',
+        action: 'close',
+        waits: { timeoutMs: 1200 },
+      },
+    ]);
+    const all = flattenResults(r.steps);
+    const by = (id: string) => all.find((s) => s.id === id);
+    expect(by('s_1')).toMatchObject({ status: 'passed' });
+    expect(String(by('s_1')?.output)).toContain('Company');
+    expect(by('s_2')?.status).toBe('passed');
+    expect(String(r.variables['errors'])).toContain('Review the following fields Company');
+    expect(by('s_4')?.status).toBe('passed');
+    expect(await page.getByRole('dialog', { name: 'We hit a snag.' }).count()).toBe(0);
+    // Nothing left to close.
+    expect(by('s_5')?.error?.message).toBe('No Salesforce error to close');
+  });
+
+  it('Expect save error fails when the record saves', async () => {
+    await page.evaluate(() => {
+      document
+        .querySelectorAll('button[name="SaveEdit"]')
+        .forEach((b) =>
+          b.setAttribute(
+            'onclick',
+            "setTimeout(() => { document.querySelector('.uiModal')?.remove(); history.pushState({}, '', '/lightning/r/Lead/00Q000000000002AAA/view'); }, 200)",
+          ),
+        );
+    });
+    const r = await run([
+      {
+        id: 's_1',
+        type: 'ui.action',
+        target: { kind: 'sfButton', name: 'SaveEdit' },
+        interaction: 'click',
+        flags: { expectSaveError: true },
+        waits: fast,
+      },
+    ]);
+    expect(flattenResults(r.steps)[1]?.error?.message).toBe(
+      'Saved record 00Q000000000002AAA, but this step expects Salesforce to show an error',
+    );
+  });
+});
+
+describe('Smart locators (M12a-5)', () => {
+  it('sets and clicks through a fallback when the primary fails; the result says it healed', async () => {
+    await page.evaluate(() => {
+      document.querySelector('.uiModal')?.remove();
+      const box = document.createElement('div');
+      box.innerHTML =
+        '<article class="slds-card"><h2 class="slds-card__header-title">Saral Tasks</h2>' +
+        '<input aria-label="Task note" class="note"><button onclick="this.textContent=\'Added \' + this.previousElementSibling.value">Add task</button></article>';
+      (document.querySelector('.oneContent.active') ?? document.body).append(box);
+    });
+    const within = { kind: 'card', label: 'Saral Tasks' };
+    const r = await run([
+      {
+        id: 's_1',
+        type: 'ui.action',
+        target: {
+          kind: 'smart',
+          name: 'Saral Tasks card · Task note',
+          locators: [{ kind: 'role', role: 'textbox', name: 'Task note' }],
+          within,
+        },
+        interaction: 'set',
+        value: { type: 'text', expr: 'Call back' },
+        waits: fast,
+      },
+      {
+        id: 's_2',
+        type: 'ui.action',
+        target: {
+          kind: 'smart',
+          name: 'Saral Tasks card · Add task',
+          locators: [
+            { kind: 'attr', name: 'data-id', value: 'addTask' },
+            { kind: 'role', role: 'button', name: 'Add task' },
+          ],
+          within,
+        },
+        interaction: 'click',
+        waits: fast,
+      },
+    ]);
+    const all = flattenResults(r.steps);
+    const by = (id: string) => all.find((s) => s.id === id);
+    expect(r.status).toBe('passed');
+    expect(by('s_1')?.locator).toEqual({
+      strategy: 'smartLocator',
+      matchedIndex: 0,
+      healed: false,
+      matched: 'role textbox "Task note"',
+    });
+    expect(by('s_2')?.locator).toMatchObject({ matchedIndex: 1, healed: true });
+    expect(await page.getByRole('button', { name: 'Added Call back' }).count()).toBe(1);
+  });
+});
+
+describe('Clicks that close their element (M12a-5)', () => {
+  it('a close button counts as done at once, even while the page still shows a spinner', async () => {
+    await page.evaluate(() => {
+      document.querySelector('.uiModal')?.remove();
+      const panel = document.createElement('div');
+      panel.innerHTML =
+        '<div class="slds-spinner" role="status">Loading</div>' +
+        '<button onclick="this.remove()">Close panel</button>';
+      (document.querySelector('.oneContent.active') ?? document.body).append(panel);
+    });
+    const r = await run([
+      {
+        id: 's_1',
+        type: 'ui.action',
+        target: { kind: 'sfControl', role: 'button', name: 'Close panel' },
+        interaction: 'click',
+        waits: { before: 'none', after: 'auto', timeoutMs: 20_000 },
+      },
+    ]);
+    const s1 = flattenResults(r.steps).find((s) => s.id === 's_1');
+    expect(s1?.status).toBe('passed');
+    // Lightning idle would wait for the spinner up to 15 s; the button is gone at once.
+    expect(s1?.durationMs).toBeLessThan(3000);
+    expect(await page.getByRole('button', { name: 'Close panel' }).count()).toBe(0);
+  });
+});

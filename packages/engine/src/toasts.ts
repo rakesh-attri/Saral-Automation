@@ -11,10 +11,14 @@ const TOAST_RECORDER = `(() => {
   const texts = new WeakMap();
   const scan = () => {
     for (const el of document.querySelectorAll('.forceToastMessage, .slds-notify_toast, .slds-notify--toast')) {
-      const t = (el.innerText || '').replace(/\\s+/g, ' ').trim();
-      if (!t || texts.get(el) === t) continue;
-      texts.set(el, t);
-      seen.push(t);
+      const raw = el.innerText || '';
+      if (!raw.trim() || texts.get(el) === raw) continue;
+      texts.set(el, raw);
+      // Without the screen reader text ("Success notification.") and the close button.
+      const c = el.cloneNode(true);
+      for (const x of c.querySelectorAll('.slds-assistive-text, .assistiveText, button')) x.remove();
+      const t = (c.textContent || '').replace(/\\s+/g, ' ').trim();
+      if (t) seen.push(t);
     }
   };
   const start = () =>

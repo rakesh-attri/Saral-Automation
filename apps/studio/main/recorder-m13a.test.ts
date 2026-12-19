@@ -286,7 +286,7 @@ describe('Quick add, pause and Recording markers (M12a-2)', () => {
       ...fakeSession([]),
       setRecording: vi.fn(async () => undefined),
       offerQuickAdd: vi.fn(async (o: unknown) => void offers.push(o)),
-      quickAddFailed: vi.fn(async () => undefined),
+      quickAddHint: vi.fn(async () => undefined),
       showMarkers: vi.fn(async () => undefined),
       readValue: vi.fn(async () => 'Working'),
     };
@@ -372,7 +372,11 @@ describe('Quick add, pause and Recording markers (M12a-2)', () => {
       { ...draft, target: { kind: 'unknown', description: 'div' } } as never,
       {} as never,
     );
-    await vi.waitFor(() => expect(session.quickAddFailed).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(session.quickAddHint).toHaveBeenCalledWith(
+        'Opened in the Saral Recorder to finish this step',
+      ),
+    );
 
     // Pause / resume.
     expect(await host.setPaused(true)).toMatchObject({ paused: true });

@@ -340,3 +340,38 @@ describe('assertions', () => {
     );
   });
 });
+
+describe('M12a-5: Step timing and Failure summary', () => {
+  it('splits a leaf step into wait and action time; the test gets a failure summary', async () => {
+    const { result } = await run(
+      [sv('s_a'), { id: 's_b', type: 'assert', actual: '{s_a}', op: 'equals', expected: 'no' }],
+      async (s) => {
+        if (s.type === 'assert')
+          throw new AssertionFailedError('Expected "no", got "v-s_a"', 'v-s_a', 'no');
+        await new Promise((r) => setTimeout(r, 40));
+        return undefined;
+      },
+    );
+    const all = flattenResults(result.steps);
+    const a = all.find((s) => s.id === 's_a');
+    expect(a?.timing?.actionMs).toBeGreaterThanOrEqual(35);
+    expect(a?.timing?.waitMs).toBeGreaterThanOrEqual(0);
+    expect(result.failure).toMatchObject({
+      kind: 'step',
+      stepId: 's_b',
+      message: 'Expected "no", got "v-s_a"',
+    });
+    expect(result.failure?.text).toMatch(/^Step ".+" failed: Expected "no", got "v-s_a"$/);
+  });
+
+  it('a step whose browser closed says so plainly and is not retried', async () => {
+    const { result, attempts } = await run([sv('s_a', { options: { retries: 2 } })], async () => {
+      throw new Error('locator.click: Target page, context or browser has been closed');
+    });
+    const a = flattenResults(result.steps).find((s) => s.id === 's_a');
+    expect(a?.error?.name).toBe('BrowserClosed');
+    expect(a?.error?.message).toMatch(/^The browser closed while step ".+" was running$/);
+    expect(attempts.get('s_a')).toBe(1);
+    expect(result.failure).toMatchObject({ kind: 'browserClosed', stepId: 's_a' });
+  });
+});

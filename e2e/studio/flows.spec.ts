@@ -586,7 +586,7 @@ test('F01-H4 close and reopen the project from Recent projects', async () => {
 const m10Tag = Date.now().toString(36);
 const poFile = () => join(projectDir, 'Studio Flows', 'pageobjects', 'SaralM10Page.po.yaml');
 
-test('M10-PO1 record a Visualforce element as a page-object element: Test locator, Save, Save & Run', async () => {
+test('M10-PO1 record a Visualforce element, then Save to page object: Test locator, Save, Save & Run', async () => {
   test.setTimeout(300_000);
   // A fresh test with its own Saral Recorder.
   await w.getByRole('banner').getByRole('button', { name: 'New Test' }).click();
@@ -642,6 +642,10 @@ test('M10-PO1 record a Visualforce element as a page-object element: Test locato
     });
   await recordViaMenu(vf.locator('#invRef'));
   const form = recorder().getByRole('form', { name: 'New step' });
+  // M12a-5: the element gets a Smart locator and can run at once; the page-object form opens
+  // on demand with Save to page object.
+  await expect(form.getByRole('button', { name: 'Save & Run' })).toBeEnabled({ timeout: 30_000 });
+  await form.locator('details.save-po > summary').click();
   const po = form.getByRole('group', { name: 'New page-object element' });
   await expect(po).toBeVisible({ timeout: 30_000 });
   await expect(po.getByLabel('Page object path')).toHaveValue('pageobjects/SaralM10Page.po.yaml');
@@ -667,7 +671,9 @@ test('M10-PO1 record a Visualforce element as a page-object element: Test locato
   await po.getByLabel('Element name').fill('reference');
   await po.getByRole('button', { name: 'Save to page object' }).click();
   // M12a-2: the step card names the element and its page object.
-  await expect(form.getByRole('heading', { name: 'reference' })).toBeVisible({ timeout: 15_000 });
+  await expect(form.getByRole('heading', { name: 'reference', exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(
     form.getByText(/Page object element · pageobjects\/SaralM10Page\.po\.yaml/),
   ).toBeVisible();

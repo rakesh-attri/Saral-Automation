@@ -7,7 +7,7 @@ import type { RunEvent } from './context';
 import type { PauseInfo, RunControl } from './debug';
 import { loadProject, loadTestCase } from './project';
 import { SessionPool } from './context';
-import type { RecorderRefusal, RunReport, TestResult } from './result';
+import { failureSummary, type RecorderRefusal, type RunReport, type TestResult } from './result';
 import { runTest, type RunOptions } from './run';
 
 /** Events of a run of several tests (Run view progress). */
@@ -187,6 +187,11 @@ export async function runTests(req: RunSetRequest): Promise<RunReport> {
               ),
             )
           : await once();
+      // Tests that could not load, merged shards: the failure summary too (M12a-5).
+      if (!r.failure) {
+        const failure = failureSummary(r);
+        if (failure) r = { ...r, failure };
+      }
       if (r.status === 'passed' || r.stopped) break;
     }
     r = {

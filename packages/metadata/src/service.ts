@@ -12,6 +12,7 @@ import {
   type ObjectSummary,
   type PageAssignment,
   type PicklistMeta,
+  type RelatedListMeta,
   type ReloadMode,
   type Step,
   type TestCase,
@@ -21,11 +22,13 @@ import type { MetadataCache, SearchHit } from './cache';
 import {
   fetchActions,
   fetchChangedSince,
+  fetchCompactLayout,
   fetchComponents,
   fetchGlobalDescribe,
   fetchLayout,
   fetchObjectInfo,
   fetchPicklists,
+  fetchRelatedLists,
 } from './fetchers';
 import { fetchLightningPage, fetchPageAssignments } from './lightningPage';
 
@@ -139,6 +142,30 @@ export class MetadataService {
       const l = await fetchLayout(await this.conn(), obj, mode, rt);
       this.cache.putLayout(l);
       return l;
+    });
+  }
+
+  /** The compact layout: record header title and highlights panel fields (M12a-5). */
+  async compactLayout(object: string, recordTypeId?: string | null): Promise<LayoutMeta> {
+    const [obj, rt] = await this.rt(object, recordTypeId);
+    const hit = this.cache.compactLayout(obj, rt);
+    if (hit) return hit;
+    return this.once(`cl:${obj}:${rt}`, async () => {
+      const l = await fetchCompactLayout(await this.conn(), obj, rt);
+      this.cache.putCompactLayout(l);
+      return l;
+    });
+  }
+
+  /** The record page's related lists: relationship name and label (M12a-5). */
+  async relatedLists(object: string): Promise<RelatedListMeta[]> {
+    const [obj, rt] = await this.rt(object);
+    const hit = this.cache.relatedLists(obj);
+    if (hit) return hit;
+    return this.once(`rl:${obj}`, async () => {
+      const list = await fetchRelatedLists(await this.conn(), obj, rt);
+      this.cache.putRelatedLists(obj, list);
+      return list;
     });
   }
 

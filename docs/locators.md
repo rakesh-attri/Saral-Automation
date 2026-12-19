@@ -39,3 +39,29 @@ recorded per field. The tables below are from e2e runs against `saral-dev`
   whose picker is not a record field and needs a page-object fallback.
 - The owner e2e picks the newest active System Administrator other than the logged-in user. That
   user is set up by hand in the org; tests never create or modify users.
+
+## Three tiers in the Saral Recorder (M12a-5)
+
+What the Saral Recorder stores for a right-clicked element, first match wins:
+
+1. **Metadata** — form fields (`sfField`), the Record header title and Highlights fields
+   (`sfField` with `area: header | highlights`, mapped through the compact layout), the Path
+   stage (`sfPath`), record actions by API name (`sfAction`, from the selection marker such as
+   `sfdc:QuickAction.Global.NewCase`), record tabs (`sfTab`) and related list headers
+   (`sfRelatedList` without a Row Scope). Resolved in the record page scope by role and label
+   (`packages/locators/src/regions.ts`).
+2. **Standard Salesforce UI** — a Salesforce control (`sfControl`): role and accessible name
+   inside its labelled container (modal, the "We hit a snag" error dialog, toast, card,
+   section). The container is found by its SLDS / Lightning pattern, the control by
+   `getByRole` / `getByLabel` (`controls.ts`). Messages are checked with Check Salesforce
+   message.
+3. **Smart locator** — anything else (custom components): up to three locators by role + name,
+   label, a stable `data-*` / `aria-label` / `name` / `title` / `placeholder` attribute or own
+   text, scoped to the labelled container or the custom component, each matching exactly one
+   element when recorded. Never XPath, CSS, positions, generated or record ids, or record values
+   (`smart.ts`, `packages/recorder/src/smart.ts`).
+
+**Self-healing**: a Smart locator's or page-object element's locators are tried in order. The
+step result records `locator: { strategy, matchedIndex, healed, matched }`; the Run view and the
+HTML report show *Locator healed* and Studio offers *Update locator*.
+

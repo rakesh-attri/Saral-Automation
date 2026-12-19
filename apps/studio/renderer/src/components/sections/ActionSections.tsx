@@ -24,6 +24,7 @@ import {
   withInteraction,
   withValueType,
 } from '@saral/steps/builder';
+import { describeSmart } from '@saral/model';
 import { omit } from '@saral/steps/form';
 import { describePage } from '../StepTree';
 import {
@@ -198,6 +199,23 @@ export function ElementInfoSection({
                 ))}
             </select>
           </label>
+          <label>
+            Shows on
+            <select
+              aria-label="Shows on"
+              value={target.area ?? 'form'}
+              onChange={(e) => {
+                const area = e.target.value as 'form' | 'header' | 'highlights';
+                const { area: _old, ...rest } = target;
+                void _old;
+                onChange({ ...step, target: area === 'form' ? rest : { ...rest, area } });
+              }}
+            >
+              <option value="form">Record form</option>
+              <option value="header">Record header</option>
+              <option value="highlights">Highlights panel</option>
+            </select>
+          </label>
           {fieldMeta && (
             <p className="chips" aria-label="Field metadata">
               <span className="chip">{fieldMeta.dataType}</span>
@@ -234,6 +252,58 @@ export function ElementInfoSection({
         </p>
       ) : target.kind === 'sfListView' ? (
         <p>{target.object} list view</p>
+      ) : target.kind === 'smart' ? (
+        <>
+          <label>
+            Auto name
+            <input
+              value={target.name}
+              aria-invalid={!!err(errors, 'target.name') || undefined}
+              onChange={(e) => onChange({ ...step, target: { ...target, name: e.target.value } })}
+            />
+          </label>
+          <ol className="smart-locators" aria-label="Smart locator">
+            {target.locators.map((l, i) => (
+              <li key={i}>
+                <span className="chip">{i === 0 ? 'Primary' : `Fallback ${i}`}</span>{' '}
+                <code>{describeSmart(l)}</code>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : target.kind === 'sfControl' ? (
+        <>
+          <label>
+            Control name
+            <input
+              value={target.name}
+              aria-invalid={!!err(errors, 'target.name') || undefined}
+              onChange={(e) => onChange({ ...step, target: { ...target, name: e.target.value } })}
+            />
+          </label>
+          <p>
+            {target.role}
+            {target.within
+              ? ` in the ${target.within.kind}${target.within.label ? ` "${target.within.label}"` : ''}`
+              : ''}
+          </p>
+        </>
+      ) : target.kind === 'sfPath' ? (
+        <label>
+          Path stage
+          <input
+            value={target.stage ?? ''}
+            placeholder="Empty: the current stage"
+            onChange={(e) => {
+              const { stage: _old, ...rest } = target;
+              void _old;
+              onChange({
+                ...step,
+                target: e.target.value ? { ...rest, stage: e.target.value } : rest,
+              });
+            }}
+          />
+        </label>
       ) : (
         <p>
           {target.object} related list <strong>{target.relationship}</strong>

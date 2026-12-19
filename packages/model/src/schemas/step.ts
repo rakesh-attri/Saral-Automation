@@ -33,6 +33,80 @@ export const PageContextSchema = z.strictObject({
 });
 export type PageContext = z.infer<typeof PageContextSchema>;
 
+/** ARIA roles a Salesforce control or a Smart locator names (M12a-5). */
+export const ControlRoleSchema = z.enum([
+  'button',
+  'link',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'listbox',
+  'checkbox',
+  'radio',
+  'switch',
+  'tab',
+  'menuitem',
+  'option',
+  'treeitem',
+  'heading',
+]);
+export type ControlRole = z.infer<typeof ControlRoleSchema>;
+
+/** The labelled container a control is found in (M12a-5). */
+export const ControlContainerSchema = z.strictObject({
+  kind: z.enum(['modal', 'errorDialog', 'toast', 'card', 'section']),
+  /** Modal title, card title or section heading; none for the error dialog and toasts. */
+  label: z.string().min(1).optional(),
+});
+export type ControlContainer = z.infer<typeof ControlContainerSchema>;
+
+/**
+ * One locator of a Smart locator (M12a-5), what a user or a screen reader would name the element
+ * by — never XPath, CSS, a position or a generated id:
+ * - `role`: ARIA role and accessible name (`button` "Add task");
+ * - `label`: the label of an input;
+ * - `attr`: a stable attribute (`data-*`, `aria-label`, `name`, `title`, `placeholder`);
+ * - `text`: the element's own visible text.
+ */
+export const SmartLocatorSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('role'), role: ControlRoleSchema, name: z.string().min(1) }),
+  z.strictObject({ kind: z.literal('label'), value: z.string().min(1) }),
+  z.strictObject({
+    kind: z.literal('attr'),
+    name: z
+      .string()
+      .regex(
+        /^(data-[a-z0-9-]+|aria-label|name|title|placeholder)$/,
+        'A data-* attribute, aria-label, name, title or placeholder',
+      ),
+    value: z.string().min(1),
+  }),
+  z.strictObject({ kind: z.literal('text'), value: z.string().min(1).max(80) }),
+]);
+export type SmartLocator = z.infer<typeof SmartLocatorSchema>;
+
+/** A Smart locator in words, for reports, the step card and the Saral Recorder. */
+export function describeSmart(l: SmartLocator): string {
+  switch (l.kind) {
+    case 'role':
+      return `role ${l.role} "${l.name}"`;
+    case 'label':
+      return `label "${l.value}"`;
+    case 'attr':
+      return `${l.name}="${l.value}"`;
+    case 'text':
+      return `text "${l.value}"`;
+  }
+}
+
+/** Where a Smart locator looks: a labelled container, or a custom component by its tag. */
+export const SmartScopeSchema = z.strictObject({
+  kind: z.enum(['modal', 'errorDialog', 'toast', 'card', 'section', 'component']),
+  /** Modal / card title, section heading; for `component` the component's tag (`c-task-board`). */
+  label: z.string().min(1).optional(),
+});
+export type SmartScope = z.infer<typeof SmartScopeSchema>;
+
 /** Semantic targets only — never raw XPath/CSS (selectors are resolved at run time by packages/locators). */
 export const TargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -40,6 +114,12 @@ export const TargetSchema = z.discriminatedUnion('kind', [
     object: ApiNameSchema,
     field: ApiNameSchema,
     section: z.string().nullable().default(null),
+    /**
+     * Where the field shows on a record page (M12a-5): the record form (default), the Record
+     * header title, or a Highlights field of the highlights panel (compact layout). Header and
+     * highlights fields are read-only: read / assert / click.
+     */
+    area: z.enum(['form', 'header', 'highlights']).optional(),
   }),
   z.strictObject({
     kind: z.literal('sfButton'),
@@ -60,6 +140,37 @@ export const TargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('poField'), pageObject: PageObjectRefSchema }),
   /** List view table: the list view showing on the page (Row Scope, table asserts). */
   z.strictObject({ kind: z.literal('sfListView'), object: ApiNameSchema }),
+  /**
+   * Path stage (M12a-5): the path of a record page. With `stage`, a click selects that stage;
+   * without it, read / assert compare the current stage.
+   */
+  /**
+   * Salesforce control (M12a-5): a control of the standard Salesforce UI (Lightning base
+   * components, SLDS modals, cards, sections, toasts, the "We hit a snag" error dialog) by its
+   * role and accessible name, inside its labelled container. No selector.
+   */
+  z.strictObject({
+    kind: z.literal('sfControl'),
+    role: ControlRoleSchema,
+    name: NameSchema,
+    within: ControlContainerSchema.optional(),
+  }),
+  /**
+   * Smart locator (M12a-5): an element no metadata describes (a custom component, a page part),
+   * found by its best locator, with up to two Fallback locators tried in order when it fails.
+   * `name` is the element's auto name (`Saral Tasks card · Add task`).
+   */
+  z.strictObject({
+    kind: z.literal('smart'),
+    name: NameSchema,
+    locators: z.array(SmartLocatorSchema).min(1).max(3),
+    within: SmartScopeSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('sfPath'),
+    object: ApiNameSchema,
+    stage: z.string().min(1).optional(),
+  }),
 ]);
 export type Target = z.infer<typeof TargetSchema>;
 
@@ -159,6 +270,12 @@ export const FlagsSchema = z.strictObject({
   pressEnter: z.boolean().default(false),
   typeSlowly: z.boolean().default(false),
   clearBeforeSet: z.boolean().default(false),
+  /**
+   * Expect save error (M12a-5): a click on Save passes when Salesforce shows a page or field error
+   * (the "We hit a snag" dialog) and fails when the record saves. Set by the Saral Recorder when a
+   * Check Salesforce message on the error follows the Save.
+   */
+  expectSaveError: z.boolean().default(false),
 });
 export type WaitMode = z.infer<typeof WaitModeSchema>;
 
@@ -446,8 +563,17 @@ export type WaitUntilStep = z.infer<typeof WaitUntilStepSchema>;
 export const UiPageMessageStepSchema = z.strictObject({
   ...stepBase,
   type: z.literal('ui.pageMessage'),
-  /** `toast`: the notification after save and similar actions; `pageError`: the form's or page's error box. */
+  /**
+   * `toast`: the notification after save and similar actions; `pageError`: the form's error
+   * dialog ("We hit a snag"), page-level error box and field errors.
+   */
   source: z.enum(['toast', 'pageError']).default('toast'),
+  /**
+   * Check Salesforce message (M12a-5): `check` asserts on the message (default), `read` only
+   * reads it (the step output; *Store result in variable*), `close` closes the toast or the error
+   * dialog.
+   */
+  action: z.enum(['check', 'read', 'close']).default('check'),
   op: AssertOpSchema.default('contains'),
   /** Expression; not used by `empty` / `notEmpty`. */
   expected: z.string().meta({ title: 'Expected' }).optional(),

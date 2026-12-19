@@ -44,6 +44,11 @@ export interface QuickAddOffer {
   value: string;
   /** Current value of the element when it was captured (Assert value… starts from it). */
   current: string;
+  /**
+   * Variable suggestion (M12a-5): a variable whose value is the current value; the popover
+   * starts from `{Name}` instead of the text, with a way back to the text.
+   */
+  suggestion?: string;
 }
 
 /** The popover's answer, through the `__saralQuickAdd` binding. */
@@ -140,5 +145,46 @@ export const RawCaptureSchema = z.strictObject({
   toast: z.string().nullable().default(null),
   /** Item of the app's navigation bar (M12a-3): drafted as a UI Navigate. */
   navItem: z.strictObject({ label: z.string(), href: z.string() }).nullable().default(null),
+  /**
+   * Part of a record page the element is in (M12a-5): the Record header title, a Highlights
+   * field (its label), a Path stage (its name; `value` is the current stage), a tab or a related
+   * list's header. `value` is the text the header, highlights field or path shows.
+   */
+  /**
+   * Role and accessible name of the element (or the nearest interactive element around it), as
+   * a screen reader would announce it (M12a-5). Null when it has neither.
+   */
+  control: z.strictObject({ role: z.string(), name: z.string() }).nullable().default(null),
+  /**
+   * Nearest labelled container (M12a-5): an open modal, the "We hit a snag" error dialog, a
+   * toast, a card (title) or a form section (heading).
+   */
+  container: z
+    .strictObject({
+      kind: z.enum(['modal', 'errorDialog', 'toast', 'card', 'section']),
+      label: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
+  /** Text of the Salesforce error the element is in (error dialog, page error box; M12a-5). */
+  pageError: z.string().nullable().default(null),
+  /**
+   * Custom component host on the path (a `c-` or namespaced LWC / Aura tag), innermost; such
+   * elements get a Smart locator, not a Salesforce control (M12a-5).
+   */
+  customHost: z.string().nullable().default(null),
+  /**
+   * Values of the record shown on the page (header title, highlights fields, form field
+   * values): a Smart locator never uses them, since they change with the record (M12a-5).
+   */
+  recordValues: z.array(z.string()).max(200).default([]),
+  region: z
+    .strictObject({
+      kind: z.enum(['header', 'highlights', 'path', 'tab', 'relatedListHeader']),
+      label: z.string().nullable(),
+      value: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 export type RawCapture = z.infer<typeof RawCaptureSchema>;

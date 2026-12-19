@@ -86,10 +86,37 @@ In the browser, right-click a field. The menu offers **Set value…**, **Assert 
 For a button, a tab or a link, the menu leads with *Click*. Choosing Click on an app tab (such
 as *Leads*) records a *Go to* step for that object.
 
+### Any element, no locators to write
+
+Right-click works on every part of a Salesforce page, not only form fields, and you never write
+a locator or fill in a page-object form:
+
+- **The record header and highlights panel**: *Assert value…* on the record's title or a field
+  under it (Company, Email…) checks it by its field, from the org's compact layout.
+- **The path, record actions, tabs and related lists** are found by their names (*New Case*,
+  *Related*, *Campaign History*).
+- **Salesforce messages**: *Assert value…* on a toast or on the "We hit a snag" error dialog
+  adds a **Check Salesforce message** step. When the error comes right after a Save you
+  recorded, that Save is marked *Expect save error*, so the test expects Salesforce to refuse it.
+  *Click* on *Close error dialog* closes it.
+- **Buttons and inputs of dialogs, cards and sections** are found by their label inside that
+  dialog, card or section (*New* in the *Contacts* card).
+- **Anything else** (a custom component, for example) gets a **Smart locator**: what a user would
+  call the element (its role and name, its label, its text) plus two fallbacks, named after
+  where it is (`Saral Tasks card · Add task`). If the first one stops matching, a run uses a
+  fallback and the Run view offers **Update locator**. To reuse the element in other tests,
+  open *Save to page object* in the step card.
+
+When the value you set or check is the value of a variable (a test parameter, a value an
+earlier step stored), the popover offers `{LeadName}` instead of the text; *Use the text
+instead* keeps the text.
+
 ### Save step or Save & Run
 
 - **Save & Run** (Enter) adds the step and runs it on the page at once. The field changes as the
-  test will change it, and the step gets a ✓ or ✗.
+  test will change it, and the step gets a ✓ or ✗. While it runs you see the time it has taken
+  and a **Stop** button; *Status history* (in the *More* menu) lists how long each step waited
+  and acted.
 - **Save step** only adds it. Use it when the page is already in the right state or the step
   must not run yet.
 
@@ -139,6 +166,9 @@ keys.
   different page than the step needs, the Recorder says so and offers *Run whole test instead*.
 - In Studio, **Run** runs the test open in the editor. The Run view shows each step's result
   and screenshots and opens the HTML report.
+- When a run fails, the Recorder and the Run view name the step that failed, its error and its
+  screenshot (*Show step* selects it). If the run stopped outside a step (the browser closed, a
+  time-out, a problem loading the test), they say that in plain words.
 
 ## Come back later: Continue recording
 

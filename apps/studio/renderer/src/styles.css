@@ -1042,6 +1042,54 @@ input[type='radio'] {
   border-radius: 0;
 }
 
+.run-healed {
+  background: var(--saral-warning-soft);
+  border-radius: var(--saral-radius-sm);
+  padding: var(--saral-space-1) var(--saral-space-2);
+  margin: var(--saral-space-1) 0;
+}
+.smart-locators {
+  margin: var(--saral-space-1) 0;
+  padding-left: var(--saral-space-5);
+}
+
+.failure-summary {
+  border-left: 3px solid var(--saral-danger);
+  background: var(--saral-danger-soft);
+  padding: var(--saral-space-1) var(--saral-space-2);
+  margin: var(--saral-space-1) 0;
+}
+.failure-summary p {
+  margin: 0;
+}
+
+.running-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--saral-space-1);
+  color: var(--saral-text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-right: auto;
+}
+.spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--saral-border);
+  border-top-color: var(--saral-accent);
+  border-radius: 50%;
+  animation: saral-spin 0.8s linear infinite;
+}
+@keyframes saral-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
 /* Dialogs and menus */
 .dialog {
   border: 1px solid var(--saral-border);

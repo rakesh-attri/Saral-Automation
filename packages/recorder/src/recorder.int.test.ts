@@ -455,7 +455,8 @@ describe('Quick add: a step that finishes later leaves the next popover alone (M
 
     await recordViaQuickAdd(page.locator('#co'), 'setValue', 'Acme', undefined, { wait: false });
     await expect.poll(() => pop.isVisible()).toBe(false);
-    await expect.poll(() => chip.textContent()).toBe('Saving and running…');
+    // Running indicator: elapsed time and Stop (M12a-5).
+    await expect.poll(() => chip.textContent()).toMatch(/^Running · \d+\.\d s Stop$/);
 
     // Next field while the first step still runs; then the first step finishes.
     await recordViaMenu(page.locator('#st'), 'addAssertion');

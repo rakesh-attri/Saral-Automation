@@ -190,6 +190,25 @@ export function setStepOption(
   return next;
 }
 
+/** Update locator (M12a-5): the locator at `index` moves to the front; the others keep their order. */
+export function promoteLocator<T>(list: readonly T[], index: number): T[] {
+  const hit = list[index];
+  if (hit === undefined || index === 0) return [...list];
+  return [hit, ...list.filter((_, i) => i !== index)];
+}
+
+/**
+ * Expect save error (M12a-5): marks the `ui.action` Save click `stepId` so it passes when
+ * Salesforce refuses the save. Returns a new test.
+ */
+export function markExpectSaveError(test: TestCase, stepId: string): TestCase {
+  const next: TestCase = structuredClone(test);
+  const hit = findStep(next.steps, stepId);
+  if (!hit || hit.step.type !== 'ui.action') throw new Error(`Step ${stepId} is not a UI Action`);
+  hit.step.flags = { ...hit.step.flags, expectSaveError: true };
+  return next;
+}
+
 /**
  * Inserts a UI leaf step (spec §6.1 step 7): after the selected step, or as the last child of the
  * selected container; with no selection, into the last top-level Page Context step. When the

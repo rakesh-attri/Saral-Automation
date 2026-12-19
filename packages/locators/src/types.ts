@@ -11,6 +11,8 @@ export interface MetadataSource {
     field: string,
     recordTypeId?: string | null,
   ): Promise<PicklistMeta | null>;
+  /** Compact layout: Record header title and Highlights field labels (M12a-5). */
+  compactLayout?(object: string, recordTypeId?: string | null): Promise<LayoutMeta>;
 }
 
 /** Names of the strategies in resolution order (spec §5). */
@@ -22,7 +24,20 @@ export const FIELD_STRATEGIES = [
   'pageObject',
 ] as const;
 export const BUTTON_STRATEGIES = ['buttonName', 'accessibleName', 'pageObject'] as const;
-export type StrategyName = (typeof FIELD_STRATEGIES)[number] | (typeof BUTTON_STRATEGIES)[number];
+/** Record page regions (M12a-5). */
+export const REGION_STRATEGIES = [
+  'recordHeader',
+  'highlightsLabel',
+  'pathStage',
+  'relatedListHeader',
+] as const;
+/** Salesforce controls (M12a-5). */
+export const CONTROL_STRATEGIES = ['controlRole', 'controlLabel', 'smartLocator'] as const;
+export type StrategyName =
+  | (typeof FIELD_STRATEGIES)[number]
+  | (typeof BUTTON_STRATEGIES)[number]
+  | (typeof REGION_STRATEGIES)[number]
+  | (typeof CONTROL_STRATEGIES)[number];
 
 /** User-defined fallback (from a page object); gets the active scope and returns a locator. */
 export type PageObjectResolver = (scope: Locator, page: Surface) => Locator | Promise<Locator>;
@@ -57,4 +72,11 @@ export interface Resolved {
   field: FieldMeta | null;
   /** Compound sub-field key (`firstName`, `street`, …) when the field lives inside Name / Address. */
   subField: string | null;
+  /**
+   * Position of the locator that matched in a Smart locator's or page-object element's ranked
+   * list (M12a-5): above 0 a Fallback locator healed the step.
+   */
+  matchedIndex?: number;
+  /** That locator in words (`role button "Add task"`). */
+  matched?: string;
 }

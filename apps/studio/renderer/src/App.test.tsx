@@ -43,6 +43,7 @@ const leadTest: ReadTestResult = {
               pressEnter: false,
               typeSlowly: false,
               clearBeforeSet: false,
+              expectSaveError: false,
             },
             waits: {
               before: 'auto',
@@ -189,6 +190,8 @@ function mockBridge(over: Partial<SaralBridge> = {}): SaralBridge {
     onMetadataProgress: () => () => undefined,
     createTest: vi.fn(),
     saveTest: vi.fn(),
+    updateLocator: vi.fn(),
+    builderStopStep: vi.fn(),
     launchBuilder: vi.fn(),
     builderState: vi.fn().mockResolvedValue(null),
     builderSetTest: vi.fn(),

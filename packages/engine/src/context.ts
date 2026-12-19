@@ -223,6 +223,21 @@ export class RunContext {
   readonly settings: RunSettings;
   /** Page context of the innermost `ui.pageContext`. */
   pageContext: PageContext | null = null;
+  /**
+   * Stop for the step the Saral Recorder is running (Save & Run → Stop, M12a-5): waits end and
+   * the step acts no more once it is aborted.
+   */
+  stepSignal: AbortSignal | undefined;
+  /**
+   * The Saral Recorder runs one step on the page the user is on (Save & Run): a UI Page Context
+   * that is already showing skips its own idle wait; the step's waits cover it (M12a-5).
+   */
+  recorderStep = false;
+
+  /** Throws when the running step was stopped (call before acting on the page). */
+  throwIfStopped(): void {
+    if (this.stepSignal?.aborted) throw new Error('Stopped');
+  }
   /** Connection of the active page. */
   activeConnection: string | null = null;
   readonly pool: SessionPool;

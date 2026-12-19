@@ -178,6 +178,256 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       href,
     };
   };
+  /** Text of the flat tree (shadow roots and slotted content; innerText skips them). */
+  const flatText = (n: any): string => {
+    if (n.nodeType === 3) return n.textContent || '';
+    if (n.nodeType !== 1 || /^(style|script|template)$/i.test(n.tagName)) return '';
+    if (
+      n.classList &&
+      (n.classList.contains('slds-assistive-text') || n.classList.contains('assistiveText'))
+    )
+      return '';
+    const kids: any[] =
+      n.tagName === 'SLOT' && n.assignedNodes({ flatten: true }).length
+        ? n.assignedNodes({ flatten: true })
+        : Array.from((n.shadowRoot || n).childNodes);
+    const inner = kids.map(flatText).join('');
+    return /^(p|div|li|br|h\d|label|legend)$/i.test(n.tagName) ? ` ${inner} ` : inner;
+  };
+  /** Text of a highlights item's value: its light-DOM children (the label is in its shadow root). */
+  const lightText = (el: any): string =>
+    clean(
+      Array.from(el.children || [])
+        .map(flatText)
+        .join(' '),
+    );
+  /**
+   * Record page region of the element (M12a-5): Record header title, Highlights field, Path
+   * stage, tab, related list header. Null elsewhere (and on buttons of the header's actions).
+   */
+  const regionOf = (el: any): unknown => {
+    const path = closest(el, '.slds-path');
+    if (path) {
+      const item = closest(el, '.slds-path__item');
+      const title = (i: any) => {
+        const t = i && deepFind(i, '.slds-path__title');
+        const a = i && deepFind(i, 'a');
+        return clean((t && t.textContent) || (a && a.getAttribute('title')) || '') || null;
+      };
+      const cur =
+        deepFind(path, '.slds-path__item.slds-is-current') ||
+        deepFind(path, '[aria-selected="true"]');
+      return {
+        kind: 'path',
+        label: title(item),
+        value: title(cur && closest(cur, '.slds-path__item')),
+      };
+    }
+    const hi = closest(el, 'records-highlights2');
+    if (
+      hi &&
+      !closest(
+        el,
+        'button, a[role="button"], lightning-button, runtime_platform_actions-actions-ribbon, .forceActionsContainer',
+      )
+    ) {
+      const det = closest(el, 'records-highlights-details-item');
+      if (det) {
+        const l = deepFind(det, '.slds-text-title');
+        const label = l ? l.getAttribute('title') || clean(l.textContent) : null;
+        return { kind: 'highlights', label: label || null, value: lightText(det) || null };
+      }
+      const title = closest(el, '[slot="primaryField"]');
+      if (title)
+        return {
+          kind: 'header',
+          label: null,
+          value: clean(flatText(title)) || null,
+        };
+    }
+    const tab = closest(el, '[role="tab"]');
+    if (tab && !closest(el, GLOBAL_NAV) && !closest(el, '.slds-path'))
+      return {
+        kind: 'tab',
+        label:
+          tab.getAttribute('data-label') ||
+          tab.getAttribute('title') ||
+          clean(tab.textContent) ||
+          null,
+        value: null,
+      };
+    const rlHead = closest(el, '.slds-card__header, lst-list-view-manager-header');
+    const rl = rlHead && closest(rlHead, RELATED);
+    if (rl && !closest(el, 'button, a[role="button"], lightning-button, [role="menuitem"]')) {
+      const t = deepFind(rl, '.slds-card__header-title [title], .slds-card__header-title, h2');
+      return {
+        kind: 'relatedListHeader',
+        label: clean(t && (t.getAttribute('title') || t.textContent)) || null,
+        value: null,
+      };
+    }
+    return null;
+  };
+  // ---- Role, accessible name, container (M12a-5) ----
+  const INTERACTIVE =
+    'button, a[href], input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="combobox"], [role="textbox"], [role="switch"], [role="radio"], [role="treeitem"]';
+  /** Platform component tags: everything else with a dash is a custom component. */
+  const PLATFORM =
+    /^(lightning|force|records|record_flexipage|one|lst|flexipage|runtime_|laf|forcegenerated|ui|aura|emailui|sfa|sales_|support|forcechatter|saral-recorder)/;
+  const roleOf = (e: any): string | null => {
+    const r = e.getAttribute('role');
+    if (r) return r.split(' ')[0];
+    const t = e.tagName.toLowerCase();
+    if (t === 'button') return 'button';
+    if (t === 'a' && e.hasAttribute('href')) return 'link';
+    if (t === 'select') return e.multiple ? 'listbox' : 'combobox';
+    if (t === 'textarea') return 'textbox';
+    if (t === 'input') {
+      const ty = (e.getAttribute('type') || 'text').toLowerCase();
+      if (ty === 'checkbox') return 'checkbox';
+      if (ty === 'radio') return 'radio';
+      if (['button', 'submit', 'reset'].includes(ty)) return 'button';
+      if (ty === 'search') return 'searchbox';
+      if (ty === 'hidden') return null;
+      return 'textbox';
+    }
+    if (/^h[1-6]$/.test(t)) return 'heading';
+    return null;
+  };
+  /** Accessible name: aria-labelledby, aria-label, a label, content (buttons, links), title. */
+  const nameOf = (e: any): string => {
+    const root = e.getRootNode ? e.getRootNode() : doc;
+    const ids = (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+    if (ids.length) {
+      const t = clean(
+        ids
+          .map((id: string) => {
+            const x = root.getElementById ? root.getElementById(id) : doc.getElementById(id);
+            return x ? flatText(x) : '';
+          })
+          .join(' '),
+      );
+      if (t) return t;
+    }
+    const aria = clean(e.getAttribute('aria-label'));
+    if (aria) return aria;
+    if (e.matches('input, textarea, select')) {
+      const id = e.getAttribute('id');
+      const forLabel = id && root.querySelector ? root.querySelector(`label[for="${id}"]`) : null;
+      const wrap = closest(e, 'label');
+      const l = forLabel || wrap;
+      if (l) return clean(flatText(l));
+      // Lightning base components keep the label beside the input in their own shadow root.
+      const host = closest(e, 'lightning-input, lightning-textarea, lightning-combobox');
+      const hl = host && (host.getAttribute('label') || '');
+      if (hl) return clean(hl);
+      return clean(e.getAttribute('title') || e.getAttribute('placeholder'));
+    }
+    const text = clean(flatText(e));
+    if (text) return text.slice(0, 120);
+    return clean(e.getAttribute('title') || e.getAttribute('alt'));
+  };
+  const controlOf = (el: any): { role: string; name: string } | null => {
+    const e = closest(el, INTERACTIVE) || el;
+    const role = roleOf(e);
+    const name = role ? nameOf(e) : '';
+    return role && name ? { role, name } : null;
+  };
+  const errorDialogOf = (el: any): any => {
+    for (const e of ancestors(el)) {
+      if (!e.matches) continue;
+      if (
+        e.matches(
+          'records-record-edit-error, records-record-edit-error-header, .pageLevelErrors, .forceFormPageError',
+        )
+      )
+        return closest(e, '[role="dialog"]') || e;
+      if (
+        e.matches('[role="dialog"]') &&
+        e.querySelector &&
+        e.querySelector('records-record-edit-error')
+      )
+        return e;
+    }
+    return null;
+  };
+  const containerOf = (el: any): { kind: string; label: string | null } | null => {
+    const err = errorDialogOf(el);
+    if (err) return { kind: 'errorDialog', label: null };
+    if (closest(el, '.forceToastMessage, .slds-notify_toast'))
+      return { kind: 'toast', label: null };
+    const modal = closest(el, MODAL);
+    if (modal) {
+      const h = deepFind(modal, 'h2, .slds-modal__title');
+      return { kind: 'modal', label: clean(h && flatText(h)) || null };
+    }
+    const card = closest(el, 'article.slds-card, lightning-card');
+    if (card) {
+      const h = deepFind(card, '.slds-card__header-title, h2');
+      return {
+        kind: 'card',
+        label: clean(h && flatText(h)) || card.getAttribute('aria-label') || null,
+      };
+    }
+    const section = closest(
+      el,
+      '.slds-section, records-record-layout-section, flexipage-field-section2',
+    );
+    if (section) {
+      const h = deepFind(section, '.slds-section__title, h3');
+      return { kind: 'section', label: clean(h && flatText(h)) || null };
+    }
+    return null;
+  };
+  const pageErrorOf = (el: any): string | null => {
+    const d = errorDialogOf(el);
+    if (!d) return null;
+    const body = d.matches('records-record-edit-error')
+      ? d
+      : deepFind(d, 'records-record-edit-error') || d;
+    return clean(flatText(body)) || null;
+  };
+  const customHostOf = (path: any[]): string | null => {
+    for (const e of path) {
+      const t = e.tagName ? e.tagName.toLowerCase() : '';
+      if (t.includes('-') && !PLATFORM.test(t)) return t;
+    }
+    return null;
+  };
+  /** Every element matching `sel` in the document and its open shadow roots (at most `max`). */
+  const deepAll = (sel: string, max = 200): any[] => {
+    const out: any[] = [];
+    const walk = (root: any) => {
+      if (out.length >= max) return;
+      for (const e of root.querySelectorAll('*')) {
+        if (out.length >= max) return;
+        if (e.matches(sel)) out.push(e);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(doc);
+    return out;
+  };
+  /** Record values on the page (header, highlights, layout items): never in a Smart locator. */
+  const recordValuesOf = (): string[] => {
+    const vals = new Set<string>();
+    const add = (s: string) => {
+      const v = clean(s);
+      if (v && v.length < 200) vals.add(v);
+    };
+    for (const e of deepAll('[slot="primaryField"]', 5)) add(flatText(e));
+    for (const e of deepAll('records-highlights-details-item', 30)) add(lightText(e));
+    for (const item of deepAll(LAYOUT, 120)) {
+      const input = deepFind(item, 'input, textarea');
+      if (input && input.value) add(input.value);
+      const out = deepFind(
+        item,
+        '.test-id__field-value, lightning-formatted-text, lightning-formatted-name, records-formula-output',
+      );
+      if (out) add(flatText(out));
+    }
+    return [...vals].slice(0, 200);
+  };
   const capture = (el: any, action: string) => {
     const path = ancestors(el);
     let selectionName: string | null = null;
@@ -267,6 +517,9 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     const rlRel = rlLink ? /\/related\/(\w+)\/view/.exec(rlLink.getAttribute('href') || '') : null;
     const modalEl = closest(el, MODAL);
     const modalTitle = modalEl ? deepFind(modalEl, 'h2, .slds-modal__title') : null;
+    const region = regionOf(el) as { kind: string; value: string | null } | null;
+    const shown =
+      region && (region.kind === 'header' || region.kind === 'highlights') ? region.value : null;
     const data = {
       action,
       url: topUrl(),
@@ -280,7 +533,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       fieldName,
       label,
       subField,
-      value: valueOf(el),
+      value: shown ?? valueOf(el),
       button,
       relatedList: rl
         ? { title: clean(rlTitle && rlTitle.textContent), relationship: rlRel ? rlRel[1] : null }
@@ -290,6 +543,12 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       inTableRow: !item && !!closest(el, 'tr[data-row-key-value], tbody tr, [role="row"]'),
       toast: toastText(el),
       navItem: navItemOf(el),
+      region,
+      control: controlOf(el),
+      container: containerOf(el),
+      pageError: pageErrorOf(el),
+      customHost: customHostOf(path),
+      recordValues: action === 'click' ? [] : recordValuesOf(),
     };
     // Left-click recording: only record-page / list / modal buttons, never global navigation.
     const btn = button as { area: string } | null;
@@ -467,7 +726,9 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
         slot.appendChild(h);
         return;
       }
-      const start = interaction === 'assert' ? offer.current : offer.value;
+      // Variable suggestion: start from {Name} when a variable holds the value (M12a-5).
+      const suggested = offer.suggestion ? `{${offer.suggestion}}` : null;
+      const start = suggested ?? (interaction === 'assert' ? offer.current : offer.value);
       const label = interaction === 'assert' ? 'Expected value' : 'Value';
       if (offer.input === 'picklist' && offer.options.length && interaction !== 'assert') {
         input = doc.createElement('select');
@@ -499,6 +760,21 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
         const h = doc.createElement('p');
         h.className = 'hint';
         h.textContent = offer.current ? `On page now: ${offer.current}` : 'The field is empty now.';
+        slot.appendChild(h);
+      }
+      if (suggested && offer.input !== 'boolean') {
+        const h = doc.createElement('p');
+        h.className = 'hint';
+        h.textContent = `Same value as ${suggested}. `;
+        const back = doc.createElement('button');
+        back.type = 'button';
+        back.className = 'link';
+        back.textContent = 'Use the text instead';
+        back.addEventListener('click', () => {
+          if (input) input.value = offer.current;
+          h.remove();
+        });
+        h.appendChild(back);
         slot.appendChild(h);
       }
       input.addEventListener('keydown', (e: any) => {
@@ -552,17 +828,35 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       // The popover closes at once and the chip follows the step: a step still running never
       // touches the popover of the next right-click.
       hidePop();
-      showChip(
-        el,
-        asMore ? 'Opening in the Saral Recorder…' : 'Saving and running…',
-        'info',
-        false,
-      );
+      showChip(el, asMore ? 'Opening in the Saral Recorder…' : 'Running · 0.0 s', 'info', false);
+      // Running indicator (M12a-5): elapsed time and Stop while the step runs.
+      let tick: any = null;
+      if (!asMore && chipEl) {
+        const started = Date.now();
+        const label = doc.createElement('span');
+        label.textContent = 'Running · 0.0 s';
+        const stop = doc.createElement('button');
+        stop.type = 'button';
+        stop.className = 'chip-stop';
+        stop.textContent = 'Stop';
+        stop.title = 'Stop this step';
+        stop.addEventListener('click', () => {
+          stop.disabled = true;
+          if (typeof g.__saralStopStep === 'function') void g.__saralStopStep();
+        });
+        chipEl.textContent = '';
+        chipEl.append(label, ' ', stop);
+        tick = g.setInterval(() => {
+          label.textContent = `Running · ${((Date.now() - started) / 1000).toFixed(1)} s`;
+        }, 100);
+      }
       let answer: any;
       try {
         answer = await g.__saralQuickAdd(ask);
       } catch (e) {
         answer = { ok: false, message: String((e && (e as any).message) || e) };
+      } finally {
+        if (tick) g.clearInterval(tick);
       }
       if (answer)
         showChip(
@@ -622,6 +916,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       .mark.ok{background:#276a4c}.mark.fail{background:#a8352a}
       .mark.flash{animation:saralflash 1.4s ease-out}
       @keyframes saralflash{0%{transform:scale(1.8)}60%{transform:scale(1)}}
+      .chip-stop{pointer-events:auto;font:inherit;border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:0 8px;cursor:pointer}
       .chip{position:fixed;display:none;pointer-events:none;max-width:320px;font:13px system-ui,sans-serif;padding:4px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
       .chip.ok{background:#e1efe6;color:#276a4c}.chip.fail{background:#f8e3df;color:#a8352a}.chip.info{background:#e6e7f4;color:#2e3470}
       .pop{position:fixed;display:none;pointer-events:auto;width:280px;box-sizing:border-box;background:#fffdf8;border:1px solid #ddd5c5;border-radius:10px;box-shadow:0 4px 12px rgba(42,38,32,.18);font:13px system-ui,sans-serif;color:#2a2620;padding:10px}
@@ -850,6 +1145,12 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       const el = popTarget;
       hidePop();
       showChip(el, message, 'fail');
+    },
+    /** The step continues in the step card (a table row): close with a neutral hint (M12a-5). */
+    quickAddHint(message: string) {
+      const el = popTarget;
+      hidePop();
+      showChip(el, message, 'info');
     },
     /** The host handled the quick action itself (a toast check, a nav item): close with a result. */
     quickAddResult(message: string, ok: boolean) {

@@ -4,6 +4,8 @@ export interface StatusEntry {
   text: string;
   error: boolean;
   refusal?: { test: string; field?: string };
+  /** A Save & Run that took over 3 s (M12a-5). */
+  slow?: boolean;
 }
 
 export function StatusHistory({
@@ -24,6 +26,7 @@ export function StatusHistory({
         {[...entries].reverse().map((e, i) => (
           <li key={i} className={e.error ? 'error' : undefined}>
             <span className="muted">{e.at}</span>{' '}
+            {e.slow && <strong title="This step took over 3 s">Slow: </strong>}
             {e.refusal && (
               <strong>Refused{e.refusal.field ? ` (${e.refusal.field})` : ''}: </strong>
             )}

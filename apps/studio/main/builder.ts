@@ -18,6 +18,7 @@ import {
   PageContextSchema,
   UiActionStepSchema,
   UiCheckLayoutStepSchema,
+  markExpectSaveError,
   UiPageMessageStepSchema,
   UiNavigateStepSchema,
   UiPageContextStepSchema,
@@ -44,6 +45,7 @@ import {
   isQuickAction,
   parseUrl,
   quickOffer,
+  suggestVariable,
   type DraftStep,
   type NavProposal,
   type QuickAddAnswer,
@@ -79,7 +81,16 @@ export interface BuilderLike {
   doStep(
     pageStep: UiPageContextStep,
     step: Step,
-  ): Promise<{ status: string; result: { status: string; output?: unknown } }>;
+  ): Promise<{
+    status: string;
+    result: {
+      status: string;
+      output?: unknown;
+      /** Step label and Step timing (M12a-5); absent in older fakes. */
+      label?: string;
+      timing?: { waitMs: number; actionMs: number };
+    };
+  }>;
   testLocator(
     target: Target,
     page: PageContext,
@@ -113,6 +124,10 @@ export interface BuilderLike {
   offerQuickAdd?(offer: QuickAddOffer): Promise<void>;
   /** Closes a pending Quick add popover with a message (optional in fakes). */
   quickAddFailed?(message: string): Promise<void>;
+  /** Neutral hint in the page: the step continues in the step card (M12a-5). */
+  quickAddHint?(message: string): Promise<void>;
+  /** Stop the step Save & Run is running (M12a-5). */
+  stopStep?(): boolean;
   /** Closes the Quick add popover with a result (optional in fakes; M12a-3). */
   quickAddResult?(message: string, ok: boolean): Promise<void>;
   /** Recording markers for the steps of a UI Page Context (optional in fakes). */
@@ -153,6 +168,11 @@ interface Active {
   docked: boolean;
   /** Recording paused: no hover highlight, no right-click menu (M12a-2). */
   paused: boolean;
+  /**
+   * The Save click just added and run, when Salesforce refused the save: a Check Salesforce
+   * message on the error recorded next marks it Expect save error (M12a-5).
+   */
+  lastFailedSave?: string | null;
 }
 
 /** Host-side launch options: the Docked Recorder's browser bounds come from the window manager. */
@@ -180,6 +200,8 @@ const VAR_NAME = /^[A-Za-z_]\w*$/;
 const READ_LIMIT_MS = 60_000;
 /** …and for the read alone (it runs in the edit queue). */
 const READ_ONE_MS = 10_000;
+/** A Save & Run over this is flagged slow in the Status history (M12a-5). */
+const SLOW_STEP_MS = 3000;
 const RECORD_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 
 /** Hosts at most one Builder session (one Chromium window) for the open project. */
@@ -251,18 +273,35 @@ export function createBuilderHost(deps: BuilderDeps) {
       void a.session.showMarkers(pageStep, flash ?? null).catch(() => undefined);
   };
 
+  /** Step timing of a Save & Run into the Status history (M12a-5); over 3 s is flagged. */
+  const emitTiming = (r: { label?: string; timing?: { waitMs: number; actionMs: number } }) => {
+    if (!r.timing) return;
+    const { waitMs, actionMs } = r.timing;
+    deps.emit({
+      kind: 'status',
+      message: `${r.label ?? 'Step'} · wait ${waitMs} ms · action ${actionMs} ms`,
+      timing: { waitMs, actionMs, slow: waitMs + actionMs > SLOW_STEP_MS },
+    });
+  };
+
+  /** Variable suggestion (M12a-5): the session variable whose value is the draft's value. */
+  const withSuggestion = (draft: DraftStep): DraftStep => {
+    const vars = active?.session.variables?.() ?? [];
+    const name = suggestVariable(draft.value, vars);
+    return name ? { ...draft, suggestedVariable: name } : draft;
+  };
+
   /** Right-click Set value… / Assert value… / Click: the popover in the page offers the step. */
   const offerQuick = async (draft: DraftStep) => {
     const a = active;
     if (!a) return;
     const id = `q${++quickSeq}`;
-    const offer = quickOffer(draft, id);
+    const offer = quickOffer(withSuggestion(draft), id);
     if (!offer || !a.session.offerQuickAdd) {
-      // Needs the step card (unknown element, table row): open it there.
-      await a.session.quickAddFailed?.(
-        'Opened in the Saral Recorder: this element needs more options',
-      );
-      deps.emit({ kind: 'draft', draft });
+      // Needs the step card (a table row, an element with nothing stable to find it by): a
+      // neutral hint, not an error, and the step card opens.
+      await a.session.quickAddHint?.('Opened in the Saral Recorder to finish this step');
+      deps.emit({ kind: 'draft', draft: withSuggestion(draft) });
       return;
     }
     // Assert value…: what the field shows now, read like a step reads it (the type adapter).
@@ -373,14 +412,14 @@ export function createBuilderHost(deps: BuilderDeps) {
 
   /**
    * Assert value… on a toast (M12a-3): toasts close by themselves, so by Save & Run the message
-   * is gone. Adds a Page Message step (toast contains the text read at the right-click) inside the
+   * is gone. Adds a Check Salesforce message (toast contains the text read at the right-click) inside the
    * Page Context at the cursor; it counts as passed from that reading and is not run again. In a
    * test run it waits for the toast.
    */
   const assertToast = async (draft: DraftStep) => {
     const text = (draft.toast ?? '').trim();
     try {
-      const r = await edit('Add Page Message', (a, test) => {
+      const r = await edit('Add Check Salesforce message', (a, test) => {
         const step = UiPageMessageStepSchema.parse({
           id: newStepId(test),
           type: 'ui.pageMessage',
@@ -396,9 +435,60 @@ export function createBuilderHost(deps: BuilderDeps) {
         a.cursor = ins.stepId;
         return { ...ins, step, relPath: a.relPath };
       });
-      const status = `Added Page Message: toast contains "${text}" (checked now, passed)`;
+      const status = `Added Check Salesforce message: toast contains "${text}" (checked now, passed)`;
       await active?.session.quickAddResult?.('Toast check added', true);
       deps.emit({ kind: 'recorded', relPath: r.relPath, stepId: r.stepId, status });
+    } catch (err) {
+      await active?.session.quickAddResult?.((err as Error).message, false);
+      deps.emit({ kind: 'status', message: (err as Error).message, error: true });
+    }
+  };
+
+  /**
+   * Assert value… on the "We hit a snag" error dialog or a page error (M12a-5): adds a Check
+   * Salesforce message (Salesforce error contains the text read at the right-click) and runs it.
+   * Right after a Save that Salesforce refused, that Save step is marked Expect save error in the
+   * same edit (one undo entry), so the test records the failure as expected.
+   */
+  const assertPageError = async (draft: DraftStep) => {
+    const text = (draft.pageError ?? '').trim();
+    try {
+      const r = await edit('Add Check Salesforce message', (a, test) => {
+        const save = a.lastFailedSave && a.cursor === a.lastFailedSave ? a.lastFailedSave : null;
+        const base = save ? markExpectSaveError(test, save) : test;
+        const step = UiPageMessageStepSchema.parse({
+          id: newStepId(base),
+          type: 'ui.pageMessage',
+          source: 'pageError',
+          op: 'contains',
+          expected: text,
+        });
+        const ins = insertStep(base, step, {
+          selectedId: a.cursor,
+          pageContext: draft.pageContext,
+          connection: a.connection,
+        });
+        a.cursor = ins.stepId;
+        a.lastFailedSave = null;
+        return { ...ins, step, save, relPath: a.relPath };
+      });
+      const done = await need().session.doStep(r.pageStep, r.step);
+      const passed = done.result.status === 'passed';
+      emitTiming(done.result);
+      if (r.save) refreshMarkers(need(), r.pageStep, { stepId: r.save, ok: true });
+      refreshMarkers(need(), r.pageStep, { stepId: r.stepId, ok: passed });
+      const status = `${r.save ? 'Save now expects this error · ' : ''}${done.status}`;
+      await active?.session.quickAddResult?.(
+        passed ? 'Salesforce message checked' : done.status,
+        passed,
+      );
+      deps.emit({
+        kind: 'recorded',
+        relPath: r.relPath,
+        stepId: r.stepId,
+        status,
+        ...(r.save ? { expectedSaveError: r.save } : {}),
+      });
     } catch (err) {
       await active?.session.quickAddResult?.((err as Error).message, false);
       deps.emit({ kind: 'status', message: (err as Error).message, error: true });
@@ -604,11 +694,13 @@ export function createBuilderHost(deps: BuilderDeps) {
             ? void checkLayout(draft)
             : draft.toast && draft.action === 'addAssertion'
               ? void assertToast(draft)
-              : draft.navTo && (draft.action === 'clickElement' || draft.action === 'addStep')
-                ? void goToNav(draft.navTo)
-                : isQuickAction(draft.action)
-                  ? void offerQuick(draft)
-                  : deps.emit({ kind: 'draft', draft }),
+              : draft.pageError && draft.action === 'addAssertion'
+                ? void assertPageError(draft)
+                : draft.navTo && (draft.action === 'clickElement' || draft.action === 'addStep')
+                  ? void goToNav(draft.navTo)
+                  : isQuickAction(draft.action)
+                    ? void offerQuick(draft)
+                    : deps.emit({ kind: 'draft', draft: withSuggestion(draft) }),
         onQuickAdd: (req) => this.quickAdd(req),
         onNavigation: (proposal) => void onNavigation(proposal),
         onRecordedClick: (draft, saved) => void recordClick(draft, saved),
@@ -636,6 +728,7 @@ export function createBuilderHost(deps: BuilderDeps) {
         recordClicks: false,
         cursor: null,
         lastOutput: null,
+        lastFailedSave: null,
         autoNav: opts.autoNav ?? opts.docked ?? false,
         docked: opts.docked ?? false,
         paused: false,
@@ -714,6 +807,11 @@ export function createBuilderHost(deps: BuilderDeps) {
     },
 
     /** Pause / resume recording (Docked Recorder header, M12a-2). */
+    /** Stop on the running Save & Run (M12a-5): ends the step; false when none runs. */
+    stopStep(): boolean {
+      return active?.session.stopStep?.() ?? false;
+    },
+
     async setPaused(on: boolean): Promise<BuilderStateDto> {
       const a = need();
       await a.session.setRecording?.(!on);
@@ -844,6 +942,9 @@ export function createBuilderHost(deps: BuilderDeps) {
       const a = active;
       active = null;
       if (a) await a.session.close().catch(() => undefined);
+      // Every window hears it: closed from the Docked Recorder, Studio drops its docked bar and
+      // offers Continue recording again (M12a-5).
+      if (a) deps.emit({ kind: 'closed' });
     },
 
     /** Add (save) or Add & Run (save, then run through the engine in the Builder browser). */
@@ -883,11 +984,17 @@ export function createBuilderHost(deps: BuilderDeps) {
         a.cursor = r.stepId;
         mine.stepId = r.stepId;
         if (!input.run) {
+          a.lastFailedSave = null;
           refreshMarkers(a, r.pageStep);
           return { test: r.test, stepId: r.stepId, status: 'Saved', passed: null };
         }
         const done = await a.session.doStep(r.pageStep, step);
         const passed = done.result.status === 'passed';
+        emitTiming(done.result);
+        a.lastFailedSave =
+          !passed && isSaveDraft({ target: step.target, pageContext: r.pageStep.page })
+            ? r.stepId
+            : null;
         refreshMarkers(a, r.pageStep, { stepId: r.stepId, ok: passed });
         const out = done.result.output;
         a.lastOutput = { stepId: r.stepId, value: out ?? null };

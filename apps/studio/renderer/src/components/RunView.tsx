@@ -13,6 +13,7 @@ import type {
   TestResult,
 } from '../../../shared/ipc';
 import { describeStep } from './StepTree';
+import { FailureSummaryView } from './FailureSummary';
 
 type LiveStatus = 'running' | 'passed' | 'failed' | 'skipped';
 
@@ -139,7 +140,7 @@ const MARK: Record<string, string> = {
   pending: '·',
 };
 
-function Screenshot({ root, path }: { root: string; path: string }) {
+export function Screenshot({ root, path }: { root: string; path: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   return src ? (
@@ -158,7 +159,42 @@ function Screenshot({ root, path }: { root: string; path: string }) {
   );
 }
 
-function ResultNode({ r, root }: { r: StepResult; root: string }) {
+/** Locator healed (M12a-5): which Fallback locator matched, and Update locator. */
+function HealedNote({ r, root, file }: { r: StepResult; root: string; file: string }) {
+  const [done, setDone] = useState<string | null>(null);
+  const l = r.locator;
+  if (!l?.healed || l.matchedIndex === undefined) return null;
+  const index = l.matchedIndex;
+  return (
+    <div className="run-healed" role="note">
+      Locator healed: fallback {index} matched{l.matched ? ` (${l.matched})` : ''}.{' '}
+      {done ? (
+        <span className="muted">{done}</span>
+      ) : (
+        <button
+          type="button"
+          className="link"
+          title="Make the locator that matched the primary one"
+          onClick={() =>
+            window.saral.updateLocator(root, file, r.id, index).then(
+              (u) =>
+                setDone(
+                  u.updated === 'test'
+                    ? `Updated in ${u.path} (save the test to keep it)`
+                    : `Updated in ${u.path}`,
+                ),
+              (e: unknown) => setDone(String(e)),
+            )
+          }
+        >
+          Update locator
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ResultNode({ r, root, file }: { r: StepResult; root: string; file: string }) {
   return (
     <li role="treeitem" aria-selected={false} aria-label={`${r.label} ${r.status}`}>
       <span className={`run-step ${r.status}`}>
@@ -174,13 +210,14 @@ function ResultNode({ r, root }: { r: StepResult; root: string }) {
           {r.error.message}
         </div>
       )}
+      <HealedNote r={r} root={root} file={file} />
       {r.screenshots.map((p) => (
         <Screenshot key={p} root={root} path={p} />
       ))}
       {r.children.length > 0 && (
         <ul role="group">
           {r.children.map((c, i) => (
-            <ResultNode key={`${c.id}:${i}`} r={c} root={root} />
+            <ResultNode key={`${c.id}:${i}`} r={c} root={root} file={file} />
           ))}
         </ul>
       )}
@@ -262,10 +299,14 @@ function TestBlock({
         {r && <span className="muted"> · {secs(r.durationMs)}</span>}
         {running && t.row && <span className="muted"> · data row {t.row}</span>}
       </summary>
-      {r?.error && (
-        <div className="run-error" role="note">
-          {r.error.message}
-        </div>
+      {r?.failure ? (
+        <FailureSummaryView failure={r.failure} root={root} />
+      ) : (
+        r?.error && (
+          <div className="run-error" role="note">
+            {r.error.message}
+          </div>
+        )
       )}
       {r?.rows && r.rows.length > 0 && (
         <table className="run-rows" aria-label={`Data rows of ${t.file}`}>
@@ -307,7 +348,9 @@ function TestBlock({
       ))}
       <ul role="tree" aria-label={`Progress of ${t.file}`} className="run-tree">
         {r
-          ? r.steps.map((s, i) => <ResultNode key={`${s.id}:${i}`} r={s} root={root} />)
+          ? r.steps.map((s, i) => (
+              <ResultNode key={`${s.id}:${i}`} r={s} root={root} file={t.file} />
+            ))
           : (test?.steps ?? []).map((s) => <LiveNode key={s.id} step={s} t={t} paused={paused} />)}
       </ul>
     </details>
@@ -545,7 +588,7 @@ function RunTab({
       {note && <p className="muted">{note}</p>}
       {run.error && (
         <p role="alert" className="error">
-          {run.error}
+          Saral could not run the tests: {run.error}
         </p>
       )}
       <div className="run-body">

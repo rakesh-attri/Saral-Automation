@@ -478,7 +478,7 @@ describe('Builder host: toast checks and app navigation items (M12a-3)', () => {
     ...over,
   });
 
-  it('Assert value… on a toast adds a Page Message step without running it again', async () => {
+  it('Assert value… on a toast adds a Check Salesforce message without running it again', async () => {
     const root = await copy();
     const events: BuilderEvent[] = [];
     const { session, doStep } = fakeSession();
@@ -513,6 +513,96 @@ describe('Builder host: toast checks and app navigation items (M12a-3)', () => {
     expect(doStep).not.toHaveBeenCalled();
     expect(quickAddResult).toHaveBeenCalledWith('Toast check added', true);
     expect(events.find((e) => e.kind === 'draft')).toBeUndefined();
+  });
+
+  it('M12a-5: Assert value… on the error after a refused Save adds Check Salesforce message and marks the Save', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const { session, doStep } = fakeSession();
+    // The Save is refused (We hit a snag); the check of the error then passes.
+    doStep
+      .mockResolvedValueOnce({
+        status: 'Failed: Save failed: Company',
+        result: { status: 'failed' },
+      })
+      .mockResolvedValue({ status: 'Done', result: { status: 'passed' } });
+    session.quickAddResult = vi.fn(async () => undefined);
+    let opts: BuilderSessionOptions | undefined;
+    const docs = createDocumentStore({ emit: () => undefined });
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs,
+      emit: (e) => events.push(e),
+      start: async (o) => {
+        opts = o;
+        return session;
+      },
+    });
+    const rel = 'tests/lead/Snag.test.yaml';
+    await saveFile(root, rel, 'test', { id: 't_s', name: 'Snag', tags: [], steps: [] });
+    await host.launch(root, 'AdminDev', rel);
+    const save = await host.add({
+      step: {
+        id: 's_new',
+        type: 'ui.action',
+        target: { kind: 'sfButton', object: 'Lead', name: 'SaveEdit' },
+        interaction: 'click',
+      },
+      pageContext: lead,
+      wrap: false,
+      selectedId: null,
+      run: true,
+    });
+    expect(save.passed).toBe(false);
+    opts?.onDraft?.(
+      base({ pageContext: lead, pageError: 'Review the following fields Company' }),
+      null as never,
+    );
+    await vi.waitFor(() => expect(events.some((e) => e.kind === 'recorded')).toBe(true));
+    const recorded = events.find((e) => e.kind === 'recorded');
+    expect(recorded).toMatchObject({ expectedSaveError: save.stepId });
+    const test = await docs.read(root, rel);
+    const ctx = test.steps.find((s) => s.type === 'ui.pageContext') as UiPageContextStep;
+    expect(ctx.steps.map((s) => s.type)).toEqual(['ui.action', 'ui.pageMessage']);
+    expect(ctx.steps[0]).toMatchObject({ flags: { expectSaveError: true } });
+    expect(ctx.steps[1]).toMatchObject({
+      source: 'pageError',
+      op: 'contains',
+      expected: 'Review the following fields Company',
+    });
+    // The check runs now: the error dialog stays until it is closed.
+    expect(doStep).toHaveBeenCalledTimes(2);
+    // One undo entry for the check and the mark.
+    await docs.undo(root, rel);
+    const undone = await docs.read(root, rel);
+    const ctx2 = undone.steps.find((s) => s.type === 'ui.pageContext') as UiPageContextStep;
+    expect(ctx2.steps).toHaveLength(1);
+    expect(ctx2.steps[0]).toMatchObject({ flags: { expectSaveError: false } });
+  });
+
+  it('M12a-5: closing the Recorder (from the Docked Recorder too) tells every window', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const { session, close } = fakeSession();
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs: createDocumentStore({ emit: () => undefined }),
+      emit: (e) => events.push(e),
+      start: async () => session,
+    });
+    const rel = 'tests/lead/Close.test.yaml';
+    await saveFile(root, rel, 'test', { id: 't_c', name: 'Close', tags: [], steps: [] });
+    await host.launch(root, 'AdminDev', rel);
+    await host.close();
+    expect(close).toHaveBeenCalled();
+    expect(events).toContainEqual({ kind: 'closed' });
+    // Closing again: nothing runs, nothing to tell.
+    await host.close();
+    expect(events.filter((e) => e.kind === 'closed')).toHaveLength(1);
   });
 
   it('Click on the Leads navigation item records and runs Go to Leads (no page object)', async () => {

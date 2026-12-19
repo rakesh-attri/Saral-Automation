@@ -4,7 +4,15 @@ export { UiActionStepSchema as schema } from '@saral/model';
 export function describeTarget(t: Target): string {
   switch (t.kind) {
     case 'sfField':
+      if (t.area === 'header') return `${t.object} header ${t.field}`;
+      if (t.area === 'highlights') return `${t.object} highlights ${t.field}`;
       return `${t.object}.${t.field}`;
+    case 'sfPath':
+      return t.stage ? `${t.object} path stage ${t.stage}` : `${t.object} path stage`;
+    case 'smart':
+      return t.name;
+    case 'sfControl':
+      return `${t.within?.label ? `${t.within.label} ` : t.within ? `${t.within.kind} ` : ''}${t.role} "${t.name}"`;
     case 'sfButton':
     case 'sfAction':
       return `${t.object ? `${t.object} ` : ''}${t.name} button`;

@@ -91,6 +91,81 @@ describe('Docked Recorder: Run test (M12a-1)', () => {
   });
 });
 
+describe('Docked Recorder: failure summary (M12a-5)', () => {
+  let runEvent: (e: RunEventDto) => void = () => undefined;
+  beforeEach(() => {
+    localStorage.clear();
+    window.saral = bridge({
+      builderState: vi.fn(async () => state),
+      readTest: vi.fn(async () => ({ id: 't_1', name: 'New Lead', steps: [] })),
+      runStart: vi.fn(async () => ({
+        runId: 'run-9',
+        title: 't',
+        tests: [state.relPath],
+        debug: false,
+      })),
+      runScreenshot: vi.fn(async () => 'data:image/png;base64,AAAA'),
+      onRunEvent: vi.fn((cb: (e: RunEventDto) => void) => {
+        runEvent = cb;
+        return () => undefined;
+      }),
+    });
+  });
+
+  it('a failed run names the step, its error and screenshot; never a bare "Run failed"', async () => {
+    render(<RecorderApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run test' }));
+    await screen.findByText(/Running the test/);
+    act(() =>
+      runEvent({
+        runId: 'run-9',
+        kind: 'testEnd',
+        index: 0,
+        result: {
+          testId: 't_1',
+          name: 'New Lead',
+          file: null,
+          environment: null,
+          status: 'failed',
+          startedAt: '',
+          durationMs: 1,
+          steps: [],
+          variables: {},
+          outDir: '/p/results/runs/r',
+          failure: {
+            kind: 'browserClosed',
+            text: 'The browser closed while step "Click Save" was running',
+            stepId: 's_save',
+            label: 'Click Save',
+            message: 'The browser closed while step "Click Save" was running',
+            screenshot: '/p/results/runs/r/s_save.png',
+          },
+        },
+      } as unknown as RunEventDto),
+    );
+    act(() =>
+      runEvent({ runId: 'run-9', kind: 'end', summary: {}, reports: {} } as unknown as RunEventDto),
+    );
+    const alert = await screen.findByRole('alert', { name: 'Run failure' });
+    expect(alert).toHaveTextContent('The browser closed while step "Click Save" was running');
+    expect(within(alert).getByRole('button', { name: 'Show step' })).toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: 'Show screenshot' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Run failed$/)).toBeNull();
+  });
+
+  it('a run that could not start says why', async () => {
+    render(<RecorderApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run test' }));
+    await screen.findByText(/Running the test/);
+    act(() =>
+      runEvent({ runId: 'run-9', kind: 'error', message: 'Project load failed' } as RunEventDto),
+    );
+    expect(await screen.findByRole('status', { name: 'Last run' })).toHaveTextContent(
+      'Saral could not run the test: Project load failed',
+    );
+  });
+});
+
 describe('Docked Recorder: layout (M12a-2)', () => {
   let paused: ReturnType<typeof vi.fn>;
   let undock: ReturnType<typeof vi.fn>;

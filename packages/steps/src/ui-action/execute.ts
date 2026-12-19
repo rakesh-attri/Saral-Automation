@@ -15,11 +15,13 @@ import {
   type RunContext,
   type StepExecutor,
   type StepOutcome,
+  type LocatorUse,
 } from '@saral/engine';
 import {
   activeScope,
   cellText,
   fieldHandle,
+  readRegionValue,
   findFrame,
   LocatorNotFoundError,
   isPoTable,
@@ -256,6 +258,102 @@ async function clickAndAnswer(
   }
 }
 
+/**
+ * After a click (M12a-5): done as soon as the clicked element is gone (a close button, a link that
+ * navigates) or the page is Lightning idle, whichever comes first. The runner then skips its own
+ * after-wait, so a close button does not wait for background requests.
+ */
+async function settleAfterClick(page: Page, loc: Locator, leftMs: number): Promise<boolean> {
+  const cap = Math.min(leftMs, 15_000);
+  const gone = loc.waitFor({ state: 'hidden', timeout: Math.min(cap, 5000) }).then(
+    () => 'gone' as const,
+    () => 'stays' as const,
+  );
+  const idle = lightningIdle(page, { timeoutMs: cap }).then(() => 'idle' as const);
+  const first = await Promise.race([gone.then((g) => (g === 'gone' ? g : idle)), idle]);
+  return first === 'gone' || first === 'idle';
+}
+
+/** Record page regions (M12a-5): their value is read without labels (highlights, path). */
+const isRegion = (t: Target): boolean =>
+  (t.kind === 'sfField' && (t.area === 'header' || t.area === 'highlights')) ||
+  t.kind === 'sfPath' ||
+  t.kind === 'sfRelatedList';
+
+/** What a control shows: an input's value, a checkbox's state, else its text (M12a-5). */
+async function controlValue(loc: Locator): Promise<string> {
+  const kind = await loc.evaluate((e: Element) => {
+    if (e instanceof HTMLInputElement && (e.type === 'checkbox' || e.type === 'radio'))
+      return 'check';
+    if (e.getAttribute('role') === 'checkbox' || e.getAttribute('role') === 'switch')
+      return 'ariaCheck';
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return 'input';
+    if (e instanceof HTMLSelectElement) return 'select';
+    return 'text';
+  });
+  if (kind === 'check') return String(await loc.isChecked());
+  if (kind === 'ariaCheck') return String((await loc.getAttribute('aria-checked')) === 'true');
+  if (kind === 'input') return loc.inputValue();
+  if (kind === 'select')
+    return loc.evaluate((e: Element) => (e as HTMLSelectElement).selectedOptions[0]?.text ?? '');
+  return readRegionValue(loc);
+}
+
+const textOf = (t: Target, loc: Locator): Promise<string> =>
+  isRegion(t)
+    ? readRegionValue(loc)
+    : t.kind === 'sfControl' || t.kind === 'smart'
+      ? controlValue(loc)
+      : loc.innerText().then((s) => s.trim());
+
+/**
+ * Set on an element that is not a Salesforce field (a control, a Smart locator target): fills an
+ * input, ticks a checkbox, picks a combobox / select option by its label (M12a-5).
+ */
+async function setGeneric(page: Page, loc: Locator, value: string, t: number): Promise<void> {
+  const kind = await loc.evaluate((e: Element) => {
+    if (e instanceof HTMLInputElement && (e.type === 'checkbox' || e.type === 'radio'))
+      return 'check';
+    if (e instanceof HTMLSelectElement) return 'select';
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) return 'input';
+    if ((e as HTMLElement).isContentEditable) return 'input';
+    const role = e.getAttribute('role');
+    if (role === 'checkbox' || role === 'switch') return 'ariaCheck';
+    if (role === 'combobox' || e.tagName === 'BUTTON') return 'combo';
+    return 'inner';
+  });
+  const on = /^(true|yes|1|on|checked)$/i.test(value.trim());
+  switch (kind) {
+    case 'check':
+      await loc.setChecked(on, { timeout: t });
+      return;
+    case 'ariaCheck':
+      if (((await loc.getAttribute('aria-checked')) === 'true') !== on)
+        await loc.click({ timeout: t });
+      return;
+    case 'select':
+      await loc.selectOption({ label: value }, { timeout: t });
+      return;
+    case 'input':
+      await loc.fill(value, { timeout: t });
+      return;
+    case 'combo':
+      await loc.click({ timeout: t });
+      await page
+        .getByRole('option', { name: value, exact: true })
+        .filter({ visible: true })
+        .first()
+        .click({ timeout: t });
+      return;
+    case 'inner': {
+      // A component host (lightning-input): its own input.
+      const inner = loc.locator('input, textarea, select').first();
+      if ((await inner.count()) === 0) throw new Error('This element does not take a value');
+      await setGeneric(page, inner, value, t);
+    }
+  }
+}
+
 async function genericAction(
   step: UiActionStep,
   ctx: RunContext,
@@ -270,7 +368,7 @@ async function genericAction(
   switch (step.interaction) {
     case 'click': {
       const isSave =
-        step.target.kind === 'sfButton' &&
+        (step.target.kind === 'sfButton' || step.target.kind === 'sfAction') &&
         /^save(edit)?$/i.test(step.target.name) &&
         ['new', 'clone', 'edit'].includes(pc.mode ?? '');
       const base = isSave ? await saveBaseline(page) : null;
@@ -279,7 +377,23 @@ async function genericAction(
         step.target.kind === 'sfField' ? loc.locator('a[href]').filter({ visible: true }) : null;
       if (link && (await link.count()) === 1) await link.click({ timeout: t });
       else await loc.click({ timeout: t });
-      if (!isSave || !base) return {};
+      if (!isSave || !base) {
+        if (step.waits.after !== 'auto') return {};
+        return { settled: await settleAfterClick(page, loc, left()) };
+      }
+      if (step.flags.expectSaveError) {
+        // Expect save error: Salesforce must refuse the save (the error dialog, field errors).
+        const out = await waitForSaveOutcome(page, base, {
+          mode: pc.mode ?? undefined,
+          timeoutMs: left(),
+        });
+        if (out.ok)
+          throw new Error(
+            `Saved${out.recordId ? ` record ${out.recordId}` : ''}, but this step expects Salesforce to show an error`,
+          );
+        ctx.log(`save refused as expected: ${out.errors.join(' | ')}`);
+        return { output: out.errors.join(' | ') };
+      }
       const saved = await waitForSave(page, pc, left(), base);
       const id = saved.recordId;
       if (id) ctx.setVar('LastRecordId', id);
@@ -320,16 +434,17 @@ async function genericAction(
       await loc.dragTo(to.locator, { timeout: t });
       return {};
     }
+    case 'set':
+    case 'clear': {
+      const value = step.interaction === 'clear' ? '' : valueOf(step, ctx);
+      await setGeneric(page, loc, value, t);
+      return {};
+    }
     case 'read':
-      return { output: (await loc.innerText()).trim() };
+      return { output: await textOf(step.target, loc) };
     case 'assert':
       return {
-        output: await assertEventually(
-          async () => (await loc.innerText()).trim(),
-          step,
-          ctx,
-          left(),
-        ),
+        output: await assertEventually(() => textOf(step.target, loc), step, ctx, left()),
       };
     case 'readAttribute':
       if (!step.attribute) throw new Error('Read attribute needs an attribute name');
@@ -589,7 +704,9 @@ export const uiAction: StepExecutor<UiActionStep> = {
     if (step.interaction === 'rowAction') throw new Error('Row action needs a Row Scope');
     let loc: Locator;
     let handle: FieldHandle | null = null;
-    if (target.kind === 'sfField') {
+    // Which locator found the element (Run report, Update locator; M12a-5).
+    let used: LocatorUse | undefined;
+    if (target.kind === 'sfField' && !isRegion(target)) {
       const opts = { metadata: meta, actionTimeoutMs: Math.min(t, 15_000) };
       const onRecordPage = pc.kind === 'sfRecord' && (pc.mode === 'view' || pc.mode === 'edit');
       try {
@@ -609,6 +726,7 @@ export const uiAction: StepExecutor<UiActionStep> = {
         handle = await fieldHandle(target, pc, surface, { ...opts, timeoutMs: left() });
       }
       loc = handle.resolved.locator;
+      used = { strategy: handle.resolved.strategy };
       ctx.log(
         `${describeTarget(target)} → ${handle.resolved.strategy} in ${handle.resolved.scope} (${handle.adapter.kind})`,
       );
@@ -619,19 +737,35 @@ export const uiAction: StepExecutor<UiActionStep> = {
         ...(po ? { pageObjectDef: po } : {}),
       });
       loc = r.locator;
-      ctx.log(`${describeTarget(target)} → ${r.strategy} in ${r.scope}`);
+      used = {
+        strategy: r.strategy,
+        ...(r.matchedIndex !== undefined
+          ? { matchedIndex: r.matchedIndex, healed: r.matchedIndex > 0 }
+          : {}),
+        ...(r.matched ? { matched: r.matched } : {}),
+      };
+      ctx.log(
+        `${describeTarget(target)} → ${r.strategy}${r.matched ? ` ${r.matched}` : ''} in ${r.scope}`,
+      );
+      if (used.healed)
+        ctx.log(`locator healed: fallback ${r.matchedIndex} matched (${r.matched ?? ''})`);
     }
     const poEl =
       po && target.kind === 'poField' ? poItem(po, target.pageObject.element ?? '') : null;
     ctx.lastElement = loc;
+    ctx.throwIfStopped();
     if (step.waits.before === 'auto')
       await autoWait(loc, { timeoutMs: left(), pollMs: step.waits.pollMs });
+    ctx.throwIfStopped();
     if (step.options.scrollIntoView)
       await loc.scrollIntoViewIfNeeded({ timeout: t }).catch(() => undefined);
     if (step.options.highlight) await highlight(loc);
-    if (poEl && !isPoTable(poEl)) return poAction(step, ctx, page, poEl, loc, meta, left);
-    return handle
-      ? fieldAction(step, ctx, page, handle, meta, left)
-      : genericAction(step, ctx, page, loc, meta, left);
+    const outcome =
+      poEl && !isPoTable(poEl)
+        ? await poAction(step, ctx, page, poEl, loc, meta, left)
+        : handle
+          ? await fieldAction(step, ctx, page, handle, meta, left)
+          : await genericAction(step, ctx, page, loc, meta, left);
+    return used ? { ...outcome, locator: used } : outcome;
   },
 };

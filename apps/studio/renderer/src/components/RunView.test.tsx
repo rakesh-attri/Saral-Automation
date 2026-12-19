@@ -183,6 +183,61 @@ describe('Run view', () => {
   });
 });
 
+describe('Locator healed in the Run view (M12a-5)', () => {
+  it('names the fallback that matched; Update locator makes it the primary', async () => {
+    const healed: TestResult = {
+      ...result,
+      status: 'passed',
+      rows: [],
+      steps: [
+        {
+          id: 's_9',
+          type: 'ui.action',
+          label: 'Click Saral Tasks card · Add task',
+          status: 'passed',
+          startedAt: '',
+          durationMs: 400,
+          attempts: 1,
+          screenshots: [],
+          logs: [],
+          children: [],
+          locator: {
+            strategy: 'smartLocator',
+            matchedIndex: 1,
+            healed: true,
+            matched: 'role button "Add task"',
+          },
+        },
+      ],
+    };
+    Object.assign(window.saral, {
+      updateLocator: vi.fn(async () => ({ updated: 'test', path: 'tests/lead/A.test.yaml' })),
+    });
+    const r = reduceRun(newRun(info), ev({ kind: 'testEnd', index: 0, result: healed }));
+    render(
+      <RunPanel
+        root="/p"
+        runs={[r]}
+        active="run-1"
+        onActive={vi.fn()}
+        onCloseRun={vi.fn()}
+        onRerun={vi.fn()}
+        onHide={vi.fn()}
+      />,
+    );
+    const note = screen.getByText(/Locator healed: fallback 1 matched/);
+    expect(note).toHaveTextContent('role button "Add task"');
+    fireEvent.click(within(note).getByRole('button', { name: 'Update locator' }));
+    expect(window.saral.updateLocator).toHaveBeenCalledWith(
+      '/p',
+      'tests/lead/A.test.yaml',
+      's_9',
+      1,
+    );
+    expect(await screen.findByText(/Updated in tests\/lead\/A.test.yaml/)).toBeTruthy();
+  });
+});
+
 describe('Explorer filter and Run menus', () => {
   const files: ProjectFileDto[] = [
     { path: 'tests/lead/A.test.yaml', kind: 'test', hasError: false },

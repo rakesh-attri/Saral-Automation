@@ -65,7 +65,24 @@ export async function saveFile<K extends YamlKind>(
   await mkdir(dirname(abs), { recursive: true });
   const tmp = `${abs}.${process.pid}.tmp`;
   await writeFile(tmp, text, 'utf8');
-  await rename(tmp, abs);
+  await renameRetrying(tmp, abs);
+}
+
+/**
+ * Windows refuses to replace a file another process has open for a moment (a virus scanner, the
+ * search indexer, an editor reading it): retry the rename briefly before failing (M12a-5).
+ */
+export async function renameRetrying(from: string, to: string, attempts = 8): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= attempts || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw e;
+      await new Promise((r) => setTimeout(r, 50 * i));
+    }
+  }
 }
 
 export async function isProjectDir(dir: string): Promise<boolean> {

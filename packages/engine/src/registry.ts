@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { Step } from '@saral/model';
 import type { RunContext } from './context';
-import type { StepResult } from './result';
+import type { LocatorUse, StepResult } from './result';
 
 /** What an executor returns. Containers return their children's results. */
 export interface StepOutcome {
@@ -14,6 +14,13 @@ export interface StepOutcome {
   control?: 'break';
   /** The step did not run its children (If with a false condition); shown as skipped. */
   skipped?: string;
+  /** Locator that found the element (M12a-5). */
+  locator?: LocatorUse;
+  /**
+   * The step already waited for the page to settle (or its element is gone, like a close
+   * button): the runner skips the `after: auto` wait (M12a-5).
+   */
+  settled?: boolean;
 }
 
 export interface StepExecutor<S extends Step = Step> {

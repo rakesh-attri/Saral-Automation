@@ -5,22 +5,25 @@ Video: [quick-start.mp4](quick-start.mp4) (1920x1080, chapters embedded). Short 
 
 | Time | Chapter |
 | ---- | ------- |
-| 00:02 | Create a project |
-| 00:12 | Add a connection |
-| 00:30 | Test the connection |
-| 00:43 | Sync Metadata |
-| 01:00 | Find Lead fields |
-| 01:09 | New Test |
-| 01:33 | Launch the Saral Recorder |
-| 02:11 | Record Last Name |
-| 02:26 | Record Company and Status |
-| 02:50 | Add an assertion |
-| 03:18 | Add a step from the Step Library |
-| 03:30 | Move, disable and delete a step |
-| 03:44 | Save the test |
-| 03:47 | Run the test |
-| 04:52 | Open the Run report |
-| 05:09 | Done |
+| 00:02 | The Setup guide |
+| 00:07 | Create a project |
+| 00:17 | Connect to Salesforce |
+| 00:35 | Test the connection |
+| 00:48 | Sync Metadata |
+| 01:00 | Record your first test |
+| 01:07 | Launch the Saral Recorder |
+| 01:48 | Set value: Quick add |
+| 02:02 | Assert value |
+| 02:14 | Record Company and Status |
+| 02:37 | Open in Recorder: the step card |
+| 02:53 | Add a step from the Step Library |
+| 03:06 | Move and delete a step |
+| 03:15 | Save the test |
+| 03:18 | Run the test |
+| 03:29 | Run from here |
+| 03:52 | Open the Run report |
+| 04:11 | The Help menu |
+| 04:26 | Done |
 
 Rebuild: `npx playwright test -c scripts/video/playwright.config.ts`, then
 `node scripts/video/compose.mjs` (records against the Dev org; see the header of

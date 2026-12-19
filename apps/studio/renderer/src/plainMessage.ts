@@ -12,3 +12,10 @@ export function plainMessage(text: string, max = 240): string {
   const one = noStack.replace(/\s+/g, ' ').trim();
   return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
 }
+
+/** An IPC error's own message, without Electron's "Error invoking remote method …" prefix. */
+export const errText = (e: unknown): string =>
+  String((e as Error)?.message ?? e).replace(
+    /^Error invoking remote method '[^']+': (Error: )?/,
+    '',
+  );

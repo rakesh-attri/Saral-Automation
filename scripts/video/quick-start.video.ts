@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -169,24 +169,6 @@ const studioPages: { page: Page; role: string; start: number }[] = [];
 const frameDir = join(OUT, 'frames');
 /** Frames of the browser that Run test opens (its own window, beside the Recorder's). */
 const runFrameDir = join(OUT, 'frames-run');
-const RUN_DEBUG_PORT = DEBUG_PORT + 1;
-
-/** Films the browser a run opens: it gets the Debug port the Studio process has when it starts. */
-async function filmRunBrowser(): Promise<Browser | undefined> {
-  for (let i = 0; i < 120; i++) {
-    const b = await chromium
-      .connectOverCDP(`http://127.0.0.1:${RUN_DEBUG_PORT}`, { timeout: 2000 })
-      .catch(() => undefined);
-    if (b) {
-      const c = b.contexts()[0];
-      for (const pg of c?.pages() ?? []) await screencast(pg, runFrameDir).catch(() => undefined);
-      c?.on('page', (pg) => void screencast(pg, runFrameDir).catch(() => undefined));
-      return b;
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  return undefined;
-}
 /** Window sizes for the composer: Studio windows (content, DIP), the browser viewport, scale. */
 let layout: Record<string, unknown> = {};
 const setRole = (page: Page, role: string) => {
@@ -208,19 +190,22 @@ const recorder = () => rw.getByRole('complementary', { name: 'Saral Recorder' })
 const steps = () => rw.getByRole('tree', { name: 'Steps' });
 const stepActions = () => rw.getByRole('toolbar', { name: 'Step actions' });
 const scope = async () => (await activeScope(p)).locator;
-const row = (name: RegExp) => steps().getByRole('treeitem').filter({ hasText: name }).first();
+/** A step row by its own text (a Page context row's text includes its children's). */
+const row = (name: RegExp) => steps().getByText(name).first();
 
-/** Right-click → menu item in the Saral Recorder's menu, shown at human speed. */
-async function rightClick(
-  target: Locator,
-  item: 'Add to test' | 'Add assertion',
-): Promise<Locator> {
+type MenuItem = 'Set value…' | 'Assert value…' | 'Click' | 'Open in Recorder';
+
+/** Right-click → an item of the Saral Recorder's in-page menu, shown at human speed. */
+async function rightClick(target: Locator, item: MenuItem): Promise<Locator> {
   await target.scrollIntoViewIfNeeded();
   await p.waitForTimeout(500);
+  const handle = await target.elementHandle();
+  const frame = (await handle?.ownerFrame()) ?? p;
+  await handle?.dispose();
+  const ui = frame.locator('saral-recorder');
   for (let attempt = 1; ; attempt++) {
     await point(target);
     await target.click({ button: 'right' });
-    const ui = p.locator('saral-recorder');
     const entry = ui.getByRole('menuitem', { name: item, exact: true });
     const refused = ui.getByRole('alert');
     await entry.or(refused).first().waitFor({ timeout: 15_000 });
@@ -234,11 +219,46 @@ async function rightClick(
     if (attempt >= 3) throw new Error(`The Saral Recorder refused the right-click on ${item}`);
     await p.waitForTimeout(1000);
   }
+  return ui;
+}
+
+/** Set value… / Assert value… → the Quick add popover next to the field. */
+async function quickAdd(target: Locator, item: 'Set value…' | 'Assert value…') {
+  const ui = await rightClick(target, item);
+  const pop = ui.getByRole('dialog', { name: 'Quick add' });
+  await pop.getByRole('button', { name: 'Save & Run' }).waitFor({ timeout: 30_000 });
+  await p.waitForTimeout(PAUSE);
+  return { ui, pop };
+}
+
+/** Save & Run in the popover, then the ✓ result chip. */
+async function saveAndRun(ui: Locator, pop: Locator): Promise<void> {
+  await click(pop.getByRole('button', { name: 'Save & Run' }), { pause: 0 });
+  await ui
+    .getByRole('status', { name: 'Step result' })
+    .filter({ hasText: /^✓/ })
+    .waitFor({ timeout: 120_000 });
+  await p.waitForTimeout(PAUSE);
+}
+
+/** Right-click → Open in Recorder: the step card in the Saral Recorder. */
+async function openInRecorder(target: Locator): Promise<Locator> {
+  await rightClick(target, 'Open in Recorder');
   const form = recorder().getByRole('form', { name: 'New step' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await rw.waitForTimeout(PAUSE);
   return form;
 }
+
+/** Turns Auto page steps off while the walkthrough moves the browser itself. */
+const autoNav = (on: boolean) =>
+  w.evaluate(
+    (v) =>
+      (
+        window as unknown as { saral: { builderSetAutoNav(on: boolean): Promise<unknown> } }
+      ).saral.builderSetAutoNav(v),
+    on,
+  );
 
 test.beforeAll(async () => {
   await rm(OUT, { recursive: true, force: true });
@@ -321,12 +341,18 @@ test.afterAll(async () => {
 test('Quick start walkthrough', async () => {
   view('studio');
   await w.waitForTimeout(2000);
+  const guide = w.getByRole('dialog', { name: 'Setup guide' });
 
-  // 1. Project
+  // 1. Setup guide
+  chapter('The Setup guide');
+  say('On the first start, the Setup guide opens. It takes about five minutes.');
+  await expect(guide).toBeVisible({ timeout: 30_000 });
+  await w.waitForTimeout(2500);
+  await click(guide.getByRole('button', { name: 'Get started' }));
+
   chapter('Create a project');
-  say('Studio opens on the Welcome screen. Name the project and pick its folder.');
-  await w.waitForTimeout(PAUSE);
-  await type(w.getByRole('textbox', { name: 'Project name' }), 'Quick Start');
+  say('A project is a folder of plain files: tests, connections and settings. Keep it in Git.');
+  await type(guide.getByRole('textbox', { name: 'New project name' }), 'Quick Start');
   await app.evaluate(({ dialog }, d) => {
     const orig = dialog.showOpenDialog;
     dialog.showOpenDialog = (async () => {
@@ -334,86 +360,55 @@ test('Quick start walkthrough', async () => {
       return { canceled: false, filePaths: [d] };
     }) as typeof dialog.showOpenDialog;
   }, projectDir);
-  await click(w.getByRole('button', { name: 'Create…' }));
-  await expect(w.getByRole('tree', { name: 'Project explorer' })).toBeVisible({ timeout: 30_000 });
-  say('The Project explorer shows the new project. Next: Connect to Salesforce.');
-  await w.waitForTimeout(PAUSE);
+  await click(guide.getByRole('button', { name: 'Create project…' }));
+  await expect(guide.getByRole('status')).toContainText('Quick Start', { timeout: 30_000 });
+  await click(guide.getByRole('button', { name: 'Next' }));
 
-  // 2. Connection
-  chapter('Add a connection');
-  say('Open Connections and add one: type Salesforce CLI alias, alias saral-dev.');
-  await click(w.getByRole('banner').getByRole('button', { name: 'Connections' }));
-  const region = w.getByRole('region', { name: 'Connections' });
-  await click(region.getByRole('button', { name: 'Add connection' }));
-  await type(region.getByRole('textbox', { name: 'Name', exact: true }), 'SaralDev');
-  await choose(region.getByRole('combobox', { name: 'Type' }), { label: 'Salesforce CLI alias' });
-  await type(region.getByRole('textbox', { name: /CLI alias/ }), alias ?? '');
-  say('Save writes connections/SaralDev.yaml. No secret goes into the file.');
-  await click(region.getByRole('button', { name: 'Save', exact: true }));
-  await expect(w.getByRole('button', { name: 'SaralDev.yaml' })).toBeVisible({ timeout: 30_000 });
+  chapter('Connect to Salesforce');
+  say('Browser login signs in through the Salesforce CLI. Here the CLI is already logged in:');
+  await point(guide.getByRole('radio', { name: /Browser login/ }));
+  await w.waitForTimeout(PAUSE);
+  say('pick Salesforce CLI alias and the alias of the org.');
+  await click(guide.getByRole('radio', { name: /Salesforce CLI alias/ }));
+  const aliasPick = guide.getByRole('combobox', { name: 'Salesforce CLI alias' });
+  await expect(aliasPick.locator(`option[value="${alias}"]`)).toBeAttached({ timeout: 60_000 });
+  await choose(aliasPick, alias ?? '');
+  await type(guide.getByRole('textbox', { name: 'Connection name' }), 'SaralDev');
+  await click(guide.getByRole('button', { name: 'Save connection' }));
 
   chapter('Test the connection');
-  say('Test connection logs in and shows the org: Org ID, user, API version.');
-  await click(region.getByRole('button', { name: 'Test connection' }).first());
-  await expect(region.getByText('Org ID')).toBeVisible({ timeout: 90_000 });
-  await w.waitForTimeout(2500);
-
-  // 3. Metadata
-  chapter('Sync Metadata');
-  say(
-    'Metadata Explorer → Sync Metadata reads the org’s objects, fields and apps into the Metadata Cache.',
-  );
-  await click(w.getByRole('banner').getByRole('button', { name: 'Metadata Explorer' }));
-  await click(w.getByRole('button', { name: 'Sync Metadata…' }));
-  const dlg = w.getByRole('dialog', { name: 'Sync Metadata' });
-  await click(dlg.getByRole('button', { name: 'Sync' }));
-  await long(() => expect(dlg.getByRole('status')).toContainText('Done', { timeout: 300_000 }));
-  await w.waitForTimeout(PAUSE);
-  await click(dlg.getByRole('button', { name: 'Close' }));
-
-  chapter('Find Lead fields');
-  say('Search the Metadata Explorer: every match shows object, field API name and type.');
-  const search = w.getByRole('searchbox', { name: 'Search metadata' });
-  await type(search, 'Lead Status');
-  const hit = w
-    .getByRole('list', { name: 'Field matches' })
-    .getByRole('button', { name: /^Lead\.Status/ });
-  await expect(hit).toBeVisible({ timeout: 120_000 });
-  await point(hit);
-  await w.waitForTimeout(PAUSE);
-  await unpoint(w);
-  say('Steps store these semantic targets (object + field), never raw selectors.');
-  await w.waitForTimeout(2500);
-
-  // 4. New Test
-  chapter('New Test');
-  say('New Test: name, folder under tests/, connection, app and start page.');
-  await click(w.getByRole('banner').getByRole('button', { name: 'New Test' }));
-  const f = w.getByRole('form', { name: 'New test' });
-  await type(f.getByRole('textbox', { name: 'Name' }), 'New Lead');
-  await type(f.getByRole('textbox', { name: 'Folder under tests/' }), 'quickstart');
-  await click(f.getByRole('button', { name: 'New folder' }));
-  await point(f.getByRole('combobox', { name: 'Connection' }));
-  await unpoint(w);
+  say('Test connection signs in and shows the org, the user and the API version.');
   await long(() =>
-    expect(
-      f.getByRole('combobox', { name: 'App' }).locator('option', { hasText: 'Sales' }).first(),
-    ).toBeAttached({ timeout: 180_000 }),
+    expect(guide.getByLabel('Org')).toContainText('API version', { timeout: 90_000 }),
   );
-  await choose(f.getByRole('combobox', { name: 'App' }), { label: 'Sales' });
-  say('Start page Lead · New: the test opens the New Lead form in the Sales app.');
-  await choose(f.getByRole('combobox', { name: 'Start page' }), 'new');
-  await choose(f.getByRole('combobox', { name: 'Start page object' }), 'Lead');
-  const launch = f.getByRole('checkbox', { name: 'Launch Saral Recorder' });
-  await point(launch);
-  await expect(launch).toBeChecked();
-  const dock = f.getByRole('checkbox', { name: /Docked Recorder/ });
-  await point(dock);
-  if (!(await dock.isChecked())) await dock.check();
+  await w.waitForTimeout(2500);
+  await click(guide.getByRole('button', { name: 'Next' }));
+
+  chapter('Sync Metadata');
+  say('Sync Metadata copies objects, fields, layouts and apps to this computer.');
+  await long(() => expect(guide.getByText(/^Done: 5 objects/)).toBeVisible({ timeout: 300_000 }));
+  say('Steps name fields by object and API name; Studio finds them on the page when it runs.');
+  await w.waitForTimeout(2500);
+  await click(guide.getByRole('button', { name: 'Next' }));
+
+  // 2. First test
+  chapter('Record your first test');
+  say('Record your first test opens New Test, filled in: the Sales app and a new Lead.');
+  await w.waitForTimeout(PAUSE);
+  await click(guide.getByRole('button', { name: 'Record your first test' }));
+  const f = w.getByRole('form', { name: 'New test' });
+  await long(() =>
+    expect(f.getByRole('combobox', { name: 'App' })).toHaveValue(/LightningSales$/, {
+      timeout: 120_000,
+    }),
+  );
+  await point(f.getByRole('combobox', { name: 'App' }));
+  await point(f.getByRole('combobox', { name: 'Start page object' }));
   await unpoint(w);
+  await expect(f.getByRole('checkbox', { name: /Docked Recorder/ })).toBeChecked();
 
   chapter('Launch the Saral Recorder');
-  say('Create saves the test and launches the Saral Recorder, docked beside its browser.');
+  say('Create saves the test and opens the browser, with the Saral Recorder docked beside it.');
   const docked = app.waitForEvent('window', {
     predicate: (pg) => pg.url().includes('#recorder'),
     timeout: 180_000,
@@ -435,7 +430,7 @@ test('Quick start walkthrough', async () => {
   await expect(recorder().getByText(/Saral Recorder is running on/)).toBeVisible({
     timeout: 180_000,
   });
-  say('The browser logs in, opens the Sales app and New Lead. The first steps are recorded.');
+  say('The browser signs in and opens New Lead in the Sales app. The first steps are recorded.');
   await long(async () => {
     await expect
       .poll(() => p.evaluate(() => location.pathname), { timeout: 120_000 })
@@ -474,81 +469,61 @@ test('Quick start walkthrough', async () => {
   };
   await p.waitForTimeout(2500);
 
-  // 5. Record
-  chapter('Record Last Name');
+  // 3. How adding steps works (also the 30 s clip)
+  chapter('Set value: Quick add');
   mark('clip', 'start');
-  say('Right-click the Last Name field → Add to test.');
-  let form = await rightClick((await scope()).getByLabel('Last Name'), 'Add to test');
-  say(
-    'The Recorder fills its sections: Location, Element (Lead.LastName), Action, Timing, Behaviour.',
-  );
-  await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('LastName', {
-    timeout: 30_000,
-  });
-  const wrap = form.getByRole('checkbox', { name: 'Wrap in new Page Context step' });
-  if ((await wrap.isVisible()) && !(await wrap.isChecked())) {
-    await point(wrap);
-    await wrap.check();
-    await unpoint(rw);
-  }
-  say('Type the value, then Add & Run: the step is added and runs in the browser at once.');
-  await type(form.getByLabel('Value', { exact: true }), LAST_NAME);
-  await click(form.getByRole('button', { name: 'Add & Run' }), { pause: 0 });
-  await expect((await scope()).getByLabel('Last Name')).toHaveValue(LAST_NAME, { timeout: 60_000 });
-  await p.waitForTimeout(PAUSE);
+  say('Right-click a field → Set value…: a Quick add popover opens next to it.');
+  const lastName = async () => (await scope()).getByLabel('Last Name');
+  let q = await quickAdd(await lastName(), 'Set value…');
+  await type(q.pop.getByLabel('Value', { exact: true }), LAST_NAME);
+  say('Save & Run adds the step and runs it at once: the field is filled, the step gets a ✓.');
+  await saveAndRun(q.ui, q.pop);
+  await expect(await lastName()).toHaveValue(LAST_NAME, { timeout: 60_000 });
+
+  chapter('Assert value');
+  say('Right-click → Assert value…: the expected value is what the field shows now.');
+  q = await quickAdd(await lastName(), 'Assert value…');
+  await expect(q.pop.getByLabel('Expected value')).toHaveValue(LAST_NAME, { timeout: 30_000 });
+  await point(q.pop.getByLabel('Expected value'));
+  await saveAndRun(q.ui, q.pop);
+  say('Save step only adds a step; Save & Run also runs it. New steps go after the selected one.');
+  await p.waitForTimeout(2500);
   mark('clip', 'end');
 
   chapter('Record Company and Status');
-  say('Same for Company: right-click → Add to test, type the value, Add & Run.');
-  form = await rightClick((await scope()).getByLabel('Company'), 'Add to test');
-  await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('Company', {
-    timeout: 30_000,
-  });
-  await type(form.getByLabel('Value', { exact: true }), COMPANY);
-  await click(form.getByRole('button', { name: 'Add & Run' }), { pause: 0 });
-  await expect((await scope()).getByLabel('Company')).toHaveValue(COMPANY, { timeout: 60_000 });
-  await p.waitForTimeout(PAUSE);
-
-  say('Lead Status is a picklist: the value is one of its picklist values.');
+  say('Same for Company and for Lead Status, a picklist: pick one of its values.');
+  const company = async () => (await scope()).getByLabel('Company');
+  q = await quickAdd(await company(), 'Set value…');
+  await type(q.pop.getByLabel('Value', { exact: true }), COMPANY);
+  await saveAndRun(q.ui, q.pop);
   const status = async () => (await scope()).getByRole('combobox', { name: 'Lead Status' });
-  form = await rightClick(await status(), 'Add to test');
-  await expect(form.getByRole('combobox', { name: 'Field name' })).toHaveValue('Status', {
-    timeout: 30_000,
-  });
-  await type(form.getByLabel('Value', { exact: true }), STATUS);
-  await click(form.getByRole('button', { name: 'Add & Run' }), { pause: 0 });
-  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
-  await p.waitForTimeout(PAUSE);
+  q = await quickAdd(await status(), 'Set value…');
+  await choose(q.pop.getByLabel('Value', { exact: true }), STATUS);
+  await saveAndRun(q.ui, q.pop);
+  for (const f of ['LastName', 'Company', 'Status'])
+    await expect(steps()).toContainText(`Set ${f}`, { timeout: 30_000 });
 
-  chapter('Add an assertion');
-  say('Right-click Lead Status → Add assertion: the step checks the value instead of setting it.');
-  form = await rightClick(await status(), 'Add assertion');
-  await expect(form.getByRole('combobox', { name: 'Interaction' })).toHaveValue('assert');
-  await type(form.getByLabel('Expected', { exact: true }), STATUS);
-  await click(form.getByRole('button', { name: 'Add & Run' }), { pause: 0 });
-  await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 60_000 });
-  await p.waitForTimeout(PAUSE);
-
-  say('Right-click the Save button → Add to test, then Add & Run saves the Lead.');
-  form = await rightClick(
+  chapter('Open in Recorder: the step card');
+  say('Open in Recorder shows the step card: the field, the action, and Advanced options.');
+  const form = await openInRecorder(
     (await scope()).getByRole('button', { name: 'Save', exact: true }),
-    'Add to test',
   );
-  await expect(form.getByRole('combobox', { name: 'Interaction' })).toHaveValue('click', {
-    timeout: 30_000,
-  });
-  await click(form.getByRole('button', { name: 'Add & Run' }), { pause: 0 });
+  await expect(form.getByRole('radio', { name: 'Click', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+    { timeout: 30_000 },
+  );
+  await point(form.locator('details.advanced > summary'));
+  await unpoint(rw);
+  say('Save & Run clicks Save: the Lead is created.');
+  await click(form.getByRole('button', { name: 'Save & Run' }), { pause: 0 });
   await expect(recorder().getByRole('status')).toContainText(/^Done/, { timeout: 90_000 });
   await expect
     .poll(() => p.evaluate(() => location.href), { timeout: 60_000 })
     .toMatch(/\/(Lead\/)?00Q\w+\/view/);
   await p.waitForTimeout(PAUSE);
 
-  // 6. Edit the steps
-  // The last draft's form stays open after Add & Run: close it to give the step tree room.
-  const leftover = recorder().getByRole('form', { name: 'New step' });
-  if (await leftover.isVisible().catch(() => false))
-    await click(leftover.getByRole('button', { name: 'Cancel' }));
+  // 4. Edit the steps
   chapter('Add a step from the Step Library');
   say('Select a step, then Add step after opens the Step Library. Search and pick a step.');
   await click(row(/Company/));
@@ -558,57 +533,61 @@ test('Quick start walkthrough', async () => {
   await click(palette.getByRole('option', { name: /^Sleep/ }).first());
   await expect(steps()).toContainText(/Sleep/);
 
-  chapter('Move, disable and delete a step');
-  say('Alt+↓ / Alt+↑ move the selected step.');
+  chapter('Move and delete a step');
+  say('Alt+↓ / Alt+↑ move the selected step; Delete removes it. Ctrl+Z undoes.');
   await click(row(/Sleep/));
   await rw.keyboard.press('Alt+ArrowDown');
   await rw.waitForTimeout(PAUSE);
   await rw.keyboard.press('Alt+ArrowUp');
   await rw.waitForTimeout(PAUSE);
-  say('Disable keeps a step in the test but skips it when the test runs.');
-  await click(stepActions().getByRole('button', { name: 'Disable' }));
-  say('Delete removes the step.');
-  await click(row(/Sleep/));
   await click(stepActions().getByRole('button', { name: 'Delete' }));
   await expect(steps()).not.toContainText(/Sleep/);
+  await expect(steps()).toContainText('Set Company');
 
   chapter('Save the test');
-  say('Save writes the test to tests/quickstart/NewLead.test.yaml.');
+  say('Save writes the test to tests/lead/ in the project.');
   await click(stepActions().getByRole('button', { name: 'Save' }));
   await expect
     .poll(
-      () =>
-        readFile(
-          join(projectDir, 'Quick Start', 'tests', 'quickstart', 'NewLead.test.yaml'),
-          'utf8',
-        ),
-      {
-        timeout: 15_000,
+      async () => {
+        const dir = join(projectDir, 'Quick Start', 'tests', 'lead');
+        const files = await readdir(dir).catch(() => [] as string[]);
+        const texts = await Promise.all(files.map((x) => readFile(join(dir, x), 'utf8')));
+        return texts.join('\n');
       },
+      { timeout: 15_000 },
     )
     .toContain('field: Status');
 
-  // 7. Run
+  // 5. Run
   chapter('Run the test');
-  say('Run test runs the whole test, from the start page to the last step.');
-  // The run opens its own browser: give it another Debug port so it can be filmed too.
-  await app.evaluate((_e, port) => {
-    process.env['SARAL_DEBUG_PORT'] = String(port);
-  }, RUN_DEBUG_PORT);
-  await click(rw.getByRole('button', { name: 'Run test' }), { pause: 0 });
-  const filming = filmRunBrowser();
+  say('Run test runs the whole test in the Recorder’s browser, from the start page.');
   const last = rw.getByRole('status', { name: 'Last run' });
+  await click(rw.getByRole('button', { name: 'Run test' }), { pause: 0 });
   await expect(last).toHaveText(/Running/, { timeout: 60_000 });
-  const runBrowser = await filming;
-  if (runBrowser) view('run');
-  say('The run opens its own browser: Connect, the Sales app, New Lead, then every recorded step.');
-  await expect(last).toHaveText(/^Run passed/, { timeout: 300_000 });
-  await runBrowser?.close().catch(() => undefined);
-  view('docked');
+  await long(() => expect(last).toHaveText(/^Run passed/, { timeout: 300_000 }));
   say('Run passed: every step is marked with its result.');
-  await rw.waitForTimeout(3500);
+  await rw.waitForTimeout(3000);
 
-  // 8. Report
+  chapter('Run from here');
+  say('Run from here runs the selected step and the ones after it, on the page as it is.');
+  await autoNav(false);
+  try {
+    await p.goto(new URL('/lightning/o/Lead/new', p.url()).toString());
+    await expect
+      .poll(async () => (await scope()).getByLabel('Last Name').count(), { timeout: 60_000 })
+      .toBeGreaterThan(0);
+    await type((await scope()).getByLabel('Last Name').first(), LAST_NAME);
+  } finally {
+    await autoNav(true);
+  }
+  await click(row(/Company/));
+  await click(rw.getByRole('button', { name: 'Run from here' }).first(), { pause: 0 });
+  await expect(last).toHaveText(/Running/, { timeout: 60_000 });
+  await long(() => expect(last).toHaveText(/^Run passed/, { timeout: 300_000 }));
+  await rw.waitForTimeout(3000);
+
+  // 6. Report and Help
   chapter('Open the Run report');
   view('studio');
   await app.evaluate(({ BrowserWindow }) => {
@@ -642,7 +621,23 @@ test('Quick start walkthrough', async () => {
   if (await details.isVisible().catch(() => false)) await click(details);
   else await rep.mouse.wheel(0, 500);
   await rep.waitForTimeout(3000);
+  await rep.close().catch(() => undefined);
+
+  chapter('The Help menu');
+  view('studio');
+  say(
+    'Help (?) has Quick start, the Setup guide, Keyboard shortcuts, What’s new and Report a problem.',
+  );
+  await click(w.getByRole('banner').getByRole('button', { name: 'Help menu' }));
+  await click(w.getByRole('menuitem', { name: 'Quick start' }));
+  const qs = w.getByRole('dialog', { name: 'Quick start' });
+  await expect(qs).toBeVisible();
+  await w.waitForTimeout(2500);
+  await qs.locator('.help-content').evaluate((el) => el.scrollBy({ top: 900, behavior: 'smooth' }));
+  await w.waitForTimeout(2500);
+  await click(qs.getByRole('button', { name: 'Close' }));
+
   chapter('Done');
-  say('That is the Quick start: connect, sync, record, edit, run, report.');
-  await rep.waitForTimeout(3000);
+  say('That is the Quick start: set up, record, edit, run, report.');
+  await w.waitForTimeout(3000);
 });

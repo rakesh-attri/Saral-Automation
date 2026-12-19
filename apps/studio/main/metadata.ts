@@ -86,6 +86,18 @@ export function createMetadataManager(deps: MetadataDeps) {
       const project = await loadProject(root);
       startWarmUp(root, conn, e, objectsUsedBy(Object.values(project.tests)));
     },
+    /** Reads these objects now (Setup guide's Sync Metadata), progress pushed as it goes. */
+    async warm(root: string, conn: string, objects: string[]): Promise<WarmUpProgressDto> {
+      const e = await get(root, conn);
+      const done = await e.service.warmUp(objects, {
+        onProgress: (p) => {
+          e.warmUp = p;
+          deps.emit?.({ root, conn, progress: p });
+        },
+      });
+      e.warmUp = done;
+      return done;
+    },
     closeAll(): void {
       for (const p of entries.values())
         void p.then((e) => e.service.cache.close()).catch(() => undefined);

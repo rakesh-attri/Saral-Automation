@@ -58,6 +58,16 @@ Names we must not use are listed in `scripts/denylist.txt`; `pnpm brand:check` (
 | **Run from step** | `run:start` `fromStepId`, *Run from here*, `builder:checkRunFrom` | Runs the selected step and every step after it; earlier steps are skipped, except UI Connect and the containers that hold the step (M13a). In the Saral Recorder's browser (the default) it starts on the page as the user left it: the user puts the page in the right state first. Before running, the page must match the step's UI Page Context (object and mode); otherwise the Recorder warns and offers *Run whole test instead*. With *Fresh browser*, the last UI Navigate before the step runs first. A variable only skipped steps set is unset, and using it fails with a message naming the skipped step (M12a-1b). |
 | **Getting started** | `GettingStarted` | Panel on the Welcome screen with the five steps Connect → Sync Metadata → New Test → Record → Run (M13a). |
 | **Connect to Salesforce** | `ConnectPrompt` | Button shown when a project has no connection; opens *Add connection* in the Connections panel (M13a). |
+| **Setup guide** | `SetupGuide`, `onboarding:get` / `onboarding:set`, `ui-settings.json` `onboarding` | First-run wizard: Welcome → project → Connect to Salesforce → Test connection → Sync Metadata → Record your first test. *Skip setup* on every step; reopened from the Help menu (M12a-4). |
+| **Browser login** | `connection:cliLoginWeb`, `loginWeb()` in `packages/metadata/src/sfCli.ts` | Connect by signing in to Salesforce in the system browser through the Salesforce CLI (`sf org login web`); Studio saves a CLI alias connection. No app setup (M12a-4). |
+| **Use my own connected app** | Setup guide link to the OAuth Web form | The OAuth Web connection with the user's own External Client App client id (M12a-4). |
+| **Record your first test** | Setup guide last step, `NewTestDialog` `initial` | Opens the New Test dialog filled in with the Sales app and the Lead New start page (M12a-4). |
+| **Empty state** | `EmptyState` | What a panel shows when it has nothing yet (no connection, tests, metadata or runs): one sentence and one button for the next action (M12a-4). |
+| **Help menu** | `HelpMenu`, `main/menu.ts`, `help:event` | Studio toolbar menu (?) and native Help menu: *Quick start*, *Setup guide…*, *Keyboard shortcuts*, *What's new*, *Report a problem…* (M12a-4). |
+| **Quick start** | `docs/quick-start.md`, `QuickStartDialog` | The short guide from install to a first recorded and run test, including how adding steps works (M12a-4). |
+| **Keyboard shortcuts** | `renderer/src/shortcuts.ts` | List of Studio and Saral Recorder key bindings (M12a-4). |
+| **What's new** | `WhatsNewDialog`, `docs/CHANGELOG.md` | The latest CHANGELOG sections shown in Studio (M12a-4). |
+| **Report a problem** | `ReportProblemDialog`, `reportBody()` | Dialog with app version, OS and recent messages, *Copy details* and *Open GitHub issue* (prefilled; no paths, no secrets) (M12a-4). |
 
 ## Saral Recorder side panel
 

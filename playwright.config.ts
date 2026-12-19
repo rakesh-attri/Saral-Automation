@@ -12,6 +12,7 @@ const LOCAL = [
   'e2e/m3-metadata.spec.ts',
   'e2e/m12a2-recorder-layout.spec.ts',
   'e2e/m12a3-studio-layout.spec.ts',
+  'e2e/m12a4-onboarding-layout.spec.ts',
 ];
 
 export default defineConfig({

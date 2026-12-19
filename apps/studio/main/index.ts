@@ -1,13 +1,15 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
 import { KeytarSecretStore } from '@saral/metadata';
 import { launchAsUser, launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
 import { fileRecentStore } from './recent';
 import { createDocumentStore } from './documents';
+import { appMenuTemplate } from './menu';
 import {
   BUILDER_EVENT,
   DOC_EVENT,
+  HELP_EVENT,
   METADATA_PROGRESS,
   RUN_EVENT,
   type IpcChannel,
@@ -96,6 +98,8 @@ function registerIpc(): void {
       createWindow: createRecorderWindow,
     },
     recent: fileRecentStore(join(app.getPath('userData'), 'recent-projects.json')),
+    uiSettingsFile: join(app.getPath('userData'), 'ui-settings.json'),
+    openExternal: (url) => shell.openExternal(url),
     metadata: {
       secrets,
       emit: (e) => {
@@ -192,6 +196,15 @@ function createWindow(): void {
 
 void app.whenReady().then(() => {
   registerIpc();
+  // Help items go to the Studio window, which opens the same dialogs as its own Help menu.
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      appMenuTemplate(process.platform, (action) => {
+        if (studioWindow && !studioWindow.isDestroyed())
+          studioWindow.webContents.send(HELP_EVENT, action);
+      }),
+    ),
+  );
   // Unsaved edits go to .saral/drafts/ every 30 s so a crash can't lose them.
   const stopAutosave = docs.startAutosave();
   app.on('will-quit', stopAutosave);

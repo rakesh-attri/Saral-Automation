@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenDocResult, ProjectSnapshot, ReadTestResult, SaralBridge } from '../../shared/ipc';
 import { App } from './App';
@@ -240,6 +240,55 @@ describe('Studio', () => {
     expect(steps).toHaveTextContent('Page context: Lead · New (AdminDev)');
     expect(steps).toHaveTextContent('Set Status = "New"');
     expect(window.saral.docOpen).toHaveBeenCalledWith('/p', 'tests/lead/CreateLead.test.yaml');
+  });
+
+  it('Continue recording opens the test in the Saral Recorder on its start page (M12a-3)', async () => {
+    const launchBuilder = vi.fn().mockResolvedValue({
+      root: '/p',
+      connection: 'AdminDev',
+      relPath: 'tests/lead/CreateLead.test.yaml',
+      url: 'about:blank',
+      recordClicks: false,
+      autoNav: true,
+      docked: true,
+    });
+    window.saral = mockBridge({ launchBuilder });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open folder…' }));
+    const explorer = await screen.findByRole('tree', { name: 'Project explorer' });
+    fireEvent.click(within(explorer).getByRole('button', { name: 'CreateLead.test.yaml' }));
+    await screen.findByRole('tree', { name: 'Steps' });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue recording' }));
+    await waitFor(() => expect(launchBuilder).toHaveBeenCalled());
+    expect(launchBuilder).toHaveBeenCalledWith(
+      '/p',
+      'AdminDev',
+      'tests/lead/CreateLead.test.yaml',
+      expect.objectContaining({ replay: true }),
+    );
+    // The explorer's right-click menu offers it too.
+    fireEvent.contextMenu(within(explorer).getByRole('button', { name: 'CreateLead.test.yaml' }));
+    expect(screen.getByRole('menuitem', { name: 'Continue recording' })).toBeInTheDocument();
+  });
+
+  it('the toolbar keeps rarely used actions in the Project menu (M12a-3)', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open folder…' }));
+    await screen.findByRole('tree', { name: 'Project explorer' });
+    expect(screen.queryByRole('button', { name: 'Validate Project' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Project menu' }));
+    const menu = screen.getByRole('menu', { name: 'Project menu' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((m) => m.textContent),
+    ).toEqual([
+      'Proxy profiles…',
+      'Browser permissions…',
+      'Validate Project',
+      'Reload',
+      'Close project',
+    ]);
   });
 
   it('shows validation errors for an invalid test', async () => {

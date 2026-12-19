@@ -159,6 +159,25 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     return el === host ? null : el;
   };
 
+  /** Text of the toast the element is in (a success / error message that closes by itself). */
+  const toastText = (el: any): string | null => {
+    const t = closest(el, '.forceToastMessage, .slds-notify_toast');
+    if (!t) return null;
+    const msg = deepFind(t, '.toastMessage, .slds-text-heading_small') || t;
+    return clean(msg.innerText || msg.textContent) || null;
+  };
+  /** An item of the app's navigation bar (the Leads tab): its label and link. */
+  const navItemOf = (el: any): { label: string; href: string } | null => {
+    const item = closest(el, 'one-app-nav-bar-item-root, .slds-context-bar__item');
+    if (!item) return null;
+    const a = item.matches('a') ? item : deepFind(item, 'a[href]');
+    const href = a && a.getAttribute('href');
+    if (!href) return null;
+    return {
+      label: clean(a.getAttribute('title') || item.getAttribute('data-label') || a.textContent),
+      href,
+    };
+  };
   const capture = (el: any, action: string) => {
     const path = ancestors(el);
     let selectionName: string | null = null;
@@ -269,6 +288,8 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       row,
       modal: modalEl ? { title: clean(modalTitle && modalTitle.textContent) } : null,
       inTableRow: !item && !!closest(el, 'tr[data-row-key-value], tbody tr, [role="row"]'),
+      toast: toastText(el),
+      navItem: navItemOf(el),
     };
     // Left-click recording: only record-page / list / modal buttons, never global navigation.
     const btn = button as { area: string } | null;
@@ -359,14 +380,14 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     badgeTarget = null;
   };
   /** Capture badge: what was captured (`Last Name · Set`) on the right-clicked element. */
-  const showBadge = (el: any, text: string) => {
+  const showBadge = (el: any, text: string, ms = 6000) => {
     ensureUi();
     if (!badgeEl || !el) return;
     badgeTarget = el;
     badgeEl.textContent = text;
     badgeEl.style.display = 'block';
     if (badgeTimer) g.clearTimeout(badgeTimer);
-    badgeTimer = g.setTimeout(hideBadge, 6000);
+    badgeTimer = g.setTimeout(hideBadge, ms);
     place();
   };
   /** Result chip near the element (or the top right corner) for a few seconds. */
@@ -633,6 +654,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       b.textContent = m.label;
       b.title = m.tip;
       b.setAttribute('role', 'menuitem');
+      b.setAttribute('data-action', m.action);
       if (QUICK.includes(m.action)) b.setAttribute('data-quick', '');
       b.addEventListener('click', (e: any) => {
         e.stopPropagation();
@@ -659,6 +681,32 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       menu.appendChild(b);
     }
     doc.documentElement.appendChild(host);
+  };
+  /**
+   * The quick actions for what was right-clicked (M12a-3): a field or input leads with Set
+   * value…, Assert value…, Click; anything else (a nav tab, a link, a toast) with Click and
+   * Assert value…, without Set value….
+   */
+  const arrangeMenu = (t: any) => {
+    const tag = String(t.tagName || '').toLowerCase();
+    // In a record form's layout item (its label may not be readable), or a form control.
+    const isField =
+      !!fieldOf(t).item ||
+      /^(input|select|textarea)$/.test(tag) ||
+      /^lightning-(input|textarea|combobox|base-combobox|picklist|lookup)/.test(tag) ||
+      !!t.isContentEditable ||
+      (t.getAttribute && t.getAttribute('role') === 'combobox');
+    const btn = (a: string) => menu.querySelector(`[data-action="${a}"]`);
+    const hr = menu.querySelector('hr');
+    const order = isField
+      ? ['setValue', 'addAssertion', 'clickElement']
+      : ['clickElement', 'addAssertion', 'setValue'];
+    for (const a of order) if (btn(a)) menu.insertBefore(btn(a), hr);
+    if (btn('setValue')) btn('setValue').style.display = isField ? '' : 'none';
+    if (btn('addAssertion'))
+      btn('addAssertion').title = isField
+        ? 'Record a check of the value this field shows now'
+        : 'Record a check of the text this element shows now';
   };
   const deepTarget = (e: any): any => {
     for (const n of e.composedPath()) if (n && n.nodeType === 1 && n !== host) return n;
@@ -714,6 +762,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       }
       menuTarget = t;
       menuTargetField = field;
+      arrangeMenu(t);
       menu.style.display = 'block';
       menu.style.left = `${Math.max(0, Math.min(e.clientX, g.innerWidth - 180))}px`;
       menu.style.top = `${Math.max(0, Math.min(e.clientY, g.innerHeight - 250))}px`;
@@ -786,6 +835,14 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     badge(text: string) {
       showBadge(menuTargetLast, text);
     },
+    /**
+     * Test locator / Refresh locators: outlines `el` with a short label for a moment (replaces
+     * Playwright's highlight, which showed the selector and stayed on the page; M12a-3).
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- DOM node, see above
+    spot(el: any, text: string) {
+      showBadge(el, text, 2500);
+    },
     /** Quick add popover next to the element of the last quick right-click. */
     quickAdd: fillPop,
     /** The host could not offer a Quick add (unknown element, error): close it with a message. */
@@ -793,6 +850,12 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       const el = popTarget;
       hidePop();
       showChip(el, message, 'fail');
+    },
+    /** The host handled the quick action itself (a toast check, a nav item): close with a result. */
+    quickAddResult(message: string, ok: boolean) {
+      const el = popTarget;
+      hidePop();
+      showChip(el, message, ok ? 'ok' : 'fail');
     },
     mark,
     clearMarks,

@@ -424,3 +424,133 @@ describe('Builder host: Run from here page check (M12a-1b)', () => {
     expect(await h['builder:checkRunFrom'](connect)).toEqual({ ok: true });
   });
 });
+
+describe('Builder host: the Recorder browser closes (M12a-3)', () => {
+  it('stops quietly; undocking afterwards does not throw', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const { session } = fakeSession();
+    let onClose: (() => void) | undefined;
+    session.browser = {
+      context: {
+        on: (ev: string, cb: () => void) => {
+          if (ev === 'close') onClose = cb;
+        },
+      },
+    } as never;
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs: createDocumentStore({ emit: () => undefined }),
+      emit: (e) => events.push(e),
+      start: async () => session,
+    });
+    const rel = 'tests/lead/Closing.test.yaml';
+    await saveFile(root, rel, 'test', { id: 't_c', name: 'Closing', tags: [], steps: [] });
+    await host.launch(root, 'AdminDev', rel, undefined, { docked: true });
+    expect(host.setDocked(true)?.docked).toBe(true);
+    onClose?.();
+    expect(events).toContainEqual({ kind: 'closed', reason: 'browser' });
+    // The Docked Recorder window closes next and undocks: no "not running" exception.
+    expect(() => host.setDocked(false)).not.toThrow();
+    expect(host.setDocked(false)).toBeNull();
+    expect(host.state()).toBeNull();
+  });
+});
+
+describe('Builder host: toast checks and app navigation items (M12a-3)', () => {
+  const base = (over: Partial<DraftStep>): DraftStep => ({
+    action: 'addAssertion',
+    pageContext: { kind: 'sfRecord', object: 'Lead', mode: 'view', recordType: null },
+    subContext: [],
+    frame: null,
+    target: { kind: 'unknown', description: 'span' },
+    field: null,
+    picklistValues: [],
+    valueType: 'text',
+    interaction: 'assert',
+    value: null,
+    locatorCandidates: [],
+    row: null,
+    poCandidates: [],
+    poName: 'leadWasCreated',
+    ...over,
+  });
+
+  it('Assert value… on a toast adds a Page Message step without running it again', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const { session, doStep } = fakeSession();
+    const quickAddResult = vi.fn(async () => undefined);
+    session.quickAddResult = quickAddResult;
+    let opts: BuilderSessionOptions | undefined;
+    const docs = createDocumentStore({ emit: () => undefined });
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs,
+      emit: (e) => events.push(e),
+      start: async (o) => {
+        opts = o;
+        return session;
+      },
+    });
+    const rel = 'tests/lead/Toast.test.yaml';
+    await saveFile(root, rel, 'test', { id: 't_t', name: 'Toast', tags: [], steps: [] });
+    await host.launch(root, 'AdminDev', rel);
+    opts?.onDraft?.(base({ toast: 'Lead "rakesh" was created.' }), null as never);
+    await vi.waitFor(() => expect(events.some((e) => e.kind === 'recorded')).toBe(true));
+    const test = await docs.read(root, rel);
+    const ctx = test.steps.find((s) => s.type === 'ui.pageContext') as UiPageContextStep;
+    expect(ctx.steps[0]).toMatchObject({
+      type: 'ui.pageMessage',
+      source: 'toast',
+      op: 'contains',
+      expected: 'Lead "rakesh" was created.',
+    });
+    expect(doStep).not.toHaveBeenCalled();
+    expect(quickAddResult).toHaveBeenCalledWith('Toast check added', true);
+    expect(events.find((e) => e.kind === 'draft')).toBeUndefined();
+  });
+
+  it('Click on the Leads navigation item records and runs Go to Leads (no page object)', async () => {
+    const root = await copy();
+    const events: BuilderEvent[] = [];
+    const { session } = fakeSession();
+    const replay = vi.fn(async () => [{ status: 'passed' }]);
+    session.replay = replay;
+    let opts: BuilderSessionOptions | undefined;
+    const docs = createDocumentStore({ emit: () => undefined });
+    const host = createBuilderHost({
+      secrets: {} as never,
+      metadata: async () => ({}) as MetadataService,
+      profileRoot: root,
+      docs,
+      emit: (e) => events.push(e),
+      start: async (o) => {
+        opts = o;
+        return session;
+      },
+    });
+    const rel = 'tests/lead/Nav.test.yaml';
+    await saveFile(root, rel, 'test', { id: 't_n', name: 'Nav', tags: [], steps: [] });
+    await host.launch(root, 'AdminDev', rel);
+    opts?.onDraft?.(
+      base({
+        action: 'clickElement',
+        interaction: 'click',
+        navTo: { label: 'Leads', object: 'Lead' },
+      }),
+      null as never,
+    );
+    await vi.waitFor(() => expect(replay).toHaveBeenCalled());
+    const test = await docs.read(root, rel);
+    expect(test.steps.map((s) => s.type)).toEqual(['ui.connect', 'ui.navigate']);
+    expect(test.steps[1]).toMatchObject({ to: { kind: 'objectHome', object: 'Lead' } });
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: 'recorded', status: 'Recorded Go to Leads' }),
+    );
+  });
+});

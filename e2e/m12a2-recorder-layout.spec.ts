@@ -106,6 +106,28 @@ const draft = (over: Partial<DraftStep>): DraftStep => ({
   ...over,
 });
 const SET = draft({});
+/** A Lightning app navigation item opened in the step card: not a field (M12a-3 user note). */
+const PO_ELEMENT = draft({
+  action: 'addStep',
+  pageContext: { kind: 'sfHome', recordType: null },
+  subContext: [],
+  target: { kind: 'unknown', description: 'span "Leads"' },
+  field: null,
+  picklistValues: [],
+  valueType: 'text',
+  interaction: 'click',
+  value: null,
+  locatorCandidates: [],
+  poCandidates: [
+    { kind: 'text', value: 'Leads' },
+    { kind: 'css', value: 'one-app-nav-bar-item-root a[title="Leads"] span.slds-truncate' },
+    {
+      kind: 'xpath',
+      value: `//span[normalize-space()='Lead "rakesh" was created with a long text']`,
+    },
+  ],
+  poName: 'leads',
+});
 const ASSERT = draft({
   action: 'addAssertion',
   target: { kind: 'sfField', object: 'Lead', field: 'AnnualRevenue', section: null },
@@ -144,6 +166,8 @@ function stubBridge(data: { relPath: string; test: unknown; fields: unknown }) {
     metadataPicklists: async () => [],
     builderVariables: async () => ({ variables: [], lastOutput: null }),
     builderReadValue: async () => '2500000',
+    listPageObjects: async () => [],
+    builderTestPoLocators: async () => ({ counts: [2, 1, 0], errors: [null, null, null] }),
     onBuilderEvent: (cb: unknown) => {
       w['__emitBuilder'] = cb;
       return () => undefined;
@@ -305,6 +329,15 @@ for (const scale of SCALES)
       await expect(form.getByLabel('Expected', { exact: true })).toHaveValue('2500000');
       await expect(form.getByRole('button', { name: 'Use current value' })).toBeVisible();
       await shot('assert');
+
+      // Not a field (a nav item): the page-object element form fits the width (M12a-3).
+      await showDraft(p, PO_ELEMENT);
+      const po = p.getByRole('group', { name: 'New page-object element' });
+      await expect(po.getByRole('button', { name: 'Save to page object' })).toBeVisible();
+      await shot('po-element');
+      await po.locator('details.advanced > summary').click();
+      await expect(po.getByLabel('Locator 3 value')).toBeVisible();
+      expect(await p.evaluate(layoutProblems), `po locators at ${width} px`).toEqual([]);
 
       // The More menu fits in view.
       await p.getByRole('button', { name: 'More' }).click();

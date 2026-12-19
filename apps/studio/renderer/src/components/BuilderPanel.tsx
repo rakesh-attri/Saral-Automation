@@ -1,4 +1,5 @@
 import { Icon, FIELD_TYPE_ICONS, type IconName } from './ui/Icon';
+import { plainMessage } from '../plainMessage';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { LocatorCandidate } from '@saral/locators';
 import {
@@ -214,8 +215,12 @@ export function BuilderPanel({
     </header>
   ) : null;
   const statusLine = status && (
-    <p role="status" className={`recorder-status ${status.error ? 'error' : 'muted'}`}>
-      {status.text}
+    <p
+      role="status"
+      title={status.text}
+      className={`recorder-status ${status.error ? 'error' : 'muted'}`}
+    >
+      {plainMessage(status.text)}
     </p>
   );
 

@@ -7,6 +7,7 @@ import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/B
 import { TestViewer } from '../components/TestViewer';
 import { EMPTY_SELECTION, single, type TreeSelection } from '../components/StepTree';
 import { VariablesPanel } from '../components/VariablesPanel';
+import { plainMessage } from '../plainMessage';
 import { StatusHistory, type StatusEntry } from '../components/StatusHistory';
 import { newRun, reduceRun, type RunState } from '../components/RunView';
 import { Icon } from '../components/ui/Icon';
@@ -468,7 +469,7 @@ export function RecorderApp() {
               title={runText}
               className={result?.status === 'failed' || run?.state === 'error' ? 'error' : 'muted'}
             >
-              {runText}
+              {plainMessage(runText)}
             </p>
           )}
           {message && (
@@ -477,7 +478,7 @@ export function RecorderApp() {
               title={message.text}
               className={message.error ? 'error' : 'muted'}
             >
-              {message.text}
+              {plainMessage(message.text)}
             </p>
           )}
         </footer>

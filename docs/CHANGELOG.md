@@ -348,3 +348,32 @@
   - The stale value ("Open - Not Contacted") came from a race: the right-click landed while the previous Save & Run was still setting Status. *Assert value…* now waits for a running Save & Run (in the edit queue, read bounded to 10 s), then reads the value through the field's type adapter. The earlier hang was a read running against the Engine's picklist clicks.
   - A Save & Run that finished later closed whichever popover was open, by then the next field's. Save & Run now closes its own popover at once; the result chip shows "Saving and running…", then ✓ / ✗.
   - Tests: Builder host (Assert value… waits for the running Set and offers the new value); in-page (the Engine's clicks do not close the popover, a user's click does; a late answer leaves the next popover open; both fail on the previous code). e2e M13A-REC1 sets Lead Status with Quick add and, without waiting, right-clicks Status → *Assert value…*: prefilled "Working - Contacted", passes. `m13a-recorder` 7/7 in three consecutive runs.
+
+## M12a-3 — Responsive Studio, visual baselines, Recorder notes (2026-12-18)
+- **Layout at 1280×800, 1366×768 and 1920×1080 with Windows scaling 100 / 125 / 150 %**:
+  - The properties panel no longer drops halfway down the editor. Its cause: `.workspace aside { grid-area: a }` also matched the panel (an `<aside>`), so it was placed in a named grid area inside the editor. The explorer rules are now `.workspace > aside`.
+  - The step tree and the properties panel sit side by side and scroll on their own. The panel header (`UI Action · id · Edit as YAML`) stays on one line. In a narrow editor (below 34rem) the panel goes under the tree.
+  - Toolbar: in groups (Run, Record, Tools). *Continue recording* and *Record…* (a panel with the connection, *Docked*, *Launch Saral Recorder* and *Record web page*) hold the Recorder controls. The *Project menu* (⋯) holds Proxy profiles, Browser permissions, Validate Project, Reload and Close project. The window never scrolls sideways.
+  - Find Usages and Validate Project results beside an open test take at most 35 % of the editor and scroll on their own. The step tree shrinks and scrolls rather than running under them (found by Studio flow M9 Debug, now covered by the layout view `find-usages`).
+  - Explorer: one line per file, the name cut with an ellipsis and the path in the tooltip. Step toolbar buttons wrap by group. The plan editor puts each label above its control.
+- **Design tokens enforced**: new lint `scripts/no-raw-spacing.mjs` (in `pnpm lint`) rejects raw px for padding, margin, gap, font size, line height and radius (hairlines of 0–2px allowed). 114 values moved to tokens, and the new token `--saral-space-1-5` is 6px.
+- **Layout checks and visual baselines** (new `e2e/m12a3-studio-layout.spec.ts`, no org, no Electron):
+  - The built renderer runs in Chromium. Its bridge calls the real main-process handlers on a copy of the sample project, with a fixed Metadata Cache (`e2e/renderer-harness.ts`).
+  - Screens: Welcome, workspace, test editor with properties, Edit as YAML, Find Usages, Metadata Explorer, Connections, Runs, plan editor and New Test. Layout checks run for each at 3 sizes × 3 scalings × light/dark: no sideways scroll, no nested scroll areas, no clipped or overlapping controls, no ellipsis without a tooltip.
+  - Baselines: 3 sizes × light/dark at 100 %, plus 150 % on 1280×800 (`e2e/__screenshots__/*-linux.png`). They are made with `pnpm visual:update` in the Playwright 1.65.2 Docker image and compared by the new CI job `visual`. `pnpm visual` compares locally in Docker.
+  - The part 2 Docked Recorder spec gains a page-object element state.
+- **Recorder notes**:
+  - Closing the Recorder's browser and then the Docked Recorder showed "A JavaScript error occurred in the main process: The Saral Recorder is not running". Undocking after the Recorder has stopped is now a no-op. Studio says the browser was closed and points to *Continue recording*.
+  - *Continue recording* (toolbar and the explorer's right-click menu) opens an existing test in the Saral Recorder on the connection of its UI Connect step, with its first UI Navigate steps replayed.
+  - The right-click menu depends on the element: fields (anything in a record form's layout item, or a form control) lead with Set value… / Assert value… / Click; anything else (a nav tab, a link, a toast) with Click, without Set value….
+  - *Click* or *Open in Recorder* on an app navigation item (the Leads tab) records **Go to** the object's home (UI Navigate) and runs it, instead of a page-object element.
+  - *Assert value…* on a toast adds a Page Message step (toast contains the text read at the right-click), passed from that reading and not run again, since the toast has closed by then.
+  - Test locator no longer leaves Playwright's selector overlay on the page. A short label (`Found · 1 match`) outlines the element for 2.5 s.
+  - XPath candidates from text with double quotes were invalid (`"Lead \"rakesh\" was created."`). They now use `'…'` or `concat()`.
+  - Step failures in the status line are one plain line (stack frames dropped, full text in the tooltip and Status history). A page-object element that is not found lists its numbered locators with their match counts; an invalid locator says so instead of a SyntaxError dump.
+  - The page-object element form fits the Docked Recorder: name and page object up front, value type and locators under *Advanced*.
+  - *Open in Recorder* keeps its name (decided).
+- **Checks**:
+  - `pnpm lint` (brand:check, tokens, no-raw-colors, no-raw-spacing), `pnpm typecheck`, `pnpm test` (110 files, 561 tests), `pnpm test:integration` (17 files, 102 tests).
+  - Layout: `m12a2-recorder-layout` + `m12a3-studio-layout` 25/25 on Windows, and in the Playwright 1.65.2 Docker image against the 80 Linux baselines.
+  - e2e against saral-dev: `studio/flows` 19/19; `m13a-recorder` 10/10 with the new cases M12A3-NAV1 (Leads nav item → Go to Lead home), M12A3-TOAST1 (toast check) and M12A3-CLOSE1 (close the browser, then Continue recording, no error dialog); `m13a-layout` 2/2; layout-robustness 4/4 (move-field, rename-section, relabel-field, record-type).

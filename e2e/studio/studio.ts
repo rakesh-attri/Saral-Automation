@@ -53,3 +53,20 @@ export async function launchStudio(debugPort = 9333): Promise<Studio> {
     },
   };
 }
+
+/** Studio header *Project menu* (M12a-3): Proxy profiles, Validate Project, Reload, Close project. */
+export async function projectMenu(win: Page, item: string): Promise<void> {
+  await win.getByRole('banner').getByRole('button', { name: 'Project menu' }).click();
+  await win
+    .getByRole('menu', { name: 'Project menu' })
+    .getByRole('menuitem', { name: item })
+    .click();
+}
+
+/** Studio header *Record…* panel (M12a-3): connection, Docked, Launch, web page recording. */
+export async function recordPanel(win: Page) {
+  const panel = win.getByRole('dialog', { name: 'Record options' });
+  if (!(await panel.isVisible().catch(() => false)))
+    await win.getByRole('banner').getByRole('button', { name: 'Record…' }).click();
+  return panel;
+}

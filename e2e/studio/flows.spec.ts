@@ -7,7 +7,7 @@ import { MemorySecretStore, connect } from '@saral/metadata';
 import { recordViaMenu } from '@saral/recorder';
 import { saveFile } from '@saral/model/node';
 import { connectionFromEnv } from '../env';
-import { launchStudio, type Studio } from './studio';
+import { launchStudio, projectMenu, recordPanel, type Studio } from './studio';
 
 /**
  * Recon flows covered by M0–M7.5, driven through the real Studio window (Electron) against the
@@ -314,7 +314,7 @@ test('F16 Find Usages for a field and a connection', async () => {
 });
 
 test('F15 Validate Project finds no problems in the recorded project', async () => {
-  await w.getByRole('banner').getByRole('button', { name: 'Validate Project' }).click();
+  await projectMenu(w, 'Validate Project');
   const v = w.getByRole('region', { name: 'Validate Project' }).or(w.getByRole('dialog'));
   await expect(v.first()).toBeVisible();
   await expect(v.first()).toContainText(/no problems|0 problems|valid/i, { timeout: 60_000 });
@@ -337,7 +337,7 @@ test('F-data build a data-driven test: data file, Test settings, Call Test by dr
     outputs: ['LeadId'],
     steps: [],
   });
-  await w.getByRole('banner').getByRole('button', { name: 'Reload' }).click();
+  await projectMenu(w, 'Reload');
 
   // The data file opens as a table.
   await w.getByRole('button', { name: 'leads.xlsx' }).click();
@@ -473,7 +473,7 @@ test('M9 Debug: data-driven Lead test, breakpoint, variable, continue, per-row H
       { id: 's_m9done', type: 'setValues', values: [{ name: 'SavedLead', expr: '{LeadId}' }] },
     ],
   });
-  await w.getByRole('banner').getByRole('button', { name: 'Reload' }).click();
+  await projectMenu(w, 'Reload');
   await w.getByRole('button', { name: 'RunLeads.test.yaml' }).click();
   await expect(w.getByRole('heading', { name: 'Run Leads' })).toBeVisible();
   // Breakpoint on the step after the save, then Debug.
@@ -571,7 +571,7 @@ test('F01-H4 close and reopen the project from Recent projects', async () => {
     .getByRole('button', { name: 'Close Saral Recorder' })
     .click()
     .catch(() => undefined);
-  await w.getByRole('banner').getByRole('button', { name: 'Close project' }).click();
+  await projectMenu(w, 'Close project');
   const recent = w.getByRole('list', { name: 'Recent projects' });
   await expect(recent).toBeVisible();
   await recent
@@ -603,7 +603,7 @@ test('M10-PO1 record a Visualforce element as a page-object element: Test locato
       .isVisible()
       .catch(() => false))
   )
-    await w.getByRole('button', { name: 'Launch Saral Recorder' }).click();
+    await (await recordPanel(w)).getByRole('button', { name: 'Launch Saral Recorder' }).click();
   await expect(recorder().getByText(/Saral Recorder is running on/)).toBeVisible({
     timeout: 120_000,
   });
@@ -645,7 +645,8 @@ test('M10-PO1 record a Visualforce element as a page-object element: Test locato
   const po = form.getByRole('group', { name: 'New page-object element' });
   await expect(po).toBeVisible({ timeout: 30_000 });
   await expect(po.getByLabel('Page object path')).toHaveValue('pageobjects/SaralM10Page.po.yaml');
-  // Ranked candidates with their live match count; the id matches exactly one element.
+  // Ranked candidates with their live match count (under Advanced since M12a-3).
+  await po.locator('details.advanced > summary').click();
   await expect(po.getByLabel('Locator 1 value')).toHaveValue('invRef');
   // The frame may still be settling: Test locator again until the id matches one element.
   await expect(async () => {
@@ -735,7 +736,7 @@ test('M10-ROW record a Lead list view cell as a Row Scope step', async () => {
 test('M10-PO2 page-object editor: form and source, Find Usages, rename everywhere', async () => {
   await w.getByRole('button', { name: 'Close Saral Recorder' }).click();
   await expect(recorder()).toHaveCount(0, { timeout: 60_000 });
-  await w.getByRole('banner').getByRole('button', { name: 'Reload' }).click();
+  await projectMenu(w, 'Reload');
   await w.getByRole('button', { name: 'SaralM10Page.po.yaml' }).click();
   const ed = w.getByRole('region', { name: 'Page object editor' });
   await expect(ed.getByRole('group', { name: 'Element reference' })).toBeVisible();

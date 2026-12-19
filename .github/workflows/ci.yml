@@ -18,3 +18,30 @@ jobs:
       # one file at a time.
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:integration
+  # M12a-3: Studio layout checks and visual baselines (e2e/__screenshots__/*-linux.png), in the
+  # Playwright image of the pinned version: no org, no Electron (renderer + real handlers).
+  # Update baselines with `pnpm visual:update` (same image, in Docker) and review the PNG diff.
+  visual:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --ipc=host
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C apps/studio build
+      - run: >-
+          pnpm exec playwright test
+          e2e/m12a2-recorder-layout.spec.ts e2e/m12a3-studio-layout.spec.ts
+          --project=local
+      - name: Keep the diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diffs
+          path: test-results/

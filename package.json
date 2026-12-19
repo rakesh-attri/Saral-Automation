@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "pnpm --filter @saral/studio dev",
     "build": "pnpm -r build",
-    "lint": "eslint . --max-warnings 0 && prettier --check . && node scripts/brand-check.mjs && node scripts/gen-tokens.mjs --check && node scripts/no-raw-colors.mjs",
+    "lint": "eslint . --max-warnings 0 && prettier --check . && node scripts/brand-check.mjs && node scripts/gen-tokens.mjs --check && node scripts/no-raw-colors.mjs && node scripts/no-raw-spacing.mjs",
     "tokens": "node scripts/gen-tokens.mjs",
     "brand:check": "node scripts/brand-check.mjs",
     "format": "prettier --write .",
@@ -20,7 +20,9 @@
     "e2e": "playwright test",
     "e2e:install": "playwright install chromium firefox",
     "e2e:cleanup": "node scripts/e2e-cleanup.mjs",
-    "e2e:robustness": "node scripts/robustness-variants.mjs"
+    "e2e:robustness": "node scripts/robustness-variants.mjs",
+    "visual": "node scripts/visual-baselines.mjs",
+    "visual:update": "node scripts/visual-baselines.mjs --update"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

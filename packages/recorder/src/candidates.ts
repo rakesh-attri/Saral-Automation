@@ -14,6 +14,19 @@ const STABLE_ATTRS = [
 ];
 const q = (s: string) => s.replace(/["\\]/g, '\\$&');
 
+/**
+ * An XPath string literal for `s`. XPath has no escape character: text with a double quote goes
+ * in single quotes, text with both kinds is built with `concat()` (M12a-3).
+ */
+export function xpathLiteral(s: string): string {
+  if (!s.includes('"')) return `"${s}"`;
+  if (!s.includes("'")) return `'${s}'`;
+  return `concat(${s
+    .split('"')
+    .map((part) => `"${part}"`)
+    .join(`, '"', `)})`;
+}
+
 function cssFor(tag: string, attrs: Record<string, string>): string | null {
   const id = attrs['id'];
   if (id && !GENERATED_ID.test(id)) return `${tag}#${CSS_ESCAPE(id)}`;
@@ -63,11 +76,12 @@ export function poCandidates(c: RawCapture): PoLocator[] {
     const parent = c.path.slice(1).find((p) => cssFor(p.tag, p.attrs));
     if (parent) add({ kind: 'css', value: `${cssFor(parent.tag, parent.attrs) ?? ''} ${c.tag}` });
   }
-  if (id && !GENERATED_ID.test(id)) add({ kind: 'xpath', value: `//${c.tag}[@id="${q(id)}"]` });
+  if (id && !GENERATED_ID.test(id))
+    add({ kind: 'xpath', value: `//${c.tag}[@id=${xpathLiteral(id)}]` });
   else if (c.attrs['name'])
-    add({ kind: 'xpath', value: `//${c.tag}[@name="${q(c.attrs['name'])}"]` });
+    add({ kind: 'xpath', value: `//${c.tag}[@name=${xpathLiteral(c.attrs['name'])}]` });
   else if (clickable && c.text && c.text.length <= 60)
-    add({ kind: 'xpath', value: `//${c.tag}[normalize-space()="${q(c.text)}"]` });
+    add({ kind: 'xpath', value: `//${c.tag}[normalize-space()=${xpathLiteral(c.text)}]` });
   if (own && !hostEntry)
     add({ kind: 'js', value: `return root.querySelector(${JSON.stringify(own)});` });
   return out;

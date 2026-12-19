@@ -50,6 +50,8 @@ interface Props {
   /** Run view: run tests (a test, the selected tests) or a folder of tests. */
   onRun?: ((tests: string[], title: string) => void) | undefined;
   onRunFolder?: ((folder: string) => void) | undefined;
+  /** Continue recording: opens the test in the Saral Recorder on its start page (M12a-3). */
+  onContinueRecording?: ((path: string) => void) | undefined;
   /** Explorer filter: recently opened files (newest first) and favourites. */
   recent?: readonly string[] | undefined;
   favourites?: ReadonlySet<string> | undefined;
@@ -328,6 +330,18 @@ export function ProjectExplorer(props: Props) {
                 }}
               >
                 Run
+              </li>
+            )}
+            {props.onContinueRecording && menu.f.kind === 'test' && (
+              <li
+                role="menuitem"
+                title="Open this test in the Saral Recorder on its start page and add steps"
+                onClick={() => {
+                  setMenu(null);
+                  props.onContinueRecording?.(menu.f.path);
+                }}
+              >
+                Continue recording
               </li>
             )}
             {props.onRunPlan && menu.f.kind === 'plan' && (

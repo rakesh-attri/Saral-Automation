@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type Page } from '@playwright/test';
 import { saveFile } from '@saral/model/node';
 import { recordViaMenu } from '@saral/recorder';
-import { launchStudio, type Studio } from './studio/studio';
+import { launchStudio, recordPanel, type Studio } from './studio/studio';
 
 /**
  * M11 in Studio (Electron):
@@ -119,8 +119,9 @@ test('M11 Saral Recorder on a web page without a connection records a click', as
   await f.getByRole('button', { name: 'Create' }).click();
   await expect(w.getByRole('heading', { name: 'Place Order' })).toBeVisible();
 
-  await w.getByRole('textbox', { name: 'Web address to record' }).fill(siteUrl);
-  await w.getByRole('button', { name: 'Record web page' }).click();
+  const rp = await recordPanel(w);
+  await rp.getByRole('textbox', { name: 'Web address to record' }).fill(siteUrl);
+  await rp.getByRole('button', { name: 'Record web page' }).click();
   const recorder = w.getByRole('complementary', { name: 'Saral Recorder' });
   await expect(recorder.getByText(/Saral Recorder is running on/)).toBeVisible({
     timeout: 120_000,

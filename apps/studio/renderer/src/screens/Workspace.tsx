@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { plainMessage } from '../plainMessage';
 import type { DraftStep } from '@saral/recorder';
 import type {
   BrowserChoice,
@@ -30,6 +31,8 @@ import { GitPanel } from '../components/GitPanel';
 import { Icon } from '../components/ui/Icon';
 import { LogoMark } from '../components/ui/LogoMark';
 import { ThemeSwitch } from '../components/ui/ThemeSwitch';
+import { ToolbarPopover } from '../components/ui/ToolbarPopover';
+import { RecorderMenu } from '../components/recorder/RecorderMenu';
 import { ProxyDialog } from '../components/ProxyDialog';
 import { BrowserPermissionsDialog } from '../components/BrowserPermissionsDialog';
 import type { GitFileStatus, GitStatusDto } from '../../../shared/ipc';
@@ -172,6 +175,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
           setRerun(null);
           setProposals([]);
           setOffers([]);
+          if (e.reason === 'browser')
+            setMessage({
+              text: 'The Saral Recorder stopped: its browser was closed. Recorded steps are in the test; use Continue recording to go on.',
+            });
           break;
         case 'navigation':
           setProposals((ps) => [...ps, e.proposal].slice(-MAX_PROPOSALS));
@@ -328,6 +335,32 @@ export function Workspace({ project, onClose, onReload }: Props) {
     }
   };
 
+  /**
+   * Continue recording (M12a-3): the Saral Recorder on an existing test, on the connection of its
+   * UI Connect step, with its first UI Navigate steps replayed so the browser opens where the test
+   * starts. New steps go after the selected step.
+   */
+  const continueRecording = async (relPath: string) => {
+    if (builder) {
+      setMessage({ text: 'The Saral Recorder is already running: close it first.', error: true });
+      return;
+    }
+    const test = await window.saral.docOpen(project.root, relPath).catch(() => null);
+    const steps = test && test.ok ? test.state.test.steps : [];
+    // UI Connect's connection, else the first UI step that names one, else the toolbar's.
+    const named = (s: (typeof steps)[number]) =>
+      'connection' in s && typeof s.connection === 'string' ? s.connection : '';
+    const connect = steps.find((s) => s.type === 'ui.connect');
+    const conn = (connect ? named(connect) : '') || steps.map(named).find(Boolean) || launchConn;
+    if (!conn) {
+      setMessage({ text: 'Add a connection first (Connections).', error: true });
+      return;
+    }
+    const focus = selected === relPath ? selection.focus : null;
+    await launch(conn, relPath, { docked: dockedPref, autoNav: dockedPref, replay: true });
+    if (focus) void window.saral.builderSetCursor(focus).catch(() => undefined);
+  };
+
   const launch = async (conn: string, relPath: string, opts: BuilderLaunchOptions = {}) => {
     setMessage({ text: `Launching Saral Recorder on ${conn}…` });
     try {
@@ -391,6 +424,18 @@ export function Workspace({ project, onClose, onReload }: Props) {
         },
       );
   };
+  const validateProject = () => {
+    setProblems(null);
+    setValidating(true);
+    window.saral
+      .validateProject(project.root)
+      .then(setProblems)
+      .catch((e: unknown) => {
+        setValidating(false);
+        setMessage({ text: String(e), error: true });
+      });
+  };
+
   /** Find Usages: open the file, with the step selected in a test. */
   const openStep = (path: string, stepId: string | null) => {
     if (path !== selected) selectFile(path);
@@ -400,96 +445,116 @@ export function Workspace({ project, onClose, onReload }: Props) {
   return (
     <div className={`workspace${builder && !docked ? ' with-builder' : ''}`}>
       <header className="app-toolbar">
-        <LogoMark size={22} />
-        <strong>{project.name}</strong>
-        <span className="muted">{project.root}</span>
-        <span className="spacer" />
-        <button onClick={() => setNewTest(true)}>
-          <Icon name="newTest" />
-          New Test
-        </button>
-        <span className="run-target" role="group" aria-label="Run target">
-          <select
-            aria-label="Run environment"
-            value={runEnv}
-            onChange={(e) => setRunEnv(e.target.value)}
-          >
-            <option value="">Default environment</option>
-            {environments.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Run browser"
-            value={runBrowser}
-            onChange={(e) => setRunBrowser(e.target.value as BrowserChoice | '')}
-          >
-            {BROWSERS.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.label}
-              </option>
-            ))}
-          </select>
+        <span className="toolbar-brand" title={project.root}>
+          <LogoMark size={22} />
+          <strong className="truncate">{project.name}</strong>
         </span>
-        {kind === 'test' && selected && (
-          <>
-            <button className="primary" onClick={() => void startRun([selected], selected)}>
-              <Icon name="run" />
-              Run
-            </button>
-            <button onClick={() => void startRun([selected], selected, true)}>
-              <Icon name="debug" />
-              Debug
-            </button>
-          </>
-        )}
-        <button aria-pressed={showRuns} onClick={() => setShowRuns(!showRuns)}>
-          <Icon name="runs" />
-          Runs
-        </button>
-        {kind === 'test' && selected && !builder && (
-          <>
+        <span className="toolbar-group" role="group" aria-label="Run">
+          <button onClick={() => setNewTest(true)}>
+            <Icon name="newTest" />
+            New Test
+          </button>
+          <span className="run-target" role="group" aria-label="Run target">
             <select
-              aria-label="Saral Recorder connection"
-              value={launchConn}
-              onChange={(e) => setLaunchConn(e.target.value)}
+              aria-label="Run environment"
+              value={runEnv}
+              onChange={(e) => setRunEnv(e.target.value)}
             >
-              {connections.map((c) => (
-                <option key={c}>{c}</option>
+              <option value="">Default environment</option>
+              {environments.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
               ))}
             </select>
-            <button
-              disabled={!launchConn}
-              onClick={() =>
-                void launch(launchConn, selected, { docked: dockedPref, autoNav: dockedPref })
-              }
+            <select
+              aria-label="Run browser"
+              value={runBrowser}
+              onChange={(e) => setRunBrowser(e.target.value as BrowserChoice | '')}
             >
-              Launch Saral Recorder
-            </button>
-            <label className="check" title="Browser on the left, Recorder window on the right">
-              <input
-                type="checkbox"
-                checked={dockedPref}
-                onChange={(e) => setDockedPref(e.target.checked)}
-              />{' '}
-              Docked
-            </label>
-            <input
-              aria-label="Web address to record"
-              placeholder="https://… (no connection)"
-              value={webUrl}
-              onChange={(e) => setWebUrl(e.target.value)}
-            />
+              {BROWSERS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </span>
+          {kind === 'test' && selected && (
+            <>
+              <button className="primary" onClick={() => void startRun([selected], selected)}>
+                <Icon name="run" />
+                Run
+              </button>
+              <button onClick={() => void startRun([selected], selected, true)}>
+                <Icon name="debug" />
+                Debug
+              </button>
+            </>
+          )}
+          {kind === 'plan' && selected && (
+            <button onClick={() => void runPlan(selected)}>Run plan</button>
+          )}
+          <button aria-pressed={showRuns} onClick={() => setShowRuns(!showRuns)}>
+            <Icon name="runs" />
+            Runs
+          </button>
+        </span>
+        {kind === 'test' && selected && !builder && (
+          <span className="toolbar-group" role="group" aria-label="Record">
             <button
-              disabled={!/^https?:\/\/\S+/i.test(webUrl.trim())}
-              title="Saral Recorder on a web page, without a connection"
-              onClick={() => void launchWeb(webUrl.trim(), selected)}
+              title="Open this test in the Saral Recorder on its start page and add steps"
+              onClick={() => void continueRecording(selected)}
             >
-              Record web page
+              Continue recording
             </button>
-          </>
+            <ToolbarPopover label="Record options" text="Record…">
+              <label>
+                Connection
+                <select
+                  aria-label="Saral Recorder connection"
+                  value={launchConn}
+                  onChange={(e) => setLaunchConn(e.target.value)}
+                >
+                  {connections.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="check" title="Browser on the left, Recorder window on the right">
+                <input
+                  type="checkbox"
+                  checked={dockedPref}
+                  onChange={(e) => setDockedPref(e.target.checked)}
+                />{' '}
+                Docked
+              </label>
+              <button
+                disabled={!launchConn}
+                onClick={() =>
+                  void launch(launchConn, selected, { docked: dockedPref, autoNav: dockedPref })
+                }
+              >
+                Launch Saral Recorder
+              </button>
+              <hr />
+              <label>
+                Web page
+                <input
+                  aria-label="Web address to record"
+                  placeholder="https://… (no connection)"
+                  value={webUrl}
+                  onChange={(e) => setWebUrl(e.target.value)}
+                />
+              </label>
+              <button
+                disabled={!/^https?:\/\/\S+/i.test(webUrl.trim())}
+                title="Saral Recorder on a web page, without a connection"
+                onClick={() => void launchWeb(webUrl.trim(), selected)}
+              >
+                Record web page
+              </button>
+            </ToolbarPopover>
+          </span>
         )}
         {builder && !docked && (
           <button
@@ -504,32 +569,50 @@ export function Workspace({ project, onClose, onReload }: Props) {
             Dock Recorder
           </button>
         )}
-        {kind === 'plan' && selected && (
-          <button onClick={() => void runPlan(selected)}>Run plan</button>
-        )}
-        <button onClick={() => setSelected(CONNECTIONS)}>Connections</button>
-        <button onClick={() => setSelected(METADATA_EXPLORER)}>Metadata Explorer</button>
-        <button onClick={() => setSelected(GIT)}>Git</button>
-        <button onClick={() => setShowProxies(true)}>Proxy profiles</button>
-        <button onClick={() => setShowPermissions(true)}>Browser permissions</button>
-        <button
-          onClick={() => {
-            setProblems(null);
-            setValidating(true);
-            window.saral
-              .validateProject(project.root)
-              .then(setProblems)
-              .catch((e: unknown) => {
-                setValidating(false);
-                setMessage({ text: String(e), error: true });
-              });
-          }}
-        >
-          Validate Project
-        </button>
-        <button onClick={() => void reload()}>Reload</button>
-        <button onClick={() => void closeProject()}>Close project</button>
-        <ThemeSwitch />
+        <span className="spacer" />
+        <span className="toolbar-group" role="group" aria-label="Tools">
+          <button onClick={() => setSelected(CONNECTIONS)}>Connections</button>
+          <button onClick={() => setSelected(METADATA_EXPLORER)}>Metadata Explorer</button>
+          <button onClick={() => setSelected(GIT)}>Git</button>
+          <RecorderMenu
+            label="Project menu"
+            title="Proxy profiles, Browser permissions, Validate Project, Reload, Close project"
+            entries={[
+              {
+                kind: 'item',
+                label: 'Proxy profiles…',
+                title: 'Proxy profiles for browsers and API calls',
+                onSelect: () => setShowProxies(true),
+              },
+              {
+                kind: 'item',
+                label: 'Browser permissions…',
+                title: 'Notifications, location, clipboard, camera and microphone in test browsers',
+                onSelect: () => setShowPermissions(true),
+              },
+              {
+                kind: 'item',
+                label: 'Validate Project',
+                title: 'Check every project file for schema and reference problems',
+                onSelect: validateProject,
+              },
+              { kind: 'separator' },
+              {
+                kind: 'item',
+                label: 'Reload',
+                title: 'Read the project from disk again',
+                onSelect: () => void reload(),
+              },
+              {
+                kind: 'item',
+                label: 'Close project',
+                title: 'Close this project (asks about unsaved changes)',
+                onSelect: () => void closeProject(),
+              },
+            ]}
+          />
+          <ThemeSwitch />
+        </span>
       </header>
       <aside>
         <ProjectExplorer
@@ -541,6 +624,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
           onFindUsages={findFileUsages}
           onRun={(tests, title) => void startRun(tests, title)}
           onRunFolder={(f) => void runFolder(f)}
+          onContinueRecording={(p) => void continueRecording(p)}
           onRunPlan={(p) => void runPlan(p)}
           onNewPlan={() => setNewPlan('')}
           gitStatus={gitFiles}
@@ -611,9 +695,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
             {message && (
               <p
                 role={message.error ? 'alert' : 'status'}
+                title={message.text}
                 className={message.error ? 'error' : 'muted'}
               >
-                {message.text}
+                {plainMessage(message.text)}
               </p>
             )}
             {recoveredNotice && recovered.length > 0 && (

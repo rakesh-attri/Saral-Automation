@@ -494,6 +494,12 @@ export class BuilderSession {
   }
 
   /** Closes a pending Quick add popover with a message. */
+  /** Closes the Quick add popover with what the host did instead (a toast check, Go to…). */
+  async quickAddResult(message: string, ok: boolean): Promise<void> {
+    if (this.lastCaptureFrame)
+      await this.recorder.quickAddResult(this.lastCaptureFrame, message, ok);
+  }
+
   async quickAddFailed(message: string): Promise<void> {
     if (this.lastCaptureFrame) await this.recorder.quickAddFailed(this.lastCaptureFrame, message);
   }
@@ -686,12 +692,10 @@ export class BuilderSession {
         'keyboard' in surface ? (await activeScope(surface)).locator : surface.locator('body');
       const l = locators[first];
       if (l)
-        await (
-          await poLocator(scope, surface, l)
-        )
-          .first()
-          .highlight()
-          .catch(() => undefined);
+        await this.recorder.spot(
+          await poLocator(scope, surface, l),
+          `Locator ${first + 1} · 1 match`,
+        );
     }
     return { counts: r.map((x) => x.count), errors: r.map((x) => x.error ?? null) };
   }
@@ -718,7 +722,7 @@ export class BuilderSession {
           timeoutMs: 3000,
           ...(po ? { pageObject: po } : {}),
         });
-        await tb.root.highlight().catch(() => undefined);
+        await this.recorder.spot(tb.root, 'Table found');
         const n = await tb.rows().count();
         return {
           strategy: null,
@@ -731,7 +735,7 @@ export class BuilderSession {
         timeoutMs: 3000,
         ...(po ? { pageObjectDef: po } : {}),
       });
-      await r.locator.highlight().catch(() => undefined);
+      await this.recorder.spot(r.locator, 'Found · 1 match');
       return {
         strategy: r.strategy,
         count: 1,

@@ -410,6 +410,7 @@ export async function runPlan(req: PlanRunRequest): Promise<RunReport> {
     browserName: req.config.browser,
     headless: req.config.headless,
     workers: req.config.workers,
+    planEvidence: req.plan.evidence,
     ...(req.config.watchdogMs ? { watchdogMs: req.config.watchdogMs } : {}),
   };
   const last = new Map<number, TestResult>();

@@ -30,6 +30,7 @@ import {
   ElementTreeSection,
   WaitsSection,
 } from './sections/ActionSections';
+import { EffectiveEvidenceContext, useTestEvidence } from './EvidenceFields';
 import { RowScopeSection, isTableStep } from './sections/RowScope';
 import { PoElementForm, isInput } from './PoElementForm';
 import { ActionPicker } from './recorder/ActionPicker';
@@ -134,6 +135,7 @@ export function BuilderPanel({
   recording,
   header = true,
 }: Props) {
+  const evidence = useTestEvidence(builder.root, builder.relPath);
   const [step, setStep] = useState<UiActionStep | null>(() =>
     existing ? existing.step : stepFromDraft(draft),
   );
@@ -475,10 +477,12 @@ export function BuilderPanel({
                     waits={step.waits}
                     onChange={(waits) => setStep({ ...step, waits })}
                   />
-                  <OptionsSection
-                    options={step.options}
-                    onChange={(options) => setStep({ ...step, options })}
-                  />
+                  <EffectiveEvidenceContext.Provider value={evidence}>
+                    <OptionsSection
+                      options={step.options}
+                      onChange={(options) => setStep({ ...step, options })}
+                    />
+                  </EffectiveEvidenceContext.Provider>
                   {pageContext.kind === 'sfRecord' &&
                     (pageContext.mode === 'new' || pageContext.mode === 'edit') &&
                     !existing && (

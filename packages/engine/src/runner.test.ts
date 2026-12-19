@@ -75,6 +75,35 @@ async function run(
 }
 
 describe('runner', () => {
+  it('runs with the resolved Evidence: run options > test > plan > project (M12a-6)', async () => {
+    const test = TestCaseSchema.parse({
+      id: 't_ev',
+      name: 'Evidence',
+      evidence: { video: 'onFailure', screenshots: 'always' },
+      steps: [sv('s_a')],
+    });
+    const root = await mkdtemp(join(tmpdir(), 'saral-runner-'));
+    const base = {
+      registry: registry(async () => undefined).registry,
+      projectRoot: root,
+      secrets: new MemorySecretStore(),
+    };
+    const plain = await runTestCase(test, {
+      ...base,
+      planEvidence: { video: 'always', trace: 'always' },
+      projectEvidence: { trace: 'off', screenshotArea: 'fullPage' },
+    });
+    expect(plain.evidence).toEqual({
+      screenshots: { value: 'always', source: 'test' },
+      screenshotArea: { value: 'fullPage', source: 'project' },
+      video: { value: 'onFailure', source: 'test' },
+      trace: { value: 'always', source: 'plan' },
+    });
+    const run = await runTestCase(test, { ...base, evidence: { video: 'off' } });
+    expect(run.evidence?.video).toEqual({ value: 'off', source: 'run' });
+    expect(run.evidence?.trace).toEqual({ value: 'onFailure', source: 'default' });
+  });
+
   it('runs steps in order, stores outputs and variables', async () => {
     const { result } = await run(
       [sv('s_a'), sv('s_b', { options: { saveTo: 'out' } })],

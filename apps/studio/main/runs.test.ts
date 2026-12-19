@@ -255,3 +255,87 @@ describe('run host (Run view)', () => {
     await h.wait(back.runId);
   });
 });
+
+describe('run host: Evidence (M12a-6)', () => {
+  const recorder = (root: string) => ({
+    root,
+    connection: 'AdminDev',
+    browser: { context: { on: () => undefined }, page: { on: () => undefined } } as never,
+  });
+
+  it('runs with the test and project Evidence; run options win; nothing hard-coded', async () => {
+    const root = await project();
+    await saveFile(root, 'saral.project.yaml', 'project', {
+      name: 'Runs',
+      version: 1,
+      evidence: { trace: 'off', screenshots: 'never' },
+    });
+    await saveFile(root, 'tests/a/Ev.test.yaml', 'test', {
+      id: 't_ev',
+      name: 'Ev',
+      evidence: { screenshots: 'always' },
+      steps: [sv('s_e1', 'X', '1')],
+    });
+    const { h } = host();
+    const tests = ['tests/a/Ev.test.yaml'];
+    const info = await h.start(root, { ...base, tests, title: 'Ev' });
+    const ev = (await h.wait(info.runId))?.tests[0]?.evidence;
+    expect(ev?.screenshots).toEqual({ value: 'always', source: 'test' });
+    expect(ev?.trace).toEqual({ value: 'off', source: 'project' });
+    expect(ev?.video).toEqual({ value: 'off', source: 'default' });
+    const run = await h.start(root, {
+      ...base,
+      tests,
+      title: 'Ev',
+      evidence: { trace: 'always', screenshots: 'onFailure' },
+    });
+    const ev2 = (await h.wait(run.runId))?.tests[0]?.evidence;
+    expect(ev2?.trace).toEqual({ value: 'always', source: 'run' });
+    expect(ev2?.screenshots).toEqual({ value: 'onFailure', source: 'run' });
+  });
+
+  it("Run test from the Recorder: no trace in the Recorder's browser; video opens a fresh one", async () => {
+    const root = await project();
+    const { h } = host({ recorderBrowser: () => recorder(root) });
+    const tests = ['tests/a/Pass.test.yaml'];
+    const inRec = await h.start(root, { ...base, tests, title: 'Pass', inRecorder: true });
+    expect(inRec.inRecorder).toBe('AdminDev');
+    const ev = (await h.wait(inRec.runId))?.tests[0]?.evidence;
+    expect(ev?.trace).toEqual({ value: 'off', source: 'run' });
+    expect(ev?.video).toEqual({ value: 'off', source: 'run' });
+
+    const withVideo = await h.start(root, {
+      ...base,
+      tests,
+      title: 'Pass',
+      inRecorder: true,
+      evidence: { video: 'onFailure' },
+    });
+    expect(withVideo.inRecorder).toBeUndefined();
+    expect(withVideo.freshForVideo).toBe(true);
+    // Debug stays in the Recorder's browser (video off there).
+    const debug = await h.start(root, {
+      ...base,
+      tests,
+      title: 'Pass',
+      debug: true,
+      evidence: { video: 'always' },
+    });
+    expect(debug.inRecorder).toBe('AdminDev');
+    await h.wait(debug.runId);
+  });
+
+  it('video and Open folder only reach files under results/', async () => {
+    const root = await project();
+    const { h, opened } = host({ mediaUrl: (p) => `saral-media://v/${p.length}` });
+    const info = await h.start(root, { ...base, tests: ['tests/a/Pass.test.yaml'], title: 'P' });
+    const report = await h.wait(info.runId);
+    const dir = report?.outDir ?? '';
+    expect(await h.openFolder(root, dir)).toBe(dir);
+    expect(opened).toContain(dir);
+    expect(await h.openFolder(root, join(dir, 'run.json'))).toBe(dir);
+    await expect(h.openFolder(root, join(root, 'tests'))).rejects.toThrow(/results/);
+    await expect(h.video(root, join(dir, 'run.json'))).rejects.toThrow('Not a video');
+    await expect(h.video(root, join(root, 'x.webm'))).rejects.toThrow(/results/);
+  });
+});

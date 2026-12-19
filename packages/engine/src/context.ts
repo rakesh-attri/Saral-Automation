@@ -61,6 +61,10 @@ export interface RunSettings {
   trace?: 'off' | 'onFailure' | 'always';
   /** Video of the browser: kept for failed tests, every test, or never (default). */
   video?: 'off' | 'onFailure' | 'always';
+  /** Screenshots of steps whose screenshot setting is `inherit` (default `onFailure`). */
+  screenshots?: 'never' | 'onFailure' | 'always' | 'beforeAfter';
+  /** Screenshot area of steps that set none (default `viewport`). */
+  screenshotArea?: 'viewport' | 'fullPage' | 'element';
   /** Session reuse: saved browser sessions per connection. */
   sessions?: SessionStore;
   /** Browser options, proxy, remote grid. */

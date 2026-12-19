@@ -465,3 +465,29 @@
   - e2e against saral-dev: `m12a5-auto-locators` 6/6, `m13a-recorder` 10/10, `m13a-layout` 2/2, `studio/flows` 19/19, `fixtures/robustness` 1/1.
   - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).
   - `pnpm visual` 25/25 after `pnpm visual:update`: the test editor's Element section has *Shows on* (4 baselines).
+
+## M12a-6 — Evidence settings, Recorder Finish, explorer Git badges (2026-12-19)
+
+- **Evidence** (`evidence: { screenshots, screenshotArea, video, trace }`, new `EvidenceSchema` / `resolveEvidence` in `packages/model`) on a test, a plan and `saral.project.yaml`. The nearest setting wins: run options, then the step's Behaviour (screenshots only), test, plan, project; defaults screenshots on failure, visible window, video off, trace on failure. Every test result carries `evidence` (each value and where it came from).
+- **Step screenshot Inherit**: `options.screenshot` gains `inherit`, the default for new steps. Steps saved before held the old default `onFailure` in every file; they are read as Inherit (`migrateLegacyStep`), so test, plan and project Evidence apply to existing tests.
+- **Engine and CLI**: `RunOptions.trace` / `video` replaced by `evidence` (run options) and `planEvidence`; the project's Evidence is read by `runTest`. `saral run --trace / --video / --screenshots` set run options. *Changed default*: the CLI now keeps a trace for failed tests (it was off).
+- **Studio**:
+  - *Test settings → Evidence*, *Plan editor → Evidence*, *Project menu → Evidence…*: four selects whose Inherit option shows the inherited value and its source ("On failure · from project").
+  - *Run options* in the Run target: Screenshots on failure, Video, Trace (Use settings / On / Off) for this session's runs. The Docked Recorder's More menu has *Video* for Run test.
+  - Step *Behaviour* offers Inherit and shows "Effective: Always (from test)".
+  - `runs.ts` hard-codes nothing: single-test runs, plan runs and Run test from the Recorder use the resolved Evidence. The Recorder's browser never records trace or video; Run test with video on runs in a fresh browser and the Run view says so.
+  - *Run view*: the failure screenshot shows at once, videos play inline (`saral-media:` protocol serving only video files handed out by the run host), traces get *Open trace folder* with the `npx playwright show-trace` hint, and an Evidence line per test.
+  - *Run history*: the Reports column has *Open report*, *Open folder* and separate HTML · JUnit · JSON · CSV chips.
+- **HTML report**: failure screenshot at the top of each failed test, an embedded video player per video, trace link with the trace viewer hint, Evidence line.
+- **Saral Recorder Finish**: saves the test, stops recording, closes the Recorder browser and window, back to Studio (`builder:finish`). Closing the Recorder any other way (title bar, *Close Saral Recorder*, the panel in Studio) with unsaved changes asks Save / Discard / Cancel (`builder:confirmClose`).
+- **Explorer**: tests show without `.test.yaml` (kept in the accessible name and tooltip); Git status is a small coloured badge (N new, M, A, D, R, ! conflict) with a tooltip, in the explorer and the Git panel.
+- **Terms** (GLOSSARY): Evidence, Inherit, Run options, Finish; Video and Trace on failure now name `evidence.*`.
+- **Tests**:
+  - Unit: Evidence schema, precedence and the `onFailure` → Inherit migration; Engine per-test Evidence (run options > test > plan > project) and plan Evidence through `runPlan`; run host (no hard-coded values, Recorder trace/video off, video → fresh browser, `run:video` / Open folder limited to `results/`); Docked Recorder close question (Cancel keeps it open, Finish does not ask); report evidence; Evidence fields, project dialog, Run options, step Behaviour Inherit, explorer name and Git badge, report chips, Recorder Finish / Close / Video.
+  - e2e against saral-dev, new `e2e/m12a6-evidence.spec.ts`: M12A6-TEST (video and screenshots on failure set in Test settings → failing test → video plays and the failure screenshot shows in the Run view; the HTML report embeds both), M12A6-PLAN (project video off, plan video always → the plan wins), M12A6-FINISH (Close with unsaved changes asks, Cancel keeps the Recorder; Finish saves and closes).
+  - Visual: new views `test-settings-evidence`, `evidence-dialog`, `run-options`; baselines refreshed (Run options in the header, test names without `.test.yaml`, Finish in the Recorder header).
+- **Checks**:
+  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (122 files, 645 tests), `pnpm test:integration` (22 files, 124 tests).
+  - e2e against saral-dev: `m12a6-evidence` 3/3, `studio/flows` 19/19, `m11-studio` 2/2, `m9-runner` 2/2; `m12a5-auto-locators`, `m13a-recorder`, `m13a-layout` 18/18 when run on their own (3 failed only while three Docker visual runs shared the machine: "Navigate to app" timed out at 30 s).
+  - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).
+  - `pnpm visual` 31/31 after `pnpm visual:update`.

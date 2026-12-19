@@ -38,6 +38,13 @@ import { ToolbarPopover } from '../components/ui/ToolbarPopover';
 import { RecorderMenu } from '../components/recorder/RecorderMenu';
 import { ProxyDialog } from '../components/ProxyDialog';
 import { BrowserPermissionsDialog } from '../components/BrowserPermissionsDialog';
+import { EvidenceDialog } from '../components/EvidenceFields';
+import {
+  RunOptionsFields,
+  togglesEvidence,
+  togglesSet,
+  type RunToggles,
+} from '../components/RunOptions';
 import type { GitFileStatus, GitStatusDto, HelpAction } from '../../../shared/ipc';
 
 interface Props {
@@ -130,6 +137,9 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
   const [showRuns, setShowRuns] = useState(false);
   const [environments, setEnvironments] = useState<string[]>([]);
   const [runEnv, setRunEnv] = useStored<string>(`saral.runEnv.${project.root}`, '');
+  // Run options (this session's runs only): Screenshots on failure, Video, Trace.
+  const [runToggles, setRunToggles] = useState<RunToggles>({});
+  const [showEvidence, setShowEvidence] = useState(false);
   const [runBrowser, setRunBrowser] = useStored<BrowserChoice | ''>(
     `saral.runBrowser.${project.root}`,
     '',
@@ -276,6 +286,7 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
           debug,
           breakpoints: bps,
           pauseOnFailure: false,
+          evidence: togglesEvidence(runToggles),
         }),
       );
     } catch (e) {
@@ -290,6 +301,7 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
           plan,
           environment: runEnv || null,
           ...(runBrowser ? { browser: runBrowser } : {}),
+          evidence: togglesEvidence(runToggles),
         }),
       );
     } catch (e) {
@@ -498,6 +510,14 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
                 </option>
               ))}
             </select>
+            <ToolbarPopover
+              label="Run options"
+              text={
+                togglesSet(runToggles) ? `Run options (${togglesSet(runToggles)})` : 'Run options'
+              }
+            >
+              <RunOptionsFields value={runToggles} onChange={setRunToggles} />
+            </ToolbarPopover>
           </span>
           {kind === 'test' && selected && (
             <>
@@ -596,7 +616,7 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
           <button onClick={() => setSelected(GIT)}>Git</button>
           <RecorderMenu
             label="Project menu"
-            title="Proxy profiles, Browser permissions, Validate Project, Reload, Close project"
+            title="Proxy profiles, Browser permissions, Evidence, Validate Project, Reload, Close project"
             entries={[
               {
                 kind: 'item',
@@ -609,6 +629,12 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
                 label: 'Browser permissions…',
                 title: 'Notifications, location, clipboard, camera and microphone in test browsers',
                 onSelect: () => setShowPermissions(true),
+              },
+              {
+                kind: 'item',
+                label: 'Evidence…',
+                title: 'Screenshots, video and trace for every test of the project',
+                onSelect: () => setShowEvidence(true),
               },
               {
                 kind: 'item',
@@ -925,6 +951,9 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
                 onClose={() => setShowPermissions(false)}
               />
             )}
+            {showEvidence && (
+              <EvidenceDialog root={project.root} onClose={() => setShowEvidence(false)} />
+            )}
             {usages && (
               <UsageList
                 title={usages.title}
@@ -1047,13 +1076,17 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
             </>
           }
           onClose={() =>
-            void window.saral.closeBuilder().then(() => {
-              setBuilder(null);
-              setDraft(null);
-              setRerun(null);
-              setProposals([]);
-              setOffers([]);
-            })
+            void window.saral
+              .confirmCloseRecorder()
+              .then((ok) => (ok ? window.saral.closeBuilder().then(() => true) : false))
+              .then((closed) => {
+                if (!closed) return;
+                setBuilder(null);
+                setDraft(null);
+                setRerun(null);
+                setProposals([]);
+                setOffers([]);
+              })
           }
         />
       )}

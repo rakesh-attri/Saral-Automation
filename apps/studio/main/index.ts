@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from 'electron';
+import { pathToFileURL } from 'node:url';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from 'electron';
 import { KeytarSecretStore } from '@saral/metadata';
 import { launchAsUser, launchLoggedIn, type LoggedInBrowser } from '@saral/engine';
 import { createHandlers } from './handlers';
@@ -14,6 +16,22 @@ import {
   RUN_EVENT,
   type IpcChannel,
 } from '../shared/ipc';
+
+/**
+ * Run videos for the renderer (M12a-6): `saral-media://v/<token>` serves only files the run host
+ * handed out (videos under a project's results/), never an arbitrary path.
+ */
+const MEDIA_SCHEME = 'saral-media';
+const media = new Map<string, string>();
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } },
+]);
+function mediaUrl(absPath: string): string {
+  for (const [token, p] of media) if (p === absPath) return `${MEDIA_SCHEME}://v/${token}`;
+  const token = randomBytes(12).toString('hex');
+  media.set(token, absPath);
+  return `${MEDIA_SCHEME}://v/${token}`;
+}
 
 /** One browser per connection profile: a persistent profile dir can only be open once. */
 const browsers = new Map<string, LoggedInBrowser>();
@@ -83,6 +101,19 @@ function registerIpc(): void {
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     docs,
+    askUnsaved: (relPath) => {
+      const win = BrowserWindow.getFocusedWindow() ?? studioWindow;
+      const opts = {
+        type: 'warning' as const,
+        buttons: ['Save', 'Discard', 'Cancel'],
+        defaultId: 0,
+        cancelId: 2,
+        message: `Save changes to ${relPath}?`,
+        detail: 'The Saral Recorder is closing.',
+      };
+      const choice = win ? dialog.showMessageBoxSync(win, opts) : dialog.showMessageBoxSync(opts);
+      return choice === 0 ? 'save' : choice === 1 ? 'discard' : 'cancel';
+    },
     focusStudio: () => {
       if (!studioWindow || studioWindow.isDestroyed()) return;
       if (studioWindow.isMinimized()) studioWindow.restore();
@@ -120,6 +151,7 @@ function registerIpc(): void {
         const err = await shell.openPath(p);
         if (err) throw new Error(err);
       },
+      mediaUrl,
     },
     connections: {
       secrets,
@@ -195,6 +227,11 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  protocol.handle(MEDIA_SCHEME, (req) => {
+    const path = media.get(new URL(req.url).pathname.replace(/^\//, ''));
+    if (!path) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(path).href, { headers: req.headers });
+  });
   registerIpc();
   // Help items go to the Studio window, which opens the same dialogs as its own Help menu.
   Menu.setApplicationMenu(

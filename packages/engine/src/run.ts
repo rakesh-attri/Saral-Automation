@@ -8,7 +8,11 @@ import {
 } from '@saral/metadata';
 import {
   applyOverride,
+  evidenceValues,
+  resolveEvidence,
   type BrowserName,
+  type Evidence,
+  type ResolvedEvidence,
   type Connection,
   type ConnectionOverride,
   type TestCase,
@@ -81,10 +85,15 @@ export interface RunOptions {
   pool?: SessionPool;
   /** Stop and debug control (Studio Run view). */
   control?: RunControl;
-  /** Playwright trace per test: default `off`. */
-  trace?: 'off' | 'onFailure' | 'always';
-  /** Video per test: default `off`. */
-  video?: 'off' | 'onFailure' | 'always';
+  /**
+   * Run options Evidence (this run only): wins over the test's, plan's and project's Evidence.
+   * Unset fields inherit; defaults: screenshots on failure, video off, trace on failure.
+   */
+  evidence?: Evidence;
+  /** The plan's Evidence (plan runs). */
+  planEvidence?: Evidence | undefined;
+  /** The project's Evidence (default: read from `saral.project.yaml` by `runTest`). */
+  projectEvidence?: Evidence | undefined;
   /** Session reuse: saved browser sessions (default: on, in `.saral/sessions`); `false` = off. */
   sessions?: SessionStore | false;
   /** Run and folder scopes shared with the other tests of the run. */
@@ -98,6 +107,16 @@ export interface RunOptions {
 }
 
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+
+/** The Evidence a test runs with: run options > test > plan > project > defaults. */
+export function testEvidence(test: TestCase, opts: RunOptions): ResolvedEvidence {
+  return resolveEvidence({
+    run: opts.evidence,
+    test: test.evidence,
+    plan: opts.planEvidence,
+    project: opts.projectEvidence,
+  });
+}
 
 /** Runs an already-loaded test case. */
 export async function runTestCase(
@@ -116,6 +135,8 @@ export async function runTestCase(
 ): Promise<TestResult> {
   const outDir = opts.outDir ?? join(opts.projectRoot, 'results', `${stamp()}-${test.id}`);
   await mkdir(outDir, { recursive: true });
+  const evidence = testEvidence(test, opts);
+  const ev = evidenceValues(evidence);
   const settings: RunSettings = {
     autoRetries: opts.autoRetries ?? 0,
     retryDelayMs: opts.retryDelayMs ?? 1000,
@@ -125,8 +146,10 @@ export async function runTestCase(
     actionTimeoutMs: opts.actionTimeoutMs ?? 30_000,
     ...(opts.onError ? { onError: opts.onError } : {}),
     ...(opts.userDataDir ? { userDataDir: opts.userDataDir } : {}),
-    trace: opts.trace ?? 'off',
-    video: opts.video ?? 'off',
+    trace: ev.trace,
+    video: ev.video,
+    screenshots: ev.screenshots,
+    screenshotArea: ev.screenshotArea,
     ...(opts.launch ? { launch: opts.launch } : {}),
   };
   const secrets = opts.secrets ?? defaultSecretStore();
@@ -205,6 +228,7 @@ export async function runTestCase(
     recordIds: [...ctx.recordIds],
     ...(traces.length ? { traces } : {}),
     ...(videos.length ? { videos } : {}),
+    evidence,
     ...(stopped ? { stopped: true } : {}),
   };
   const failure = failureSummary(result);
@@ -384,7 +408,8 @@ export async function runDataDriven(
     if (shared && !opts.pool && !opts.keepBrowserOpen) await shared.close(!opts.openMetadata);
   }
   const anyFailed = rowResults.some((r) => r.status === 'failed');
-  const videos = await keepVideos(outDir, opts.video ?? 'off', anyFailed);
+  const evidence = testEvidence(test, opts);
+  const videos = await keepVideos(outDir, evidence.video.value, anyFailed);
   const result: TestResult = {
     testId: test.id,
     name: test.name,
@@ -399,6 +424,7 @@ export async function runDataDriven(
     browser: opts.browserName ?? browserFromEnv() ?? opts.projectBrowser ?? 'chromium',
     recordIds: [...new Set(rowRecordIds)],
     ...(videos.length ? { videos } : {}),
+    evidence,
     ...(opts.control?.stopped ? { stopped: true } : {}),
     rows: rowResults,
     ...(rows.length === 0 && !shard
@@ -447,6 +473,7 @@ export async function runTest(
     connectionOverrides: env?.overrides ?? {},
     browserHeadless: project.browser.headless,
     projectBrowser: project.browser.name,
+    projectEvidence: opts.projectEvidence ?? project.evidence,
     variables,
     ...(Object.keys(skippedVariables).length ? { skippedVariables } : {}),
   });

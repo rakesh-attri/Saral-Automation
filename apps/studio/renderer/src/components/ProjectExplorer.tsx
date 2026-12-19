@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { FileKind } from '@saral/model';
 import type { GitFileStatus, ProjectFileDto } from '../../../shared/ipc';
-import { GIT_STATUS_LABEL } from './GitPanel';
+import { GIT_STATUS_CLASS, GIT_STATUS_LABEL, GIT_STATUS_SHORT } from './GitPanel';
 import { endExternalDrag, startTestDrag } from '../fieldDrag';
 
 const GROUPS: { label: string; kinds: FileKind[]; prefix: string }[] = [
@@ -68,6 +68,8 @@ interface Props {
   onNewPlan?: (() => void) | undefined;
 }
 
+const TEST_EXT = '.test.yaml';
+
 function FileRow({
   f,
   selected,
@@ -83,6 +85,10 @@ function FileRow({
   showPath = false,
 }: { f: ProjectFileDto; showPath?: boolean } & Omit<Props, 'files'>) {
   const name = f.path.split('/').pop() ?? f.path;
+  // Tests show without `.test.yaml` (M12a-6); screen readers and the tooltip keep the full name.
+  const ext = f.kind === 'test' && name.endsWith(TEST_EXT) ? TEST_EXT : '';
+  const shown = ext ? name.slice(0, -ext.length) : name;
+  const git = gitStatus?.get(f.path);
   return (
     <li role="treeitem" aria-selected={selected === f.path || (picked?.has(f.path) ?? false)}>
       <button
@@ -104,7 +110,14 @@ function FileRow({
             : undefined
         }
       >
-        {showPath ? f.path : name}
+        {showPath ? (
+          f.path
+        ) : (
+          <>
+            {shown}
+            {ext && <span className="file-ext">{ext}</span>}
+          </>
+        )}
         {dirty?.has(f.path) && (
           <span className="dirty" aria-label="unsaved changes">
             {' '}
@@ -116,13 +129,13 @@ function FileRow({
             ↺
           </span>
         )}
-        {gitStatus?.get(f.path) && (
+        {git && (
           <span
-            className={`git-badge git-${gitStatus.get(f.path) === '?' ? 'u' : gitStatus.get(f.path)}`}
-            aria-label={`git ${GIT_STATUS_LABEL[gitStatus.get(f.path) ?? ''] ?? ''}`}
-            title={`git: ${GIT_STATUS_LABEL[gitStatus.get(f.path) ?? ''] ?? ''}`}
+            className={`git-badge git-${GIT_STATUS_CLASS[git] ?? 'm'}`}
+            aria-label={`git ${GIT_STATUS_LABEL[git] ?? ''}`}
+            title={`Git: ${GIT_STATUS_LABEL[git] ?? git}`}
           >
-            {gitStatus.get(f.path)}
+            {GIT_STATUS_SHORT[git] ?? git}
           </span>
         )}
         {f.hasError && (

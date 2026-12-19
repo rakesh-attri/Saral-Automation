@@ -225,7 +225,7 @@ describe('Docked Recorder geometry and split', () => {
     const win: DockWindow = {
       getBounds: () => bounds,
       setBounds: (r) => (bounds = r),
-      on: (ev, cb) => (handlers[ev] = cb),
+      on: (ev, cb) => (handlers[ev] = () => cb({ preventDefault: () => undefined })),
       close: () => {
         destroyed = true;
         handlers['closed']?.();
@@ -257,6 +257,52 @@ describe('Docked Recorder geometry and split', () => {
     dock.close();
     expect(onClosed).toHaveBeenCalled();
     expect(dock.isOpen()).toBe(false);
+  });
+
+  it('asks before the user closes it; Cancel keeps it open; close() does not ask (M12a-6)', async () => {
+    const root = await copy();
+    const handlers: Record<string, (e: { preventDefault(): void }) => void> = {};
+    let destroyed = false;
+    let closes = 0;
+    const win: DockWindow = {
+      getBounds: () => ({ x: 0, y: 0, width: 400, height: 400 }),
+      setBounds: () => undefined,
+      on: (ev, cb) => (handlers[ev] = cb),
+      close: () => {
+        closes++;
+        let prevented = false;
+        handlers['close']?.({ preventDefault: () => (prevented = true) });
+        if (prevented) return;
+        destroyed = true;
+      },
+      focus: () => undefined,
+      isDestroyed: () => destroyed,
+    };
+    let answer = false;
+    const confirmClose = vi.fn(async () => answer);
+    const dock = createRecorderDock({
+      workArea: () => work,
+      createWindow: () => win,
+      settingsFile: join(root, 'ui-settings.json'),
+      onBrowserBounds: () => undefined,
+      onClosed: () => undefined,
+      confirmClose,
+    });
+    await dock.open();
+    win.close(); // the title-bar X: Cancel
+    await vi.waitFor(() => expect(confirmClose).toHaveBeenCalledTimes(1));
+    expect(destroyed).toBe(false);
+    answer = true;
+    win.close(); // Save or Discard: closes
+    await vi.waitFor(() => expect(destroyed).toBe(true));
+    expect(closes).toBe(3);
+
+    destroyed = false;
+    confirmClose.mockClear();
+    await dock.open();
+    dock.close(); // Finish / the browser went away: no question
+    expect(destroyed).toBe(true);
+    expect(confirmClose).not.toHaveBeenCalled();
   });
 });
 

@@ -300,7 +300,11 @@ export const WaitsSchema = z.strictObject({
 });
 export type Waits = z.infer<typeof WaitsSchema>;
 export const StepOptionsSchema = z.strictObject({
-  screenshot: z.enum(['never', 'onFailure', 'always', 'beforeAfter']).default('onFailure'),
+  /** `inherit` (default): the test's, plan's or project's Evidence screenshots setting. */
+  screenshot: z
+    .enum(['inherit', 'never', 'onFailure', 'always', 'beforeAfter'])
+    .meta({ title: 'Screenshot' })
+    .default('inherit'),
   /** Screenshot area: the visible window (default), the whole page, or the step's element. */
   screenshotArea: z
     .enum(['viewport', 'fullPage', 'element'])

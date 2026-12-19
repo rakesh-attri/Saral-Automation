@@ -1,5 +1,6 @@
 export const PACKAGE_NAME = '@saral/model';
 export * from './schemas/common';
+export * from './schemas/evidence';
 export * from './schemas/project';
 export * from './schemas/environment';
 export * from './schemas/connection';

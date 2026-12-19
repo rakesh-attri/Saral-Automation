@@ -62,6 +62,9 @@ ul.steps{list-style:none;padding-left:18px;margin:4px 0}ul.steps li{margin:2px 0
 .shots img{max-width:320px;border:1px solid var(--saral-border);margin:4px 4px 0 0}
 .muted{color:var(--saral-text-muted)}code{font-family:var(--saral-font-mono)}
 .healed{background:var(--saral-warning-soft);border-radius:4px;padding:0 6px;font-size:12px}
+.evidence{margin:6px 0}.evidence video{display:block;width:100%;max-width:640px;border:1px solid var(--saral-border);border-radius:6px;margin:4px 0}
+.failure-shot img{max-width:640px;border:2px solid var(--saral-danger);border-radius:4px;display:block;margin:4px 0}
+.hint{font-size:12px}
 `;
 
 /** Logo mark, inline so the report stays one file. */
@@ -121,17 +124,51 @@ function testHtml(t: TestResult, base: string, refusals: number): string {
   const ids = t.recordIds?.length
     ? `<p>Record ids: ${t.recordIds.map((i) => `<code>${esc(i)}</code>`).join(', ')}</p>`
     : '';
-  const extras = [
-    ...(t.traces ?? []).map((p) => `<a href="${esc(relPath(base, p))}">Playwright trace</a>`),
-    ...(t.videos ?? []).map((p) => `<a href="${esc(relPath(base, p))}">Video</a>`),
-  ];
+  // Evidence (M12a-6): the failure screenshot first, then videos and traces.
+  const shot = st === 'failed' ? t.failure?.screenshot : undefined;
+  const failureShot = shot
+    ? `<figure class="failure-shot" aria-label="Failure screenshot of ${esc(t.name)}"><a href="${esc(
+        relPath(base, shot),
+      )}"><img alt="Failure screenshot of ${esc(t.name)}" src="${esc(relPath(base, shot))}"></a>${
+        t.failure?.text ? `<figcaption class="muted">${esc(t.failure.text)}</figcaption>` : ''
+      }</figure>`
+    : '';
+  const videos = (t.videos ?? [])
+    .map(
+      (p) =>
+        `<video controls preload="metadata" aria-label="Video of ${esc(t.name)}" src="${esc(
+          relPath(base, p),
+        )}"></video>`,
+    )
+    .join('');
+  const traces = (t.traces ?? [])
+    .map((p) => {
+      const rel = relPath(base, p);
+      return `<p><a href="${esc(rel)}" download>Playwright trace</a> <span class="muted hint">Open in trace viewer: <code>npx playwright show-trace ${esc(
+        rel,
+      )}</code>, or drop the file on trace.playwright.dev</span></p>`;
+    })
+    .join('');
+  const ev = t.evidence;
+  const evLine = ev
+    ? `<p class="muted hint">Evidence: screenshots ${esc(ev.screenshots.value)} (${esc(
+        ev.screenshots.source,
+      )}) · video ${esc(ev.video.value)} (${esc(ev.video.source)}) · trace ${esc(
+        ev.trace.value,
+      )} (${esc(ev.trace.source)})</p>`
+    : '';
+  const evidence =
+    videos || traces || evLine
+      ? `<div class="evidence" aria-label="Evidence of ${esc(t.name)}">${videos}${traces}${evLine}</div>`
+      : '';
   return `<details class="test" ${st !== 'passed' || t.rows?.length ? 'open' : ''} data-test="${esc(t.testId)}">
 <summary><span class="${st.replace(' ', '')}">${esc(st)}</span> · ${esc(t.name)} <span class="muted">${esc(
     t.file ? relPath(base, t.file) : '',
   )} · ${secs(t.durationMs)} · steps ${c.passed} passed, ${c.failed} failed, ${c.skipped} skipped</span></summary>
+${failureShot}
 ${t.error ? `<div class="err">${esc(t.error.name)}: ${esc(t.error.message)}</div>` : ''}
 ${refusals ? `<p>Saral Recorder refusals while recording: <b>${refusals}</b></p>` : ''}
-${ids}${rows}${extras.length ? `<p>${extras.join(' · ')}</p>` : ''}
+${ids}${rows}${evidence}
 <ul class="steps">${t.steps.map((s) => stepHtml(s, base)).join('')}</ul>
 </details>`;
 }

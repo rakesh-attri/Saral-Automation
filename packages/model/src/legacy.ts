@@ -70,5 +70,10 @@ export function migrateLegacyStep(raw: unknown): unknown {
     );
     if (mapped.some((v, i) => v !== values[i])) patch('values', mapped);
   }
+  // Before Evidence (M12a-6) every saved step held `screenshot: onFailure`, the old default: it is
+  // read as `inherit` so test, plan and project Evidence apply.
+  const options = raw['options'];
+  if (isRecord(options) && options['screenshot'] === 'onFailure')
+    patch('options', { ...options, screenshot: 'inherit' });
   return step;
 }

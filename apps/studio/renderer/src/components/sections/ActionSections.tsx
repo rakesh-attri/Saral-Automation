@@ -3,7 +3,7 @@
  * Each edits a `ui.action` step (or its waits / options) directly; Builder-only parts (sub-context,
  * wrap, locator preview) are optional props.
  */
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import {
   COMPARE_OPS,
   type VariableScope,
@@ -24,7 +24,13 @@ import {
   withInteraction,
   withValueType,
 } from '@saral/steps/builder';
-import { describeSmart } from '@saral/model';
+import {
+  EVIDENCE_SOURCE_LABEL,
+  EVIDENCE_VALUE_LABEL,
+  describeSmart,
+  resolveEvidence,
+} from '@saral/model';
+import { EffectiveEvidenceContext, inheritedLabel } from '../EvidenceFields';
 import { omit } from '@saral/steps/form';
 import { describePage } from '../StepTree';
 import {
@@ -757,6 +763,10 @@ export function OptionsSection({
   /** Scroll into view / highlight only apply to UI steps. */
   ui?: boolean;
 }) {
+  const inherited = useContext(EffectiveEvidenceContext) ?? resolveEvidence({});
+  // `onFailure` is only in steps not loaded through the schema (read as Inherit).
+  const screenshot = options.screenshot === 'onFailure' ? 'inherit' : options.screenshot;
+  const effective = screenshot === 'inherit' ? inherited.screenshots.value : screenshot;
   const failure = options.continueOnFail
     ? 'continue'
     : options.retries === 'inherit'
@@ -772,29 +782,41 @@ export function OptionsSection({
         Screenshot
         <select
           aria-label="Screenshot"
-          value={options.screenshot}
+          value={screenshot}
           onChange={(e) =>
             onChange({ ...options, screenshot: e.target.value as StepOptions['screenshot'] })
           }
         >
+          <option value="inherit">
+            Inherit ({inheritedLabel(inherited.screenshots.value, inherited.screenshots.source)})
+          </option>
           <option value="never">Never</option>
-          <option value="onFailure">On failure</option>
           <option value="always">Always</option>
           <option value="beforeAfter">Before &amp; after</option>
         </select>
       </label>
-      {options.screenshot !== 'never' && (
+      <p className="muted small" data-testid="effective-screenshot">
+        Effective: {EVIDENCE_VALUE_LABEL[effective]}
+        {screenshot === 'inherit'
+          ? ` (from ${EVIDENCE_SOURCE_LABEL[inherited.screenshots.source]})`
+          : ' (this step)'}
+      </p>
+      {effective !== 'never' && (
         <label>
           Screenshot area
           <select
             aria-label="Screenshot area"
-            value={options.screenshotArea ?? 'viewport'}
+            value={options.screenshotArea ?? ''}
             onChange={(e) => {
-              const v = e.target.value as NonNullable<StepOptions['screenshotArea']>;
+              const v = e.target.value as NonNullable<StepOptions['screenshotArea']> | '';
               const rest = omit(options, 'screenshotArea');
-              onChange(v === 'viewport' ? rest : { ...rest, screenshotArea: v });
+              onChange(v === '' ? rest : { ...rest, screenshotArea: v });
             }}
           >
+            <option value="">
+              Inherit (
+              {inheritedLabel(inherited.screenshotArea.value, inherited.screenshotArea.source)})
+            </option>
             <option value="viewport">Visible window</option>
             <option value="fullPage">Full page</option>
             <option value="element">Step element (field area)</option>

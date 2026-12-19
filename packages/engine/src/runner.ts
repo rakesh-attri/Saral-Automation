@@ -114,7 +114,7 @@ type Common = {
     afterCustom?: unknown;
   };
   options?: {
-    screenshot: 'never' | 'onFailure' | 'always' | 'beforeAfter';
+    screenshot: 'inherit' | 'never' | 'onFailure' | 'always' | 'beforeAfter';
     continueOnFail: boolean;
     retries: 'inherit' | number;
     disabled: boolean;
@@ -145,7 +145,8 @@ async function screenshot(ctx: RunContext, step: Step, tag: string, into: string
   const dir = join(ctx.settings.outDir, 'screenshots');
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${ctx.test.id}-${step.id}-${tag}.png`);
-  const area = (step as Step & Common).options?.screenshotArea ?? 'viewport';
+  const area =
+    (step as Step & Common).options?.screenshotArea ?? ctx.settings.screenshotArea ?? 'viewport';
   try {
     const el = area === 'element' ? ctx.lastElement : null;
     if (el && (await el.count().catch(() => 0)) > 0)
@@ -222,7 +223,9 @@ export async function runStep(original: Step, ctx: RunContext): Promise<StepResu
 
   const executor = ctx.registry.get(step.type);
   const isContainer = 'steps' in step;
-  const shot = c.options?.screenshot ?? 'never';
+  // Inherit: the test's Evidence (run options > test > plan > project > on failure).
+  const own = c.options?.screenshot ?? 'never';
+  const shot = own === 'inherit' ? (ctx.settings.screenshots ?? 'onFailure') : own;
   const retries = isContainer
     ? 0
     : c.options?.retries === undefined || c.options.retries === 'inherit'

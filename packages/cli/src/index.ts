@@ -2,7 +2,13 @@ import { access } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ReloadModeSchema, TestPlanSchema, type BrowserName, type Connection } from '@saral/model';
+import {
+  ReloadModeSchema,
+  TestPlanSchema,
+  type BrowserName,
+  type Connection,
+  type Evidence,
+} from '@saral/model';
 import { openMetadataService, type SecretStore } from '@saral/metadata';
 import {
   findProjectRoot,
@@ -77,6 +83,8 @@ Run options:
   --proxy <name>          proxies/<name>.yaml
   --secret ref:key=value  secret for this run (wins over SARAL_SECRET_* and the keychain)
   --trace onFailure|always|off   --video onFailure|always|off
+  --screenshots never|onFailure|always|beforeAfter
+                          Evidence for this run (wins over test, plan and project Evidence)
   --no-notify             skip the plan's Slack / email notifications
 
 Exit codes: 0 passed, 1 tests failed, 2 bad input / validation errors, 3 could not run.`;
@@ -105,6 +113,7 @@ const OPTIONS = {
   secret: { type: 'string', multiple: true },
   trace: { type: 'string' },
   video: { type: 'string' },
+  screenshots: { type: 'string' },
   'no-notify': { type: 'boolean' },
   port: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
@@ -275,12 +284,7 @@ async function runCommand(root: string, args: string[], f: Flags, io: Io): Promi
     secrets,
     connections,
     ...(launch ? { launch } : {}),
-    ...(f.trace
-      ? { trace: oneOf(f.trace, 'trace', ['off', 'onFailure', 'always'] as const) ?? 'off' }
-      : {}),
-    ...(f.video
-      ? { video: oneOf(f.video, 'video', ['off', 'onFailure', 'always'] as const) ?? 'off' }
-      : {}),
+    evidence: cliEvidence(f),
   };
   const outDir = f.out ? resolve(io.cwd, f.out) : undefined;
   const progress = (s: string) => io.out(s);
@@ -499,4 +503,19 @@ async function serveCommand(root: string, f: Flags, io: Io): Promise<number> {
   io.out(`saral serve: listening on :${port} (POST /runs)`);
   await new Promise<void>((r) => server.on('close', r));
   return EXIT.passed;
+}
+
+/** Run options Evidence from `--trace`, `--video` and `--screenshots` (unset flags inherit). */
+function cliEvidence(f: { trace?: string; video?: string; screenshots?: string }): Evidence {
+  const capture = ['off', 'onFailure', 'always'] as const;
+  const trace = f.trace ? oneOf(f.trace, 'trace', capture) : undefined;
+  const video = f.video ? oneOf(f.video, 'video', capture) : undefined;
+  const screenshots = f.screenshots
+    ? oneOf(f.screenshots, 'screenshots', ['never', 'onFailure', 'always', 'beforeAfter'] as const)
+    : undefined;
+  return {
+    ...(trace ? { trace } : {}),
+    ...(video ? { video } : {}),
+    ...(screenshots ? { screenshots } : {}),
+  };
 }

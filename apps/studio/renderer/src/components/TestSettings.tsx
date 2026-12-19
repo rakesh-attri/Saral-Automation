@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TestCase, TreeOp } from '@saral/model';
+import type { Evidence, TestCase, TreeOp } from '@saral/model';
 import {
   pathKey,
   setAt,
@@ -11,18 +11,22 @@ import {
 import { SchemaForm } from './properties/SchemaForm';
 import { APPLY_DELAY_MS } from './properties/PropertiesPanel';
 import { Section } from './sections/common';
+import { EvidenceFields, useProjectEvidence } from './EvidenceFields';
 
 /**
  * Test settings: a form for the test-level fields (parameters, Test error mode, Reusable test
- * inputs / outputs, Data source, setup / teardown tests, Cleanup). Valid edits are applied
+ * inputs / outputs, Data source, setup / teardown tests, Cleanup) and the test's Evidence. Valid edits are applied
  * (debounced) as one `settings` operation per field, like the step properties form.
  */
 export function TestSettings({
+  root,
   test,
   dataFiles,
   onApply,
   onClose,
 }: {
+  /** Project root: the project's Evidence shown as the inherited value. */
+  root?: string;
   test: TestCase;
   /** Files under `data/`, offered for the Data source file. */
   dataFiles: readonly string[];
@@ -37,6 +41,7 @@ export function TestSettings({
   );
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const errors = useMemo(() => validateTestSettings(value), [value]);
+  const projectEvidence = useProjectEvidence(root);
 
   // The document wins when nothing is pending (undo, YAML edits, another window).
   const savedKey = JSON.stringify(saved);
@@ -79,6 +84,18 @@ export function TestSettings({
       <div className="props-body">
         <Section title="Settings">
           <SchemaForm node={node} value={value} errors={errors} onChange={change} />
+        </Section>
+        <Section title="Evidence">
+          <p className="muted small">
+            Screenshots, video and trace of this test. Inherit takes the plan&apos;s or
+            project&apos;s setting; a step&apos;s Behaviour wins for its own screenshots.
+          </p>
+          <EvidenceFields
+            idPrefix="test-evidence"
+            value={value['evidence'] as Evidence | undefined}
+            below={{ project: projectEvidence }}
+            onChange={(v) => change(['evidence'], v, 'Evidence')}
+          />
         </Section>
         {dataFiles.length > 0 && <p className="muted small">Data files: {dataFiles.join(', ')}</p>}
       </div>

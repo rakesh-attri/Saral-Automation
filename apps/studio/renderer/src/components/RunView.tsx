@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/ipc';
 import { describeStep } from './StepTree';
 import { FailureSummaryView } from './FailureSummary';
+import { inheritedLabel } from './EvidenceFields';
 
 type LiveStatus = 'running' | 'passed' | 'failed' | 'skipped';
 
@@ -140,9 +141,29 @@ const MARK: Record<string, string> = {
   pending: '·',
 };
 
-export function Screenshot({ root, path }: { root: string; path: string }) {
+export function Screenshot({
+  root,
+  path,
+  auto = false,
+}: {
+  root: string;
+  path: string;
+  /** Load at once (the failure screenshot of a finished test) instead of *Show screenshot*. */
+  auto?: boolean;
+}) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!auto) return;
+    let live = true;
+    window.saral.runScreenshot(root, path).then(
+      (s) => live && setSrc(s),
+      (e: unknown) => live && setError(String(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [auto, root, path]);
   return src ? (
     <a href={src} target="_blank" rel="noreferrer">
       <img className="run-shot" alt={`Screenshot ${path.split(/[\\/]/).pop() ?? ''}`} src={src} />
@@ -300,7 +321,7 @@ function TestBlock({
         {running && t.row && <span className="muted"> · data row {t.row}</span>}
       </summary>
       {r?.failure ? (
-        <FailureSummaryView failure={r.failure} root={root} />
+        <FailureSummaryView failure={r.failure} root={root} showScreenshot />
       ) : (
         r?.error && (
           <div className="run-error" role="note">
@@ -341,11 +362,7 @@ function TestBlock({
       {r?.recordIds && r.recordIds.length > 0 && (
         <p className="muted">Record ids: {r.recordIds.join(', ')}</p>
       )}
-      {r?.traces?.map((p) => (
-        <p key={p} className="muted">
-          Trace: <code>{p}</code>
-        </p>
-      ))}
+      {r && <EvidenceView r={r} root={root} />}
       <ul role="tree" aria-label={`Progress of ${t.file}`} className="run-tree">
         {r
           ? r.steps.map((s, i) => (
@@ -354,6 +371,74 @@ function TestBlock({
           : (test?.steps ?? []).map((s) => <LiveNode key={s.id} step={s} t={t} paused={paused} />)}
       </ul>
     </details>
+  );
+}
+
+/** A run's video, played in the Run view (`saral-media:` URL from main). */
+function RunVideo({ root, path }: { root: string; path: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    window.saral.runVideo(root, path).then(
+      (s) => live && setSrc(s),
+      (e: unknown) => live && setError(String((e as Error).message ?? e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [root, path]);
+  if (error) return <p className="error">Video: {error}</p>;
+  return src ? (
+    <video
+      className="run-video"
+      controls
+      preload="metadata"
+      src={src}
+      aria-label={`Video ${path.split(/[\\/]/).pop() ?? ''}`}
+    />
+  ) : null;
+}
+
+/** Evidence of a finished test: the settings it ran with, its videos and traces (M12a-6). */
+function EvidenceView({ r, root }: { r: TestResult; root: string }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const ev = r.evidence;
+  const part = (label: string, k: 'screenshots' | 'video' | 'trace') =>
+    ev ? `${label} ${inheritedLabel(ev[k].value, ev[k].source)}` : '';
+  return (
+    <div className="run-evidence" aria-label={`Evidence of ${r.name}`}>
+      {ev && (
+        <p className="muted small" data-testid="run-evidence">
+          {[part('Screenshots:', 'screenshots'), part('Video:', 'video'), part('Trace:', 'trace')]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      )}
+      {r.videos?.map((p) => (
+        <RunVideo key={p} root={root} path={p} />
+      ))}
+      {r.traces?.map((p) => (
+        <p key={p} className="run-trace">
+          <button
+            type="button"
+            className="link"
+            onClick={() =>
+              void window.saral.openRunFolder(root, p).then(
+                () => setMsg(null),
+                (e: unknown) => setMsg(String((e as Error).message ?? e)),
+              )
+            }
+          >
+            Open trace folder
+          </button>{' '}
+          <span className="muted small" title={p}>
+            Open in trace viewer: <code>npx playwright show-trace {p.split(/[\\/]/).pop()}</code>
+          </span>
+        </p>
+      ))}
+      {msg && <p className="error">{msg}</p>}
+    </div>
   );
 }
 
@@ -566,6 +651,11 @@ function RunTab({
           Debugging in the Saral Recorder&apos;s browser ({run.info.inRecorder})
         </p>
       )}
+      {run.info.freshForVideo && (
+        <p className="muted" role="note">
+          Video needs a fresh browser: this run opened its own instead of the Saral Recorder&apos;s.
+        </p>
+      )}
       {run.paused && (
         <p className="run-paused" role="status" aria-label="Paused">
           Paused before <strong>{run.paused.label}</strong> ({run.paused.reason}
@@ -612,6 +702,14 @@ export interface EmptyRunsAction {
   run: () => void;
 }
 
+/** Report formats of a run, as chips in the Run history. */
+const REPORT_CHIPS = [
+  ['html', 'HTML'],
+  ['junit', 'JUnit'],
+  ['json', 'JSON'],
+  ['csv', 'CSV'],
+] as const;
+
 export function ReportsBrowser({
   root,
   refreshKey,
@@ -629,6 +727,8 @@ export function ReportsBrowser({
     void window.saral.listRuns(root).then(setRuns, (e: unknown) => setMessage(String(e)));
 
   useEffect(load, [root, refreshKey]);
+  const open = (dir: string, f: (typeof REPORT_CHIPS)[number][0]) =>
+    void window.saral.openReport(root, dir, f).catch((e: unknown) => setMessage(String(e)));
   const toggle = (dir: string) =>
     setPicked((p) => (p.includes(dir) ? p.filter((x) => x !== dir) : [...p, dir]));
   return (
@@ -711,19 +811,43 @@ export function ReportsBrowser({
                   {r.environment ?? '—'} · {r.browser}
                 </td>
                 <td>
-                  {(['html', 'junit', 'json', 'csv'] as const).map((f) => (
+                  <span
+                    className="report-actions"
+                    role="group"
+                    aria-label={`Reports of ${r.runId}`}
+                  >
                     <button
-                      key={f}
-                      className="link"
+                      type="button"
+                      className="primary report-action"
+                      title="Open the HTML report in your browser"
+                      onClick={() => open(r.outDir, 'html')}
+                    >
+                      Open report
+                    </button>
+                    <button
+                      type="button"
+                      className="report-action"
+                      title={`Open ${r.outDir}`}
                       onClick={() =>
                         void window.saral
-                          .openReport(root, r.outDir, f)
+                          .openRunFolder(root, r.outDir)
                           .catch((e: unknown) => setMessage(String(e)))
                       }
                     >
-                      {f.toUpperCase()}
+                      Open folder
                     </button>
-                  ))}
+                    {REPORT_CHIPS.map(([f, label]) => (
+                      <button
+                        key={f}
+                        type="button"
+                        className="report-chip"
+                        title={`Open the ${label} report`}
+                        onClick={() => open(r.outDir, f)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </span>
                 </td>
               </tr>
             ))}

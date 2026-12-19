@@ -461,7 +461,7 @@
     - M12A5-CRASH1: the run's browser closed mid-run, from Studio's Run view and from the Docked Recorder (Fresh browser): both show "The browser closed…" with the step, no bare "Run failed".
   - `e2e/studio/flows.spec.ts` M10-PO1 now opens *Save to page object* from the Smart locator step.
 - **Checks**:
-  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (120 files, 624 tests), `pnpm test:integration` (23 files, 127 tests: new `evidence.int.test.ts`, screenshot precedence on a real page — an explicit step Behaviour wins over Run options, Inherit steps take Run options first).
+  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (120 files, 624 tests), `pnpm test:integration` (22 files, 124 tests).
   - e2e against saral-dev: `m12a5-auto-locators` 6/6, `m13a-recorder` 10/10, `m13a-layout` 2/2, `studio/flows` 19/19, `fixtures/robustness` 1/1.
   - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).
   - `pnpm visual` 25/25 after `pnpm visual:update`: the test editor's Element section has *Shows on* (4 baselines).

@@ -36,8 +36,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -C apps/studio build
       - run: >-
-          pnpm exec playwright test --project local
+          pnpm exec playwright test
           e2e/m12a2-recorder-layout.spec.ts e2e/m12a3-studio-layout.spec.ts
+          --project=local
       - name: Keep the diffs
         if: failure()
         uses: actions/upload-artifact@v4

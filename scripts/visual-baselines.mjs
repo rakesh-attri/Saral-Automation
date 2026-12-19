@@ -35,7 +35,7 @@ const inner = [
   'corepack enable >/dev/null 2>&1 || npm i -g pnpm >/dev/null',
   'ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile --reporter=silent',
   'pnpm -C apps/studio build >/dev/null',
-  `pnpm exec playwright test ${SPECS} --project local ${update ? '--update-snapshots' : ''} || code=$?`,
+  `pnpm exec playwright test ${SPECS} --project=local ${update ? '--update-snapshots' : ''} || code=$?`,
   'cp -r e2e/__screenshots__/. /shots/ 2>/dev/null || true',
   'cp -r test-results/. /results/ 2>/dev/null || true',
   'exit ${code:-0}',

@@ -377,3 +377,45 @@
   - `pnpm lint` (brand:check, tokens, no-raw-colors, no-raw-spacing), `pnpm typecheck`, `pnpm test` (110 files, 561 tests), `pnpm test:integration` (17 files, 102 tests).
   - Layout: `m12a2-recorder-layout` + `m12a3-studio-layout` 25/25 on Windows, and in the Playwright 1.65.2 Docker image against the 80 Linux baselines.
   - e2e against saral-dev: `studio/flows` 19/19; `m13a-recorder` 10/10 with the new cases M12A3-NAV1 (Leads nav item → Go to Lead home), M12A3-TOAST1 (toast check) and M12A3-CLOSE1 (close the browser, then Continue recording, no error dialog); `m13a-layout` 2/2; layout-robustness 4/4 (move-field, rename-section, relabel-field, record-type).
+
+## M12a-4 — Onboarding: Setup guide, empty states, Help menu, Quick start (2026-12-19)
+- **Setup guide** (first-run wizard): Welcome → project (create, open or recent) → Connect to Salesforce → Test connection → Sync Metadata → Record your first test. *Skip setup* on every step. It shows on a first start (no saved state and no recent projects; `userData/ui-settings.json` `onboarding: { status: done | skipped, at }`, zod schema `OnboardingStateSchema` in `@saral/model`). It reopens from Help → *Setup guide…* (starting at Connect when a project is open) or the Welcome screen. While it is open the Workspace is hidden, not unmounted.
+  - **Connect** has a short plain-language explanation for each option:
+    - *Browser login* (`sf org login web --alias --instance-url --json` through the new `sfLoginWeb`; no time limit, *Cancel* kills the CLI; then an `sfCli` connection is saved).
+    - *Salesforce CLI alias* (`sf alias list --json`).
+    - *Use my own connected app* (OAuth Web: client id, callback port, then Authorize…).
+    - When `sf` is missing, the step says how to install it and offers *Check again*. Aliases and login URLs are checked before the CLI runs (it needs a shell on Windows).
+  - **Sync Metadata** reloads the object list, reads Lead, Account, Contact, Opportunity and Case (new `metadata:warmUp`, progress on `metadata:progress`) and the apps, with a progress bar.
+  - **Record your first test** opens the New Test dialog filled in: *My first test*, folder `lead`, the connection, the Sales app and *New record · Lead*. The app is matched with or without `standard__` (saral-dev reports `LightningSales`), then by the label *Sales*. Create launches the Docked Recorder on New Lead.
+- **Empty states** (`EmptyState`: one sentence, one button): *No connection yet* → Connect to Salesforce; *No tests yet* → Record your first test; *No metadata yet* (Metadata Explorer) → Sync Metadata; *No runs yet* (Run history) → Run this test / Open a test / New Test. With a file open, a project without a connection still shows the compact *Connect to Salesforce* banner.
+- **Help menu**, in the Studio toolbar (?) and on the Welcome screen, plus a native application menu (File / Edit / View / Window by role, and Help, sending `help:event`):
+  - *Quick start*: `docs/quick-start.md` with its screenshots, rendered by the new `miniMarkdown` (React elements, no HTML strings).
+  - *Setup guide…*.
+  - *Keyboard shortcuts*: `renderer/src/shortcuts.ts`. A test checks every entry against the handler's source.
+  - *What's new*: the newest 5 sections of this file.
+  - *Report a problem…*: version, OS, Electron and Chrome, the project name and the last 20 status lines, with paths, e-mail addresses and tokens masked. *Copy details*, or *Open GitHub issue*: a prefilled new-issue URL on the project repo (title capped at 120 characters, body at 6000), opened by main through `help:openIssue`.
+- **Docs**: `docs/quick-start.md` covers install, the Setup guide, the connection options, Sync Metadata, the first test, and *How adding steps works*:
+  - Set value… / Assert value… Quick add.
+  - Save step vs Save & Run.
+  - Open in Recorder and the step card.
+  - Where new steps go.
+  - The Step Library; move, disable and delete.
+  - Run test, Run from here, Continue recording, empty states and the Help menu.
+  Screenshots are in `docs/screenshots/m12a-4/` (made by the new layout spec with `SARAL_DOC_SHOTS=1`) and `docs/screenshots/m12a-2/`.
+- **Videos** (`scripts/video/`, mp4 not in Git): the walkthrough now goes through the Setup guide, Quick add, the step card, the Step Library, Run test, Run from here, the Run report and the Help menu. The 30 s *How to add a step* clip is Set value… → Save & Run, then Assert value… → Save & Run.
+- **Terms** (GLOSSARY): Setup guide, Browser login, Use my own connected app, Record your first test, Empty state, Help menu, Quick start, Keyboard shortcuts, What's new, Report a problem.
+- **Fixes found on the way**:
+  - The New Test dialog scrolled sideways once a start page object was chosen. The fieldset kept its min-content width, and the object list sized to its longest option.
+  - Images in Quick start were 2 px wider than the dialog.
+- **Tests**:
+  - Unit: Setup guide (CLI alias, Browser login with Cancel, CLI missing, own connected app, failed test with Try again), the filled-in New Test (app by name, then by label), Help menu and dialogs, the first run in `App` (skip, reopen, native Help event), empty Run history, `miniMarkdown`, the shortcuts registry, the report body (masking, last 20 lines), the native menu template, the `onboarding:*` / `connection:cli*` / `help:openIssue` handlers and `sfCliVersion` / `sfAliasList` / `sfLoginWeb`.
+  - e2e: `launchStudio` marks the guide as done unless `{ firstRun: true }`. New `e2e/studio/setup-guide.spec.ts` against saral-dev: M12A4-F00 goes from the first run to the Docked Recorder on New Lead; M12A4-F01 reopens the guide from Help and opens Keyboard shortcuts from the native Help menu.
+  - New no-org `e2e/m12a4-onboarding-layout.spec.ts` (17 views × 3 sizes × 3 scalings × light/dark).
+- **Checks**:
+  - `pnpm lint` (brand:check, tokens, no-raw-colors, no-raw-spacing), `pnpm typecheck`, `pnpm test` (117 files, 600 tests), `pnpm test:integration` (17 files, 102 tests).
+  - Layout: `m12a4-onboarding-layout` 34/34. `pnpm visual` 25/25 in the Playwright Docker image, after `pnpm visual:update` (the toolbar's Help button and the Welcome screen changed 42 baselines).
+  - e2e against saral-dev:
+    - `setup-guide` 2/2, `studio/flows` 19/19, `m13a-layout` 2/2.
+    - `m13a-recorder` 10/10 on its own. In the combined run, which competed with the Docker visual run for CPU, M13A-RUN1's first Run test reported "Run failed", and the retry's New Test timed out waiting for the Docked Recorder.
+    - Layout-robustness 4/4 (move-field, rename-section, relabel-field, record-type).
+  - Video: `quick-start.mp4` (4:30, 19 chapters) and `how-to-add-a-step.mp4` (30 s) re-recorded against saral-dev.

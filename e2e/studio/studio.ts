@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron, type ElectronApplication, type Page } from '@playwright/test';
@@ -16,11 +16,21 @@ export interface Studio {
   close: () => Promise<void>;
 }
 
+export interface LaunchOptions {
+  /** Show the Setup guide as on a first run (default: it was finished, Welcome shows). */
+  firstRun?: boolean;
+}
+
 /** Launches the built Studio (apps/studio/out) with a fresh user data folder. */
-export async function launchStudio(debugPort = 9333): Promise<Studio> {
+export async function launchStudio(debugPort = 9333, opts: LaunchOptions = {}): Promise<Studio> {
   if (!existsSync(resolve('apps/studio/out/main/index.js')))
     throw new Error('Studio is not built: run "pnpm -C apps/studio build" first');
   const userData = await mkdtemp(join(tmpdir(), 'saral-studio-'));
+  if (!opts.firstRun)
+    await writeFile(
+      join(userData, 'ui-settings.json'),
+      JSON.stringify({ onboarding: { status: 'done', at: new Date().toISOString() } }),
+    );
   const app = await _electron.launch({
     args: [resolve('apps/studio'), `--user-data-dir=${userData}`],
     env: { ...process.env, ELECTRON_RENDERER_URL: '', SARAL_DEBUG_PORT: String(debugPort) },

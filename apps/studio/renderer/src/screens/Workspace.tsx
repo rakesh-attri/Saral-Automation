@@ -18,7 +18,10 @@ import { MetadataExplorer } from '../components/MetadataExplorer';
 import { BuilderPanel, type ExistingStep } from '../components/BuilderPanel';
 import { BuilderRecording, MAX_PROPOSALS, type SaveOffer } from '../components/BuilderRecording';
 import type { NavProposal } from '@saral/recorder/navigation';
-import { NewTestDialog } from '../components/NewTestDialog';
+import { FIRST_TEST_PRESET, NewTestDialog, type NewTestPreset } from '../components/NewTestDialog';
+import { EmptyState } from '../components/ui/EmptyState';
+import { HelpMenu } from '../components/HelpMenu';
+import { logMessage } from '../messageLog';
 import { VariablesPanel } from '../components/VariablesPanel';
 import { StatusHistory, type StatusEntry } from '../components/StatusHistory';
 import { ValidateProjectResults } from '../components/ValidateProject';
@@ -35,12 +38,16 @@ import { ToolbarPopover } from '../components/ui/ToolbarPopover';
 import { RecorderMenu } from '../components/recorder/RecorderMenu';
 import { ProxyDialog } from '../components/ProxyDialog';
 import { BrowserPermissionsDialog } from '../components/BrowserPermissionsDialog';
-import type { GitFileStatus, GitStatusDto } from '../../../shared/ipc';
+import type { GitFileStatus, GitStatusDto, HelpAction } from '../../../shared/ipc';
 
 interface Props {
   project: ProjectSnapshot;
   onClose: () => void;
   onReload: (p: ProjectSnapshot) => void;
+  /** A Help menu item was chosen. */
+  onHelp?: (a: HelpAction) => void;
+  /** Open the New Test dialog with these values (*Record your first test*); once per object. */
+  newTestPreset?: NewTestPreset | null;
 }
 
 const CONNECTIONS = '::connections';
@@ -75,9 +82,18 @@ function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set];
 }
 
-export function Workspace({ project, onClose, onReload }: Props) {
+export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [newTest, setNewTest] = useState(false);
+  /** Values the New Test dialog opens with (Setup guide, *Record your first test*). */
+  const [newTestInitial, setNewTestInitial] = useState<NewTestPreset | undefined>(undefined);
+  // A new preset (by identity) opens the dialog once.
+  const [seenPreset, setSeenPreset] = useState<NewTestPreset | null>(null);
+  if (newTestPreset && newTestPreset !== seenPreset) {
+    setSeenPreset(newTestPreset);
+    setNewTestInitial(newTestPreset);
+    setNewTest(true);
+  }
   const [builder, setBuilder] = useState<BuilderStateDto | null>(null);
   const [draft, setDraft] = useState<DraftStep | null>(null);
   const [draftSeq, setDraftSeq] = useState(0);
@@ -98,6 +114,10 @@ export function Workspace({ project, onClose, onReload }: Props) {
   const [connectionsLoaded, setConnectionsLoaded] = useState(false);
   const [launchConn, setLaunchConn] = useState('');
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  // Report a problem lists the last messages of the session.
+  useEffect(() => {
+    if (message) logMessage(message.text, message.error === true);
+  }, [message]);
   const [proposals, setProposals] = useState<NavProposal[]>([]);
   /** Saral Recorder status history (newest last); refusals carry the field. */
   const [statusLog, setStatusLog] = useState<StatusEntry[]>([]);
@@ -612,6 +632,7 @@ export function Workspace({ project, onClose, onReload }: Props) {
             ]}
           />
           <ThemeSwitch />
+          {onHelp && <HelpMenu onSelect={onHelp} />}
         </span>
       </header>
       <aside>
@@ -684,14 +705,17 @@ export function Workspace({ project, onClose, onReload }: Props) {
                 )}
               </div>
             )}
-            {connectionsLoaded && connections.length === 0 && selected !== CONNECTIONS && (
-              <div className="connect-prompt" role="note" aria-label="No connection">
-                <span>Connect this project to a Salesforce org to record and run tests.</span>
-                <button className="primary" onClick={() => setSelected(CONNECTIONS)}>
-                  Connect to Salesforce
-                </button>
-              </div>
-            )}
+            {connectionsLoaded &&
+              connections.length === 0 &&
+              selected &&
+              selected !== CONNECTIONS && (
+                <div className="connect-prompt" role="note" aria-label="No connection">
+                  <span>Connect this project to a Salesforce org to record and run tests.</span>
+                  <button className="primary" onClick={() => setSelected(CONNECTIONS)}>
+                    Connect to Salesforce
+                  </button>
+                </div>
+              )}
             {message && (
               <p
                 role={message.error ? 'alert' : 'status'}
@@ -714,13 +738,19 @@ export function Workspace({ project, onClose, onReload }: Props) {
             {newTest ? (
               <NewTestDialog
                 root={project.root}
-                onCancel={() => setNewTest(false)}
+                initial={newTestInitial}
+                onCancel={() => {
+                  setNewTest(false);
+                  setNewTestInitial(undefined);
+                }}
                 onConnect={() => {
                   setNewTest(false);
+                  setNewTestInitial(undefined);
                   setSelected(CONNECTIONS);
                 }}
                 onCreated={(rel, l) => {
                   setNewTest(false);
+                  setNewTestInitial(undefined);
                   void reload().then(() => {
                     selectFile(rel);
                     if (l) {
@@ -812,6 +842,27 @@ export function Workspace({ project, onClose, onReload }: Props) {
               <p className="muted">
                 {selected} — viewer for this file type comes in a later milestone.
               </p>
+            ) : connectionsLoaded && connections.length === 0 ? (
+              <EmptyState
+                title="No connection yet"
+                label="No connection"
+                action="Connect to Salesforce"
+                onAction={() => setSelected(CONNECTIONS)}
+              >
+                Connect this project to a Salesforce org to record and run tests.
+              </EmptyState>
+            ) : testFiles.length === 0 ? (
+              <EmptyState
+                title="No tests yet"
+                action="Record your first test"
+                onAction={() => {
+                  setNewTestInitial({ ...FIRST_TEST_PRESET, connection: connections[0] ?? '' });
+                  setNewTest(true);
+                }}
+              >
+                Record a test of a new Lead in the Sales app: the browser opens on the form and you
+                add a step by right-clicking a field.
+              </EmptyState>
             ) : (
               <p className="muted">Select a test in the explorer.</p>
             )}
@@ -937,6 +988,13 @@ export function Workspace({ project, onClose, onReload }: Props) {
             }}
             onRerun={addRun}
             onHide={() => setShowRuns(false)}
+            emptyAction={
+              kind === 'test' && selected
+                ? { label: 'Run this test', run: () => void startRun([selected], selected) }
+                : testFiles[0]
+                  ? { label: 'Open a test', run: () => selectFile(testFiles[0] ?? '') }
+                  : { label: 'New Test', run: () => setNewTest(true) }
+            }
           />
         )}
       </div>

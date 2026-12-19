@@ -11,6 +11,7 @@ export * from './schemas/testPlan';
 export * from './schemas/proxy';
 export * from './schemas/metadata';
 export * from './schemas/draft';
+export * from './schemas/uiSettings';
 export * from './kinds';
 export * from './yaml';
 export * from './legacy';

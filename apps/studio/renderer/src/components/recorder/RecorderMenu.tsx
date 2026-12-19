@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 
 export type MenuEntry =
   | {
@@ -29,12 +29,15 @@ export function RecorderMenu({
   label = 'More',
   title = 'More: Run from here, browser and recording options, Variables, Undock…',
   align = 'end',
+  icon = 'more',
 }: {
   entries: MenuEntry[];
   label?: string;
   title?: string;
   /** Which edge of the button the menu lines up with. */
   align?: 'start' | 'end';
+  /** The button's icon (default ⋯; the Help menu has ?). */
+  icon?: IconName;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -80,7 +83,7 @@ export function RecorderMenu({
         title={title}
         onClick={() => setOpen(!open)}
       >
-        <Icon name="more" />
+        <Icon name={icon} />
       </button>
       {open && (
         <div

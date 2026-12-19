@@ -5,7 +5,7 @@
  * timeline.json. Writes to docs/quick-start/:
  *   quick-start.mp4        1920x1080, browser and Studio side by side, caption bar, mp4 chapters
  *   quick-start-chapters.md  the chapter list (also embedded in the mp4)
- *   how-to-add-a-step.mp4  a ~30 s clip: right-click a field → Add to test → Add & Run
+ *   how-to-add-a-step.mp4  a ~30 s clip: right-click a field → Set value… / Assert value… → Save & Run
  *
  *   node scripts/video/compose.mjs
  * Needs ffmpeg and ffprobe on PATH.

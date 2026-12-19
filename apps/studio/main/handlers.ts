@@ -15,7 +15,14 @@ import type {
 } from '../shared/ipc';
 import { readTest, snapshotProject } from './project';
 import { createConnectionService, type ConnectionDeps } from './connections';
-import { MemorySecretStore } from '@saral/metadata';
+import {
+  MemorySecretStore,
+  sfAliasList,
+  sfCliVersion,
+  sfLoginWeb,
+  type ExecLike,
+} from '@saral/metadata';
+import { createOnboarding } from './onboarding';
 import { createMetadataManager, type MetadataDeps } from './metadata';
 import { createBuilderHost, type BuilderDeps } from './builder';
 import { readBrowserPermissions, saveBrowserPermissions } from './browserPermissions';
@@ -63,6 +70,27 @@ export interface HandlerDeps {
   proxyTimeoutMs?: number;
   /** Docked Recorder window (Electron); none in tests without windows. */
   dock?: Omit<RecorderDockDeps, 'onBrowserBounds' | 'onClosed'>;
+  /** `userData/ui-settings.json` (Setup guide state); none = the guide is never shown. */
+  uiSettingsFile?: string;
+  /** Runs the Salesforce CLI (a fake in tests). */
+  sfExec?: ExecLike;
+  /** Opens a URL in the system browser (Report a problem). */
+  openExternal?: (url: string) => Promise<void>;
+}
+
+/** Where *Report a problem* opens new issues. */
+export const ISSUES_URL = 'https://github.com/rakesh-attri/Saral-Automation/issues/new';
+/** Longest issue title / body put in the URL (browsers and GitHub cap URL length). */
+const ISSUE_TITLE_MAX = 120;
+const ISSUE_BODY_MAX = 6000;
+
+/** The new-issue URL for a title and body, both cut to their limits. */
+export function issueUrl(title: string, body: string): string {
+  const q = new URLSearchParams({
+    title: title.slice(0, ISSUE_TITLE_MAX),
+    body: body.slice(0, ISSUE_BODY_MAX),
+  });
+  return `${ISSUES_URL}?${q.toString()}`;
 }
 
 const noRecent: RecentStore = { list: async () => [], add: async () => undefined };
@@ -78,6 +106,11 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
   const svc = md.service;
   const docs = deps.docs ?? createDocumentStore({ emit: () => undefined });
   const emitBuilder = (e: BuilderEvent) => deps.builder?.emit(e);
+  const onboarding = deps.uiSettingsFile
+    ? createOnboarding({ settingsFile: deps.uiSettingsFile, recent: () => recent.list() })
+    : null;
+  /** The Browser login waiting for the user, if any (Cancel aborts it). */
+  let login: AbortController | null = null;
   const builder = createBuilderHost({
     profileRoot: '.saral-builder-profiles',
     ...deps.builder,
@@ -197,6 +230,37 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       return null;
     },
     'connection:openBrowser': (root, name) => conns.openBrowser(root, name),
+    'connection:cliStatus': async () => ({ version: await sfCliVersion(deps.sfExec) }),
+    'connection:cliAliases': () => sfAliasList(deps.sfExec),
+    'connection:cliLoginWeb': async (root, input) => {
+      login?.abort();
+      const ctl = new AbortController();
+      login = ctl;
+      try {
+        await sfLoginWeb(
+          { alias: input.alias, instanceUrl: input.loginUrl, signal: ctl.signal },
+          deps.sfExec,
+        );
+      } finally {
+        if (login === ctl) login = null;
+      }
+      return conns.save(root, {
+        connection: { name: input.name, auth: 'sfCli', alias: input.alias },
+        secrets: {},
+      });
+    },
+    'connection:cliLoginCancel': () => {
+      login?.abort();
+      login = null;
+      return null;
+    },
+    'onboarding:get': async () => (onboarding ? onboarding.get() : { show: false, status: null }),
+    'onboarding:set': async (status) => (onboarding ? onboarding.set(status) : null),
+    'help:openIssue': async (title, body) => {
+      if (!deps.openExternal) throw new Error('Opening the browser is not available here');
+      await deps.openExternal(issueUrl(String(title), String(body)));
+      return null;
+    },
     'environment:list': (root) => conns.listEnvironments(root),
     'environment:saveOverride': (root, envPath, name, override) =>
       conns.saveOverride(root, envPath, name, override),
@@ -209,6 +273,14 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'metadata:actions': async (root, conn, obj) => (await svc(root, conn)).actions(obj),
     'metadata:components': async (root, conn, kind) => (await svc(root, conn)).components(kind),
     'metadata:search': async (root, conn, q) => (await svc(root, conn)).searchFields(q),
+    'metadata:warmUp': (root, conn, objects) =>
+      md.warm(
+        root,
+        conn,
+        (Array.isArray(objects) ? objects : []).filter(
+          (o): o is string => typeof o === 'string' && /^\w+$/.test(o),
+        ),
+      ),
     'metadata:reload': async (root, conn, mode) => {
       const r = await (await svc(root, conn)).reload(ReloadModeSchema.parse(mode));
       if (mode !== 'reconnect') await md.rewarm(root, conn);

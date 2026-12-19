@@ -71,6 +71,19 @@ export interface IpcContract {
   'connection:test': { args: [root: string, name: string]; result: OrgInfoDto };
   'connection:authorizeWeb': { args: [root: string, name: string]; result: null };
   'connection:openBrowser': { args: [root: string, name: string]; result: OpenBrowserResult };
+  /** Setup guide (M12a-4): is the Salesforce CLI installed (its version, or null)? */
+  'connection:cliStatus': { args: []; result: { version: string | null } };
+  /** Setup guide: the Salesforce CLI's aliases. */
+  'connection:cliAliases': { args: []; result: CliAliasDto[] };
+  /** Browser login: `sf org login web`, then a CLI alias connection is saved. */
+  'connection:cliLoginWeb': { args: [root: string, input: CliLoginInput]; result: ConnectionDto };
+  /** Cancels a Browser login that is waiting for the user. */
+  'connection:cliLoginCancel': { args: []; result: null };
+  /** Setup guide: whether to show it at start, and its saved state. */
+  'onboarding:get': { args: []; result: OnboardingDto };
+  'onboarding:set': { args: [status: 'done' | 'skipped']; result: null };
+  /** Report a problem: opens a new GitHub issue with this title and body (repo fixed in main). */
+  'help:openIssue': { args: [title: string, body: string]; result: null };
   'environment:list': { args: [root: string]; result: EnvironmentDto[] };
   /** Sets (or clears, with `null`) one connection's override in one environment file. */
   'environment:saveOverride': {
@@ -101,6 +114,11 @@ export interface IpcContract {
     result: ComponentMeta[];
   };
   'metadata:search': { args: [root: string, conn: string, q: string]; result: SearchHitDto[] };
+  /** Reads these objects into the Metadata Cache now (progress on `metadata:progress`). */
+  'metadata:warmUp': {
+    args: [root: string, conn: string, objects: string[]];
+    result: WarmUpProgressDto;
+  };
   'metadata:reload': {
     args: [root: string, conn: string, mode: ReloadMode];
     result: ReloadResultDto;
@@ -603,6 +621,29 @@ export interface ReloadResultDto {
 
 export const METADATA_PROGRESS = 'metadata:progress';
 
+/** Pushed from main when a native Help menu item is chosen (M12a-4). */
+export const HELP_EVENT = 'help:event';
+export type HelpAction = 'quickStart' | 'setupGuide' | 'shortcuts' | 'whatsNew' | 'reportProblem';
+
+export interface CliAliasDto {
+  alias: string;
+  username: string;
+}
+
+export interface CliLoginInput {
+  /** Connection name. */
+  name: string;
+  /** Salesforce CLI alias to log in as (new or existing). */
+  alias: string;
+  /** `https://login.salesforce.com`, `https://test.salesforce.com` or a My Domain URL. */
+  loginUrl: string;
+}
+
+export interface OnboardingDto {
+  show: boolean;
+  status: 'done' | 'skipped' | null;
+}
+
 export interface ConnectionDto {
   path: string;
   connection: Connection;
@@ -704,6 +745,13 @@ export const bridgeChannels = {
   passwordVariableStatus: 'secret:passwordStatus',
   testConnection: 'connection:test',
   authorizeConnection: 'connection:authorizeWeb',
+  cliStatus: 'connection:cliStatus',
+  cliAliases: 'connection:cliAliases',
+  cliLoginWeb: 'connection:cliLoginWeb',
+  cliLoginCancel: 'connection:cliLoginCancel',
+  getOnboarding: 'onboarding:get',
+  setOnboarding: 'onboarding:set',
+  openIssue: 'help:openIssue',
   openMetadataExplorer: 'connection:openBrowser',
   listEnvironments: 'environment:list',
   saveEnvironmentOverride: 'environment:saveOverride',
@@ -715,6 +763,7 @@ export const bridgeChannels = {
   metadataActions: 'metadata:actions',
   metadataComponents: 'metadata:components',
   metadataSearch: 'metadata:search',
+  warmUpMetadata: 'metadata:warmUp',
   reloadMetadata: 'metadata:reload',
   createTest: 'test:create',
   listTestFolders: 'test:folders',
@@ -810,6 +859,8 @@ export type SaralBridge = {
   onDocEvent: (cb: (e: DocEvent) => void) => () => void;
   /** Subscribes to run progress (Run view); returns an unsubscribe function. */
   onRunEvent: (cb: (e: RunEventDto) => void) => () => void;
+  /** Subscribes to native Help menu choices; returns an unsubscribe function. */
+  onHelpEvent: (cb: (action: HelpAction) => void) => () => void;
 };
 
 export type Subscribe = (channel: string, cb: (payload: unknown) => void) => () => void;
@@ -831,5 +882,7 @@ export function createBridge(
     subscribe(DOC_EVENT, (p) => cb(p as DocEvent));
   bridge['onRunEvent'] = (cb: (e: RunEventDto) => void) =>
     subscribe(RUN_EVENT, (p) => cb(p as RunEventDto));
+  bridge['onHelpEvent'] = (cb: (action: HelpAction) => void) =>
+    subscribe(HELP_EVENT, (p) => cb(p as HelpAction));
   return bridge as SaralBridge;
 }

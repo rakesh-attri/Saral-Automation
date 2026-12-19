@@ -13,6 +13,7 @@ import { valueTypeOfField, type FieldDrop } from '@saral/steps/builder';
 import { endFieldDrag, startFieldDrag, startObjectDrag } from '../fieldDrag';
 import { ElementInfo } from './ElementInfo';
 import { ReloadCacheDialog } from './ReloadCacheDialog';
+import { EmptyState } from './ui/EmptyState';
 
 interface Props {
   root: string;
@@ -364,6 +365,16 @@ export function MetadataExplorer({ root, docked = false, onOpenStep }: Props) {
             {status.orgName} · {status.orgId}
             {warm && warm.done < warm.total && ` · warming up ${warm.done}/${warm.total}`}
           </p>
+        )}
+        {status && !status.lastSync && status.cachedObjects === 0 && (
+          <EmptyState
+            title="No metadata yet"
+            action="Sync Metadata"
+            onAction={() => setReloadOpen(true)}
+          >
+            Sync Metadata copies the org’s objects, fields, layouts and apps to this computer, so
+            Studio can name fields in steps and find them on the page.
+          </EmptyState>
         )}
         <input
           type="search"

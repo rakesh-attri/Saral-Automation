@@ -1839,3 +1839,265 @@ fieldset {
 .workspace .editor > .test-viewer:not(.compact) {
   overflow: hidden;
 }
+
+/* M12a-4 — Setup guide, Help menu dialogs, empty states */
+.welcome-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--saral-space-2);
+}
+.setup-guide {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: var(--saral-space-4);
+  background: var(--saral-bg);
+  overflow: auto;
+}
+.setup-card {
+  width: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-3);
+  padding: var(--saral-space-6);
+  background: var(--saral-surface);
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-lg);
+  box-shadow: var(--saral-shadow-2);
+}
+.setup-card > header {
+  display: flex;
+  align-items: center;
+  gap: var(--saral-space-3);
+}
+.setup-title {
+  flex: 1;
+  min-width: 0;
+}
+.setup-title h2 {
+  margin: 0;
+}
+.setup-steps {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--saral-space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.setup-steps li {
+  height: 4px;
+  border-radius: var(--saral-radius-pill);
+  background: var(--saral-border);
+}
+.setup-steps li.done {
+  background: var(--saral-success);
+}
+.setup-steps li.current {
+  background: var(--saral-accent);
+}
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-3);
+}
+.setup-body p {
+  margin: 0;
+}
+.setup-body > footer,
+.help-dialog > footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--saral-space-2);
+  align-items: center;
+}
+.setup-body progress {
+  width: 100%;
+}
+.setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--saral-space-2);
+  align-items: flex-end;
+}
+.setup-row label {
+  flex: 1;
+  min-width: 12rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-1);
+}
+.setup-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-2);
+  padding: var(--saral-space-3);
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-md);
+  background: var(--saral-surface-sunken);
+}
+.setup-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-1);
+}
+.setup-form > button {
+  align-self: flex-start;
+}
+.setup-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--saral-space-2);
+}
+.setup-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--saral-space-1);
+  padding: var(--saral-space-3);
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  border: 1px solid var(--saral-border-input);
+  border-radius: var(--saral-radius-md);
+  background: var(--saral-surface);
+}
+.setup-choice.selected {
+  border-color: var(--saral-accent);
+  background: var(--saral-accent-soft);
+}
+.setup-note {
+  padding: var(--saral-space-2) var(--saral-space-3);
+  border: 1px solid var(--saral-warning);
+  background: var(--saral-warning-soft);
+  border-radius: var(--saral-radius-md);
+}
+.setup-ok {
+  color: var(--saral-success);
+}
+.setup-org {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--saral-space-1) var(--saral-space-3);
+  margin: 0;
+}
+.setup-org dt {
+  color: var(--saral-text-muted);
+}
+.setup-org dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.help-dialog {
+  width: min(560px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-2);
+}
+.help-dialog.wide {
+  width: min(820px, 92vw);
+}
+.help-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--saral-space-2);
+}
+.help-dialog > header h3 {
+  margin: 0;
+}
+.help-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.help-content label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--saral-space-1);
+  margin-bottom: var(--saral-space-2);
+}
+.shortcut-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.shortcut-table td {
+  padding: var(--saral-space-1) var(--saral-space-2);
+  border-bottom: 1px solid var(--saral-border);
+  vertical-align: top;
+}
+.shortcut-table td:first-child {
+  width: 40%;
+}
+kbd {
+  font-family: var(--saral-font-mono);
+  font-size: var(--saral-text-xs);
+  padding: 0 var(--saral-space-1);
+  border: 1px solid var(--saral-border-input);
+  border-radius: var(--saral-radius-sm);
+  background: var(--saral-surface-sunken);
+}
+.report-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--saral-text-xs);
+  padding: var(--saral-space-2);
+  background: var(--saral-surface-sunken);
+  border-radius: var(--saral-radius-md);
+}
+.mini-md img {
+  box-sizing: border-box;
+  max-width: 100%;
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-md);
+}
+.mini-md figure {
+  margin: var(--saral-space-2) 0;
+}
+.mini-md figcaption {
+  color: var(--saral-text-muted);
+  font-size: var(--saral-text-xs);
+}
+.mini-md pre {
+  white-space: pre-wrap;
+  padding: var(--saral-space-2);
+  background: var(--saral-surface-sunken);
+  border-radius: var(--saral-radius-md);
+}
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--saral-space-2);
+  margin: var(--saral-space-4) 0;
+  padding: var(--saral-space-4);
+  border: 1px dashed var(--saral-border-input);
+  border-radius: var(--saral-radius-md);
+  max-width: 36rem;
+}
+.empty-state h3,
+.empty-state p {
+  margin: 0;
+}
+/* The Workspace's wrapper takes no box of its own; hidden while the Setup guide is open. */
+.workspace-host {
+  display: contents;
+}
+.workspace-host[hidden] {
+  display: none;
+}
+.mini-md {
+  overflow-wrap: anywhere;
+}
+.new-test-dialog .start-page {
+  min-width: 0;
+}
+.new-test-dialog select,
+.new-test-dialog input {
+  max-width: 100%;
+  min-width: 0;
+}

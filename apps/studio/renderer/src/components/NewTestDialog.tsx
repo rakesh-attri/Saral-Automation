@@ -1,9 +1,34 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { BuilderLaunchOptions, NewTestInput } from '../../../shared/ipc';
 
 export interface NewTestLaunch extends BuilderLaunchOptions {
   connection: string;
 }
+
+/** Values the dialog opens with (*Record your first test*: Sales app, Lead New). */
+export interface NewTestPreset {
+  name?: string;
+  folder?: string;
+  connection?: string;
+  /** App API name; when the org has none by that name, an app with this label is used. */
+  app?: string;
+  appLabel?: string;
+  startKind?: StartKind;
+  object?: string;
+}
+
+/** An app name without the `standard__` prefix some orgs report. */
+const bareApp = (n: string) => n.replace(/^standard__/, '');
+
+/** *Record your first test* (Setup guide): a new Lead in the Sales app. */
+export const FIRST_TEST_PRESET: NewTestPreset = {
+  name: 'My first test',
+  folder: 'lead',
+  app: 'LightningSales',
+  appLabel: 'Sales',
+  startKind: 'new',
+  object: 'Lead',
+};
 
 interface Props {
   root: string;
@@ -11,9 +36,10 @@ interface Props {
   onCancel: () => void;
   /** No connection yet: *Connect to Salesforce* opens the Connections panel. */
   onConnect?: () => void;
+  initial?: NewTestPreset | undefined;
 }
 
-type StartKind = '' | 'new' | 'list' | 'record';
+export type StartKind = '' | 'new' | 'list' | 'record';
 
 const DOCK_KEY = 'saral.recorderDocked';
 
@@ -30,17 +56,19 @@ const errText = (e: unknown) =>
  * starts with UI Connect and UI Navigate steps to the app and the start page; the Recorder opens
  * there (docked beside the browser unless *Docked Recorder* is off).
  */
-export function NewTestDialog({ root, onCreated, onCancel, onConnect }: Props) {
-  const [name, setName] = useState('');
-  const [folder, setFolder] = useState('');
+export function NewTestDialog({ root, onCreated, onCancel, onConnect, initial }: Props) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [folder, setFolder] = useState(initial?.folder ?? '');
   const [folders, setFolders] = useState<string[]>([]);
   const [connections, setConnections] = useState<string[] | null>(null);
-  const [connection, setConnection] = useState('');
+  const [connection, setConnection] = useState(initial?.connection ?? '');
   const [apps, setApps] = useState<{ name: string; label: string }[] | null>(null);
   const [app, setApp] = useState('');
+  /** The preset app, applied once the org's apps are read (then dropped). */
+  const presetApp = useRef(initial?.app ? { name: initial.app, label: initial.appLabel } : null);
   const [objects, setObjects] = useState<{ apiName: string; label: string }[]>([]);
-  const [startKind, setStartKind] = useState<StartKind>('');
-  const [object, setObject] = useState('');
+  const [startKind, setStartKind] = useState<StartKind>(initial?.startKind ?? '');
+  const [object, setObject] = useState(initial?.object ?? '');
   const [recordId, setRecordId] = useState('');
   const [launch, setLaunch] = useState(true);
   const [docked, setDocked] = useState(() => localStorage.getItem(DOCK_KEY) !== 'false');
@@ -77,6 +105,13 @@ export function NewTestDialog({ root, onCreated, onCancel, onConnect }: Props) {
           .map((c) => ({ name: c.name, label: c.label }))
           .sort((a, b) => a.label.localeCompare(b.label));
         setApps(list);
+        const want = presetApp.current;
+        presetApp.current = null;
+        const found =
+          want &&
+          (list.find((a) => bareApp(a.name) === bareApp(want.name)) ??
+            list.find((a) => want.label && a.label === want.label));
+        if (found) setApp(found.name);
         if (!list.length) setHint('No apps in the Metadata Cache: run Sync Metadata first.');
       })
       .catch((e: unknown) => {

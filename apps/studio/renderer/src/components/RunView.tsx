@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { EmptyState } from './ui/EmptyState';
 import type { Step, TestCase } from '@saral/model';
 import type {
   CompareRow,
@@ -562,7 +563,21 @@ function RunTab({
 }
 
 /** Run history, Compare runs and Consolidate reports. */
-export function ReportsBrowser({ root, refreshKey }: { root: string; refreshKey: number }) {
+/** The next action an empty Run history offers (M12a-4). */
+export interface EmptyRunsAction {
+  label: string;
+  run: () => void;
+}
+
+export function ReportsBrowser({
+  root,
+  refreshKey,
+  emptyAction,
+}: {
+  root: string;
+  refreshKey: number;
+  emptyAction?: EmptyRunsAction | undefined;
+}) {
   const [runs, setRuns] = useState<RunSummaryDto[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [compare, setCompare] = useState<CompareRow[] | null>(null);
@@ -607,7 +622,15 @@ export function ReportsBrowser({ root, refreshKey }: { root: string; refreshKey:
         <button onClick={load}>Refresh</button>
       </div>
       {message && <p className="muted">{message}</p>}
-      {runs && runs.length === 0 && <p className="muted">No runs yet.</p>}
+      {runs &&
+        runs.length === 0 &&
+        (emptyAction ? (
+          <EmptyState title="No runs yet" action={emptyAction.label} onAction={emptyAction.run}>
+            Run a test to see its steps, screenshots and report here.
+          </EmptyState>
+        ) : (
+          <p className="muted">No runs yet.</p>
+        ))}
       {runs && runs.length > 0 && (
         <table aria-label="Runs">
           <thead>
@@ -705,8 +728,10 @@ export function RunPanel({
   onCloseRun,
   onRerun,
   onHide,
+  emptyAction,
 }: {
   root: string;
+  emptyAction?: EmptyRunsAction | undefined;
   runs: RunState[];
   active: string;
   onActive: (id: string) => void;
@@ -752,7 +777,7 @@ export function RunPanel({
         </button>
       </div>
       {active === 'history' || !current ? (
-        <ReportsBrowser root={root} refreshKey={finished} />
+        <ReportsBrowser root={root} refreshKey={finished} emptyAction={emptyAction} />
       ) : (
         <RunTab key={current.info.runId} run={current} root={root} onRerun={onRerun} />
       )}

@@ -140,5 +140,18 @@ export const RawCaptureSchema = z.strictObject({
   toast: z.string().nullable().default(null),
   /** Item of the app's navigation bar (M12a-3): drafted as a UI Navigate. */
   navItem: z.strictObject({ label: z.string(), href: z.string() }).nullable().default(null),
+  /**
+   * Part of a record page the element is in (M12a-5): the Record header title, a Highlights
+   * field (its label), a Path stage (its name; `value` is the current stage), a tab or a related
+   * list's header. `value` is the text the header, highlights field or path shows.
+   */
+  region: z
+    .strictObject({
+      kind: z.enum(['header', 'highlights', 'path', 'tab', 'relatedListHeader']),
+      label: z.string().nullable(),
+      value: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 export type RawCapture = z.infer<typeof RawCaptureSchema>;

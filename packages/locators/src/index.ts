@@ -68,3 +68,4 @@ export async function fieldHandle(
 }
 export * from './pageObject';
 export * from './table';
+export * from './regions';

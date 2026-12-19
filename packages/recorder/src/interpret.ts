@@ -1,4 +1,5 @@
 import {
+  compoundParent,
   findFrame,
   framePath,
   listCandidates,
@@ -11,6 +12,7 @@ import type {
   FieldMeta,
   FrameScope,
   Interaction,
+  LayoutMeta,
   PageContext,
   PicklistMeta,
   PoLocator,
@@ -66,6 +68,37 @@ export function navObject(href: string): string | null {
 export interface InterpreterMetadata extends MetadataSource {
   picklists?(object: string, recordTypeId?: string | null): Promise<PicklistMeta[]>;
   actions?(object: string): Promise<ActionMeta[]>;
+  /** Record header title and highlights fields (M12a-5). */
+  compactLayout?(object: string, recordTypeId?: string | null): Promise<LayoutMeta>;
+}
+
+/** Fields of a compact layout in order: the first is the Record header title (M12a-5). */
+export function compactFields(l: LayoutMeta | null): { label: string; field: string }[] {
+  const out: { label: string; field: string }[] = [];
+  for (const s of l?.sections ?? [])
+    for (const row of s.rows)
+      for (const item of row) {
+        // A compound item (Name: Salutation, FirstName, LastName) stands for its parent field.
+        const last = item.fields[item.fields.length - 1];
+        const field =
+          item.fields.length > 1 && last
+            ? (compoundParent(last) ?? item.fields[0])
+            : item.fields[0];
+        if (field) out.push({ label: item.label, field });
+      }
+  return out;
+}
+
+/** The record action a header button's selection marker names (`sfdc:QuickAction.Global.NewCase`). */
+export function actionName(
+  selectionName: string | null,
+  object: string | undefined,
+): string | null {
+  const q = /^sfdc:QuickAction\.(.+)$/.exec(selectionName ?? '');
+  if (q?.[1]) return q[1];
+  const b = /^sfdc:StandardButton\.(\w+)\.(\w+)$/.exec(selectionName ?? '');
+  if (b?.[2] && (!object || b[1]?.toLowerCase() === object.toLowerCase())) return b[2];
+  return null;
 }
 
 /** Capture → semantic target (spec §6.2 "classify"). */
@@ -85,7 +118,28 @@ export function classify(c: RawCapture, ctx: PageContext): DraftTarget {
   const name = c.attrs['name'];
   if (ctx.object && name && /^[A-Z]\w*$/.test(name) && c.hosts.some((h) => LAYOUT_HOSTS.has(h)))
     return { kind: 'sfField', object: ctx.object, field: name, section: null };
+  const region = c.region;
+  if (region?.kind === 'path' && ctx.object)
+    return {
+      kind: 'sfPath',
+      object: ctx.object,
+      ...(region.label && c.action !== 'addAssertion' ? { stage: region.label } : {}),
+    };
+  if (region?.kind === 'tab' && region.label) return { kind: 'sfTab', name: region.label };
+  if (region?.kind === 'relatedListHeader' && ctx.object && (c.relatedList || region.label))
+    return {
+      kind: 'sfRelatedList',
+      object: ctx.object,
+      relationship: c.relatedList?.relationship ?? c.relatedList?.title ?? region.label ?? '',
+    };
+  // Record header title: the compact layout's first field; `interpret` checks it against metadata.
+  if (region?.kind === 'header' && ctx.object)
+    return { kind: 'sfField', object: ctx.object, field: 'Name', section: null, area: 'header' };
   if (c.button && c.button.label) {
+    // A record action in the header (quick action or standard button marker): its API name.
+    const action = c.button.area === 'header' ? actionName(c.selectionName, ctx.object) : null;
+    if (action)
+      return { kind: 'sfAction', ...(ctx.object ? { object: ctx.object } : {}), name: action };
     return {
       kind: 'sfButton',
       ...(ctx.object ? { object: ctx.object } : {}),
@@ -163,6 +217,12 @@ export function defaultInteraction(
 ): Interaction {
   if (action === 'addAssertion') return 'assert';
   if (action === 'clickElement') return 'click';
+  // Record header, highlights fields and the current path stage only show values (M12a-5).
+  const readOnly =
+    (target.kind === 'sfField' && target.area !== undefined && target.area !== 'form') ||
+    (target.kind === 'sfPath' && !target.stage);
+  if (readOnly) return action === 'setValue' ? 'assert' : 'read';
+  if (target.kind === 'sfPath') return 'click';
   if (action === 'setValue' && target.kind === 'sfField')
     return valueTypeFor(field) === 'list' ? 'select' : 'set';
   if (target.kind === 'sfButton' || target.kind === 'sfAction' || target.kind === 'sfTab')
@@ -208,6 +268,42 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
     row = rd.row;
   }
   const md = opts.metadata;
+
+  // Record header title / Highlights field: the field from the compact layout (M12a-5).
+  const region = c.region;
+  if (
+    !opts.web &&
+    pageContext.object &&
+    (region?.kind === 'header' || region?.kind === 'highlights')
+  ) {
+    const compact = md?.compactLayout
+      ? compactFields(
+          await md.compactLayout(pageContext.object, pageContext.recordType).catch(() => null),
+        )
+      : [];
+    const want = (region.label ?? '').toLowerCase();
+    const hit =
+      region.kind === 'header'
+        ? compact[0]
+        : (compact.find((f) => f.label.toLowerCase() === want) ??
+          (await (async () => {
+            // No compact layout: a field whose label is the highlights label.
+            const f = md
+              ? await md.field(pageContext.object ?? '', region.label ?? '').catch(() => null)
+              : null;
+            return f ? { label: f.label, field: f.apiName } : undefined;
+          })()));
+    if (hit)
+      target = {
+        kind: 'sfField',
+        object: pageContext.object,
+        field: hit.field,
+        section: null,
+        area: region.kind,
+      };
+    else if (region.kind === 'highlights')
+      target = { kind: 'unknown', description: `highlights field "${region.label ?? ''}"` };
+  }
 
   // Button: prefer the action API name from metadata over the visible label.
   if (target.kind === 'sfButton' && target.object && md?.actions && !c.button?.name) {
@@ -268,7 +364,12 @@ export async function interpret(c: RawCapture, opts: InterpretOptions = {}): Pro
   const navObj = c.navItem ? navObject(c.navItem.href) : null;
   const navTo = navObj && c.navItem ? { label: c.navItem.label || navObj, object: navObj } : null;
 
-  let value = target.kind === 'sfField' ? c.value : null;
+  let value =
+    target.kind === 'sfField'
+      ? c.value
+      : target.kind === 'sfPath' && !target.stage
+        ? (region?.value ?? null)
+        : null;
   if (value === '--None--' || value === '') value = null;
 
   return {

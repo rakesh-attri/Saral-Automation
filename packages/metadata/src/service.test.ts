@@ -191,6 +191,80 @@ describe('MetadataService + cache', () => {
     again.cache.close();
   });
 
+  it('M12a-5: compact layout, record quick actions and related lists, cached', async () => {
+    const api = fakeApi({
+      '/ui-api/layout/Lead?layoutType=Compact&mode=View': {
+        id: '0AH',
+        sections: [
+          {
+            // The UI API sends compact layout sections without an id or heading.
+            id: null,
+            heading: null,
+            useHeading: false,
+            columns: 1,
+            layoutRows: [
+              {
+                layoutItems: [
+                  {
+                    label: 'Name',
+                    layoutComponents: [{ apiName: 'Name', componentType: 'Field' }],
+                  },
+                ],
+              },
+              {
+                layoutItems: [
+                  {
+                    label: 'Company',
+                    layoutComponents: [{ apiName: 'Company', componentType: 'Field' }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      '/ui-api/related-list-info/Lead': {
+        relatedLists: [
+          {
+            relatedListId: 'CampaignMembers',
+            label: 'Campaign History',
+            entityApiName: 'CampaignMember',
+          },
+          { relatedListId: null, label: 'broken' },
+        ],
+      },
+      '/ui-api/actions/object/Lead/record-create': { actions: {} },
+      '/sobjects/Lead/describe/layouts/': {
+        buttonLayoutSection: { detailButtons: [{ name: 'Submit', label: 'Submit for Approval' }] },
+        quickActionList: {
+          quickActionListItems: [
+            { quickActionName: 'Global.NewCase', label: 'New Case', type: 'Create' },
+            { quickActionName: 'Submit', label: 'dup' },
+          ],
+        },
+      },
+      ...routes, // after the specific routes: the fake matches by prefix, in order
+    });
+    const svc = new MetadataService(new MetadataCache(':memory:'), async () => api);
+    const compact = await svc.compactLayout('Lead');
+    expect(compact.mode).toBe('View');
+    expect(compact.sections[0]?.rows.map((r) => r[0]?.fields[0])).toEqual(['Name', 'Company']);
+    // The Full View layout and the compact layout are cached apart.
+    expect(svc.cache.layout('Lead', 'View', RT)).toBeNull();
+    expect(await svc.relatedLists('Lead')).toEqual([
+      { relationship: 'CampaignMembers', label: 'Campaign History', object: 'CampaignMember' },
+    ]);
+    const actions = await svc.actions('Lead');
+    expect(actions.map((a) => [a.apiName, a.source])).toEqual([
+      ['Submit', 'layoutButton'],
+      ['Global.NewCase', 'quickAction'],
+    ]);
+    const calls = api.get.mock.calls.length;
+    await svc.compactLayout('Lead');
+    await svc.relatedLists('Lead');
+    expect(api.get.mock.calls.length).toBe(calls);
+  });
+
   it('de-duplicates concurrent loads and searches cached fields', async () => {
     const api = fakeApi(routes);
     const svc = new MetadataService(new MetadataCache(':memory:'), async () => api);

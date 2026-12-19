@@ -5,7 +5,11 @@ import type { DraftStep, DraftTarget } from './interpret';
 export function targetTitle(t: DraftTarget, fieldLabel?: string | null): string {
   switch (t.kind) {
     case 'sfField':
+      if (t.area === 'header') return `${t.object} header · ${fieldLabel ?? t.field}`;
+      if (t.area === 'highlights') return `${t.object} highlights · ${fieldLabel ?? t.field}`;
       return fieldLabel ?? t.field;
+    case 'sfPath':
+      return t.stage ? `${t.object} path · ${t.stage}` : `${t.object} path · current stage`;
     case 'sfButton':
     case 'sfAction':
     case 'sfTab':
@@ -50,6 +54,25 @@ export function quickOffer(d: DraftStep, id: string): QuickAddOffer | null {
   if (d.target.kind === 'unknown' || d.row) return null;
   const field = d.target.kind === 'sfField' || d.target.kind === 'poField';
   const fill: QuickInteraction = d.valueType === 'list' ? 'select' : 'set';
+  // Record header, highlights fields and the path show values: assert or click, never set.
+  const shown =
+    (d.target.kind === 'sfField' && d.target.area !== undefined && d.target.area !== 'form') ||
+    d.target.kind === 'sfPath';
+  if (shown) {
+    const assertable = d.target.kind !== 'sfPath' || !d.target.stage;
+    const interactions: QuickInteraction[] = assertable ? ['assert', 'click'] : ['click'];
+    const current = d.value ?? '';
+    return {
+      id,
+      title: draftTitle(d),
+      interactions,
+      interaction: assertable && d.action !== 'clickElement' ? 'assert' : 'click',
+      input: 'text',
+      options: [],
+      value: current,
+      current,
+    };
+  }
   const interactions: QuickInteraction[] = field ? [fill, 'assert', 'click'] : ['click'];
   const interaction: QuickInteraction =
     d.action === 'addAssertion' && field

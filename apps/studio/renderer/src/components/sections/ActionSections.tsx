@@ -198,6 +198,23 @@ export function ElementInfoSection({
                 ))}
             </select>
           </label>
+          <label>
+            Shows on
+            <select
+              aria-label="Shows on"
+              value={target.area ?? 'form'}
+              onChange={(e) => {
+                const area = e.target.value as 'form' | 'header' | 'highlights';
+                const { area: _old, ...rest } = target;
+                void _old;
+                onChange({ ...step, target: area === 'form' ? rest : { ...rest, area } });
+              }}
+            >
+              <option value="form">Record form</option>
+              <option value="header">Record header</option>
+              <option value="highlights">Highlights panel</option>
+            </select>
+          </label>
           {fieldMeta && (
             <p className="chips" aria-label="Field metadata">
               <span className="chip">{fieldMeta.dataType}</span>
@@ -234,6 +251,22 @@ export function ElementInfoSection({
         </p>
       ) : target.kind === 'sfListView' ? (
         <p>{target.object} list view</p>
+      ) : target.kind === 'sfPath' ? (
+        <label>
+          Path stage
+          <input
+            value={target.stage ?? ''}
+            placeholder="Empty: the current stage"
+            onChange={(e) => {
+              const { stage: _old, ...rest } = target;
+              void _old;
+              onChange({
+                ...step,
+                target: e.target.value ? { ...rest, stage: e.target.value } : rest,
+              });
+            }}
+          />
+        </label>
       ) : (
         <p>
           {target.object} related list <strong>{target.relationship}</strong>

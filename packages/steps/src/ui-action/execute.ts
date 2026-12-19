@@ -20,6 +20,7 @@ import {
   activeScope,
   cellText,
   fieldHandle,
+  readRegionValue,
   findFrame,
   LocatorNotFoundError,
   isPoTable,
@@ -256,6 +257,15 @@ async function clickAndAnswer(
   }
 }
 
+/** Record page regions (M12a-5): their value is read without labels (highlights, path). */
+const isRegion = (t: Target): boolean =>
+  (t.kind === 'sfField' && (t.area === 'header' || t.area === 'highlights')) ||
+  t.kind === 'sfPath' ||
+  t.kind === 'sfRelatedList';
+
+const textOf = (t: Target, loc: Locator): Promise<string> =>
+  isRegion(t) ? readRegionValue(loc) : loc.innerText().then((s) => s.trim());
+
 async function genericAction(
   step: UiActionStep,
   ctx: RunContext,
@@ -321,15 +331,10 @@ async function genericAction(
       return {};
     }
     case 'read':
-      return { output: (await loc.innerText()).trim() };
+      return { output: await textOf(step.target, loc) };
     case 'assert':
       return {
-        output: await assertEventually(
-          async () => (await loc.innerText()).trim(),
-          step,
-          ctx,
-          left(),
-        ),
+        output: await assertEventually(() => textOf(step.target, loc), step, ctx, left()),
       };
     case 'readAttribute':
       if (!step.attribute) throw new Error('Read attribute needs an attribute name');
@@ -589,7 +594,7 @@ export const uiAction: StepExecutor<UiActionStep> = {
     if (step.interaction === 'rowAction') throw new Error('Row action needs a Row Scope');
     let loc: Locator;
     let handle: FieldHandle | null = null;
-    if (target.kind === 'sfField') {
+    if (target.kind === 'sfField' && !isRegion(target)) {
       const opts = { metadata: meta, actionTimeoutMs: Math.min(t, 15_000) };
       const onRecordPage = pc.kind === 'sfRecord' && (pc.mode === 'view' || pc.mode === 'edit');
       try {

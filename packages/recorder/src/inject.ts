@@ -178,6 +178,91 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       href,
     };
   };
+  /** Text of the flat tree (shadow roots and slotted content; innerText skips them). */
+  const flatText = (n: any): string => {
+    if (n.nodeType === 3) return n.textContent || '';
+    if (n.nodeType !== 1 || /^(style|script|template)$/i.test(n.tagName)) return '';
+    const kids: any[] =
+      n.tagName === 'SLOT' && n.assignedNodes({ flatten: true }).length
+        ? n.assignedNodes({ flatten: true })
+        : Array.from((n.shadowRoot || n).childNodes);
+    const inner = kids.map(flatText).join('');
+    return /^(p|div|li|br|h\d)$/i.test(n.tagName) ? ` ${inner} ` : inner;
+  };
+  /** Text of a highlights item's value: its light-DOM children (the label is in its shadow root). */
+  const lightText = (el: any): string =>
+    clean(
+      Array.from(el.children || [])
+        .map(flatText)
+        .join(' '),
+    );
+  /**
+   * Record page region of the element (M12a-5): Record header title, Highlights field, Path
+   * stage, tab, related list header. Null elsewhere (and on buttons of the header's actions).
+   */
+  const regionOf = (el: any): unknown => {
+    const path = closest(el, '.slds-path');
+    if (path) {
+      const item = closest(el, '.slds-path__item');
+      const title = (i: any) => {
+        const t = i && deepFind(i, '.slds-path__title');
+        const a = i && deepFind(i, 'a');
+        return clean((t && t.textContent) || (a && a.getAttribute('title')) || '') || null;
+      };
+      const cur =
+        deepFind(path, '.slds-path__item.slds-is-current') ||
+        deepFind(path, '[aria-selected="true"]');
+      return {
+        kind: 'path',
+        label: title(item),
+        value: title(cur && closest(cur, '.slds-path__item')),
+      };
+    }
+    const hi = closest(el, 'records-highlights2');
+    if (
+      hi &&
+      !closest(
+        el,
+        'button, a[role="button"], lightning-button, runtime_platform_actions-actions-ribbon, .forceActionsContainer',
+      )
+    ) {
+      const det = closest(el, 'records-highlights-details-item');
+      if (det) {
+        const l = deepFind(det, '.slds-text-title');
+        const label = l ? l.getAttribute('title') || clean(l.textContent) : null;
+        return { kind: 'highlights', label: label || null, value: lightText(det) || null };
+      }
+      const title = closest(el, '[slot="primaryField"]');
+      if (title)
+        return {
+          kind: 'header',
+          label: null,
+          value: clean(flatText(title)) || null,
+        };
+    }
+    const tab = closest(el, '[role="tab"]');
+    if (tab && !closest(el, GLOBAL_NAV) && !closest(el, '.slds-path'))
+      return {
+        kind: 'tab',
+        label:
+          tab.getAttribute('data-label') ||
+          tab.getAttribute('title') ||
+          clean(tab.textContent) ||
+          null,
+        value: null,
+      };
+    const rlHead = closest(el, '.slds-card__header, lst-list-view-manager-header');
+    const rl = rlHead && closest(rlHead, RELATED);
+    if (rl && !closest(el, 'button, a[role="button"], lightning-button, [role="menuitem"]')) {
+      const t = deepFind(rl, '.slds-card__header-title [title], .slds-card__header-title, h2');
+      return {
+        kind: 'relatedListHeader',
+        label: clean(t && (t.getAttribute('title') || t.textContent)) || null,
+        value: null,
+      };
+    }
+    return null;
+  };
   const capture = (el: any, action: string) => {
     const path = ancestors(el);
     let selectionName: string | null = null;
@@ -267,6 +352,9 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
     const rlRel = rlLink ? /\/related\/(\w+)\/view/.exec(rlLink.getAttribute('href') || '') : null;
     const modalEl = closest(el, MODAL);
     const modalTitle = modalEl ? deepFind(modalEl, 'h2, .slds-modal__title') : null;
+    const region = regionOf(el) as { kind: string; value: string | null } | null;
+    const shown =
+      region && (region.kind === 'header' || region.kind === 'highlights') ? region.value : null;
     const data = {
       action,
       url: topUrl(),
@@ -280,7 +368,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       fieldName,
       label,
       subField,
-      value: valueOf(el),
+      value: shown ?? valueOf(el),
       button,
       relatedList: rl
         ? { title: clean(rlTitle && rlTitle.textContent), relationship: rlRel ? rlRel[1] : null }
@@ -290,6 +378,7 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       inTableRow: !item && !!closest(el, 'tr[data-row-key-value], tbody tr, [role="row"]'),
       toast: toastText(el),
       navItem: navItemOf(el),
+      region,
     };
     // Left-click recording: only record-page / list / modal buttons, never global navigation.
     const btn = button as { area: string } | null;

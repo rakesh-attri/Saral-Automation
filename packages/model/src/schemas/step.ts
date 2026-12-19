@@ -40,6 +40,12 @@ export const TargetSchema = z.discriminatedUnion('kind', [
     object: ApiNameSchema,
     field: ApiNameSchema,
     section: z.string().nullable().default(null),
+    /**
+     * Where the field shows on a record page (M12a-5): the record form (default), the Record
+     * header title, or a Highlights field of the highlights panel (compact layout). Header and
+     * highlights fields are read-only: read / assert / click.
+     */
+    area: z.enum(['form', 'header', 'highlights']).optional(),
   }),
   z.strictObject({
     kind: z.literal('sfButton'),
@@ -60,6 +66,15 @@ export const TargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('poField'), pageObject: PageObjectRefSchema }),
   /** List view table: the list view showing on the page (Row Scope, table asserts). */
   z.strictObject({ kind: z.literal('sfListView'), object: ApiNameSchema }),
+  /**
+   * Path stage (M12a-5): the path of a record page. With `stage`, a click selects that stage;
+   * without it, read / assert compare the current stage.
+   */
+  z.strictObject({
+    kind: z.literal('sfPath'),
+    object: ApiNameSchema,
+    stage: z.string().min(1).optional(),
+  }),
 ]);
 export type Target = z.infer<typeof TargetSchema>;
 

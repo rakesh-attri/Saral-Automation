@@ -35,7 +35,13 @@ export function describePage(p: PageContext): string {
 function describeTarget(t: Target): string {
   switch (t.kind) {
     case 'sfField':
-      return t.field;
+      return t.area === 'header'
+        ? `${t.object} header · ${t.field}`
+        : t.area === 'highlights'
+          ? `${t.object} highlights · ${t.field}`
+          : t.field;
+    case 'sfPath':
+      return t.stage ? `${t.object} path · ${t.stage}` : `${t.object} path · current stage`;
     case 'sfButton':
     case 'sfAction':
     case 'sfTab':

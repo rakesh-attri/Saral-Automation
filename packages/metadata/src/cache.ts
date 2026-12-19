@@ -10,6 +10,7 @@ import {
   PageAssignmentSchema,
   ObjectSummarySchema,
   PicklistMetaSchema,
+  RelatedListMetaSchema,
   type ActionMeta,
   type ComponentKind,
   type ComponentMeta,
@@ -18,6 +19,7 @@ import {
   type LightningPageMeta,
   type ObjectMeta,
   type ObjectSummary,
+  type RelatedListMeta,
   type PageAssignment,
   type PicklistMeta,
 } from '@saral/model';
@@ -25,7 +27,10 @@ import type { z } from 'zod';
 
 // 2: labels are stored decoded (the UI API sends them HTML-escaped).
 // 3: fields carry `compoundFieldName` (Check Page Layout on Lightning record pages).
-const SCHEMA_VERSION = '3';
+// 4: actions include record-page quick actions; compact layouts and related lists (M12a-5).
+const SCHEMA_VERSION = '4';
+/** `layouts.mode` key of a compact layout (its `LayoutMeta.mode` is View). */
+const COMPACT = 'Compact';
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -48,6 +53,8 @@ CREATE TABLE IF NOT EXISTS layouts (
   object TEXT NOT NULL COLLATE NOCASE, record_type_id TEXT NOT NULL, mode TEXT NOT NULL,
   fetched_at TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (object, record_type_id, mode));
 CREATE TABLE IF NOT EXISTS actions (
+  object TEXT PRIMARY KEY COLLATE NOCASE, fetched_at TEXT NOT NULL, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS related_lists (
   object TEXT PRIMARY KEY COLLATE NOCASE, fetched_at TEXT NOT NULL, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS components (
   kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, label TEXT NOT NULL,
@@ -201,6 +208,34 @@ export class MetadataCache {
     return r ? parse(LayoutMetaSchema, r.json) : null;
   }
 
+  // ---- compact layouts (record header and highlights panel) ----
+  putCompactLayout(l: LayoutMeta): void {
+    const valid = LayoutMetaSchema.parse(l);
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO layouts (object, record_type_id, mode, fetched_at, json) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(valid.object, valid.recordTypeId, COMPACT, now(), JSON.stringify(valid));
+  }
+  compactLayout(object: string, recordTypeId: string): LayoutMeta | null {
+    const r = this.db
+      .prepare('SELECT json FROM layouts WHERE object = ? AND record_type_id = ? AND mode = ?')
+      .get(object, recordTypeId, COMPACT) as { json: string } | undefined;
+    return r ? parse(LayoutMetaSchema, r.json) : null;
+  }
+
+  // ---- related lists ----
+  putRelatedLists(object: string, list: RelatedListMeta[]): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO related_lists (object, fetched_at, json) VALUES (?, ?, ?)')
+      .run(object, now(), JSON.stringify(list.map((r) => RelatedListMetaSchema.parse(r))));
+  }
+  relatedLists(object: string): RelatedListMeta[] | null {
+    const r = this.db.prepare('SELECT json FROM related_lists WHERE object = ?').get(object) as
+      { json: string } | undefined;
+    return r ? (JSON.parse(r.json) as unknown[]).map((x) => RelatedListMetaSchema.parse(x)) : null;
+  }
+
   // ---- actions ----
   putActions(object: string, list: ActionMeta[]): void {
     this.db
@@ -305,6 +340,7 @@ export class MetadataCache {
         'picklist_sets',
         'layouts',
         'actions',
+        'related_lists',
       ]) {
         const col = t === 'object_info' ? 'api_name' : 'object';
         this.db.prepare(`DELETE FROM ${t} WHERE ${col} = ?`).run(apiName);
@@ -313,7 +349,7 @@ export class MetadataCache {
   }
   invalidateDependents(apiName: string): void {
     this.db.transaction(() => {
-      for (const t of ['picklists', 'picklist_sets', 'layouts', 'actions'])
+      for (const t of ['picklists', 'picklist_sets', 'layouts', 'actions', 'related_lists'])
         this.db.prepare(`DELETE FROM ${t} WHERE object = ?`).run(apiName);
     })();
   }
@@ -324,7 +360,7 @@ export class MetadataCache {
   }
   clear(): void {
     this.db.exec(
-      "DELETE FROM objects; DELETE FROM object_info; DELETE FROM fields; DELETE FROM record_types; DELETE FROM picklists; DELETE FROM picklist_sets; DELETE FROM layouts; DELETE FROM actions; DELETE FROM components; DELETE FROM component_sets; DELETE FROM lightning_pages; DELETE FROM page_assignments; DELETE FROM meta WHERE key <> 'schemaVersion';",
+      "DELETE FROM objects; DELETE FROM object_info; DELETE FROM fields; DELETE FROM record_types; DELETE FROM picklists; DELETE FROM picklist_sets; DELETE FROM layouts; DELETE FROM actions; DELETE FROM related_lists; DELETE FROM components; DELETE FROM component_sets; DELETE FROM lightning_pages; DELETE FROM page_assignments; DELETE FROM meta WHERE key <> 'schemaVersion';",
     );
   }
 }

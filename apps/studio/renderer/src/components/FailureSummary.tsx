@@ -10,10 +10,13 @@ export function FailureSummaryView({
   failure,
   root,
   onShowStep,
+  showScreenshot = false,
 }: {
   failure: FailureSummary;
   root: string;
   onShowStep?: ((stepId: string) => void) | undefined;
+  /** Show the failure screenshot at once (Run view) instead of *Show screenshot*. */
+  showScreenshot?: boolean;
 }) {
   return (
     <div className="failure-summary" role="alert" aria-label="Run failure">
@@ -27,7 +30,9 @@ export function FailureSummaryView({
           Show step
         </button>
       )}
-      {failure.screenshot && <Screenshot root={root} path={failure.screenshot} />}
+      {failure.screenshot && (
+        <Screenshot root={root} path={failure.screenshot} auto={showScreenshot} />
+      )}
     </div>
   );
 }

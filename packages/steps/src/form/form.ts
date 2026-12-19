@@ -428,11 +428,13 @@ export const TEST_SETTINGS_KEYS = [
   'setup',
   'teardown',
   'cleanup',
+  // Edited in its own Evidence section (inherited values shown), not in the generic form.
+  'evidence',
 ] as const;
 
 /** The Test settings form (every test-level field except id, name and steps). */
 export function testSettingsForm(): FormNode & { kind: 'object' } {
-  const node = formOf(TestSettingsSchema, '', new Set());
+  const node = formOf(TestSettingsSchema, '', new Set(['evidence']));
   if (node.kind !== 'object') throw new Error('Test settings schema is not an object');
   return node;
 }

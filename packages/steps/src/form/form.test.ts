@@ -173,7 +173,10 @@ describe('values and validation', () => {
     };
     walk(node, 'test');
     expect(bad).toEqual([]);
-    expect(node.fields.map((f) => f.key)).toEqual([...TEST_SETTINGS_KEYS]);
+    // Evidence has its own section (inherited values shown), not the generic form (M12a-6).
+    expect(node.fields.map((f) => f.key)).toEqual(
+      TEST_SETTINGS_KEYS.filter((k) => k !== 'evidence'),
+    );
     expect(validateTestSettings({ data: { file: 'x.csv' } })).toHaveProperty('data.file');
     expect(settingsOf({ id: 't_1', name: 'x', steps: [], cleanup: 'off' })).toEqual({
       cleanup: 'off',

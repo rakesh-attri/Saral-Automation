@@ -13,6 +13,7 @@ import {
   isDisabled,
   locate,
   newStepId,
+  resolveEvidence,
   UiActionStepSchema,
   type DropTarget,
   type StepType,
@@ -26,6 +27,7 @@ import type { ExistingStep } from './BuilderPanel';
 import { ErrorList } from './ErrorList';
 import { MetadataExplorer, UsageList } from './MetadataExplorer';
 import { TestSettings } from './TestSettings';
+import { EffectiveEvidenceContext, useProjectEvidence } from './EvidenceFields';
 import { fieldDropStep } from '@saral/steps/builder';
 import { PropertiesPanel } from './properties/PropertiesPanel';
 import { StepPalette } from './StepPalette';
@@ -114,6 +116,7 @@ export function TestViewer({
   );
 
   const [collapsed, setCollapsed] = useCollapsed(root, path, doc?.test.steps ?? null);
+  const projectEvidence = useProjectEvidence(root);
   const toggle = useCallback(
     (id: string, expand: boolean) => {
       const next = new Set(collapsed);
@@ -482,288 +485,293 @@ export function TestViewer({
     );
   };
 
+  const effectiveEvidence = resolveEvidence({ test: test.evidence, project: projectEvidence });
+
   return (
-    <article
-      className={`test-viewer${compact ? ' compact' : ''}`}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-      aria-label="Test editor"
-    >
-      {!compact && (
-        <>
-          <h2 className="truncate" title={test.name}>
-            {test.name}
-            {doc.dirty && (
-              <span className="dirty" aria-label="unsaved changes" title="Unsaved changes">
-                {' '}
-                ●
-              </span>
-            )}
-          </h2>
-          <p className="muted truncate test-path" title={`${path} · ${test.id}`}>
-            {path} · {test.id}
-            {test.tags.length > 0 && ` · ${test.tags.join(', ')}`}
-            {recording && ' · recording — new steps go after the selected step'}
-          </p>
-          {test.description && <p>{test.description}</p>}
-        </>
-      )}
-      {compact ? (
-        // Docked Recorder: the everyday actions; the rest are in the step menu (right-click).
-        <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
-          {button('addAfter')}
-          {button('del')}
-          {recording && onRerunStep && button('rerun')}
-          {debug?.onRunFrom && button('runFrom')}
-          <span className="sep" />
-          {(['undo', 'redo', 'save'] as const).map(button)}
-        </div>
-      ) : (
-        <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
-          <span className="toolbar-group">
-            {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
-          </span>
-          <span className="toolbar-group">
-            {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
+    <EffectiveEvidenceContext.Provider value={effectiveEvidence}>
+      <article
+        className={`test-viewer${compact ? ' compact' : ''}`}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        aria-label="Test editor"
+      >
+        {!compact && (
+          <>
+            <h2 className="truncate" title={test.name}>
+              {test.name}
+              {doc.dirty && (
+                <span className="dirty" aria-label="unsaved changes" title="Unsaved changes">
+                  {' '}
+                  ●
+                </span>
+              )}
+            </h2>
+            <p className="muted truncate test-path" title={`${path} · ${test.id}`}>
+              {path} · {test.id}
+              {test.tags.length > 0 && ` · ${test.tags.join(', ')}`}
+              {recording && ' · recording — new steps go after the selected step'}
+            </p>
+            {test.description && <p>{test.description}</p>}
+          </>
+        )}
+        {compact ? (
+          // Docked Recorder: the everyday actions; the rest are in the step menu (right-click).
+          <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
+            {button('addAfter')}
+            {button('del')}
             {recording && onRerunStep && button('rerun')}
             {debug?.onRunFrom && button('runFrom')}
-          </span>
-          <span className="toolbar-group">
-            {(['expandAll', 'collapseAll'] as const).map(button)}
-            <button
-              aria-pressed={explorer}
-              title="Drag fields onto a UI Page Context or an API step, objects onto the tree"
-              onClick={() => setExplorer((x) => !x)}
-            >
-              Metadata Explorer
-            </button>
-            <button aria-pressed={settings} onClick={() => setSettings((x) => !x)}>
-              Test settings
-            </button>
-          </span>
-          <span className="toolbar-group">{(['undo', 'redo', 'save'] as const).map(button)}</span>
-        </div>
-      )}
-      {draft && (
-        <div className="draft-banner" role="group" aria-label="Recovered changes">
-          <span>
-            Unsaved changes from {new Date(draft.savedAt).toLocaleString()} were recovered.
-          </span>
-          {draft.stale && (
-            <span className="warn">
-              The file changed on disk since — restoring replaces those changes.
+            <span className="sep" />
+            {(['undo', 'redo', 'save'] as const).map(button)}
+          </div>
+        ) : (
+          <div className="tree-toolbar" role="toolbar" aria-label="Step actions">
+            <span className="toolbar-group">
+              {(['addBefore', 'addAfter', 'addChild'] as const).map(button)}
             </span>
-          )}
-          {draft.error ? (
-            <ErrorList title="The recovered changes are no longer valid" errors={[draft.error]} />
-          ) : (
-            <button onClick={() => void resolveDraft(true)}>Restore</button>
-          )}
-          <button onClick={() => void resolveDraft(false)}>Discard</button>
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      {test.steps.length === 0 && (
-        <p className="muted">No steps yet — Add step or record with the Saral Recorder.</p>
-      )}
-      {settings && (
-        <TestSettings
-          test={test}
-          dataFiles={dataFiles}
-          onApply={send}
-          onClose={() => setSettings(false)}
-        />
-      )}
-      {usages && (
-        <UsageList
-          title={usages.title}
-          list={usages.list}
-          onClose={() => setUsages(null)}
-          onOpen={onOpenStep}
-        />
-      )}
-      <div className="editor-split">
-        <StepTree
-          test={test}
-          selection={selection}
-          onSelection={setSelection}
-          onOp={(op) => void apply(op)}
-          onEdit={() =>
-            // Docked Recorder: a double-clicked UI Action opens in the step card.
-            compact ? void actions.rerun.run() : setFocusForm((n) => (n ?? 0) + 1)
-          }
-          renaming={renaming}
-          onRenameDone={() => setRenaming(null)}
-          onContextMenu={(_id, x, y) => setMenu({ x, y })}
-          collapsed={collapsed}
-          onToggle={toggle}
-          breakpoints={debug?.breakpoints}
-          onToggleBreakpoint={debug?.onToggleBreakpoint}
-          pausedStepId={debug?.pausedStepId}
-          stepStatus={debug?.stepStatus}
-          onFieldDrop={(d, action) => {
-            if ('insert' in action) {
-              void apply({
-                kind: 'insert',
-                step: UiActionStepSchema.parse(fieldDropStep(d, newStepId(test))),
-                to: action.insert,
-              });
-              return;
-            }
-            const target = locate(test.steps, action.addField)?.step;
-            if (target)
-              void apply({
-                kind: 'replace',
-                id: target.id,
-                step: withDroppedField(target, d.field),
-                field: d.field,
-              });
-          }}
-          onObjectDrop={(object, to) => {
-            const r = objectDropStep(test, object, to, newStepId(test));
-            if ('step' in r)
-              void apply({ kind: 'insert', step: r.step, to }).then(() =>
-                setFocusForm((n) => (n ?? 0) + 1),
-              );
-          }}
-          onTestDrop={(testPath, to) => void dropTest(testPath, to)}
-        />
-        {explorer && <MetadataExplorer root={root} docked onOpenStep={onOpenStep} />}
-        {!compact && (
-          <PropertiesPanel
+            <span className="toolbar-group">
+              {(['group', 'ungroup', 'clone', 'disable', 'del', 'yaml'] as const).map(button)}
+              {recording && onRerunStep && button('rerun')}
+              {debug?.onRunFrom && button('runFrom')}
+            </span>
+            <span className="toolbar-group">
+              {(['expandAll', 'collapseAll'] as const).map(button)}
+              <button
+                aria-pressed={explorer}
+                title="Drag fields onto a UI Page Context or an API step, objects onto the tree"
+                onClick={() => setExplorer((x) => !x)}
+              >
+                Metadata Explorer
+              </button>
+              <button aria-pressed={settings} onClick={() => setSettings((x) => !x)}>
+                Test settings
+              </button>
+            </span>
+            <span className="toolbar-group">{(['undo', 'redo', 'save'] as const).map(button)}</span>
+          </div>
+        )}
+        {draft && (
+          <div className="draft-banner" role="group" aria-label="Recovered changes">
+            <span>
+              Unsaved changes from {new Date(draft.savedAt).toLocaleString()} were recovered.
+            </span>
+            {draft.stale && (
+              <span className="warn">
+                The file changed on disk since — restoring replaces those changes.
+              </span>
+            )}
+            {draft.error ? (
+              <ErrorList title="The recovered changes are no longer valid" errors={[draft.error]} />
+            ) : (
+              <button onClick={() => void resolveDraft(true)}>Restore</button>
+            )}
+            <button onClick={() => void resolveDraft(false)}>Discard</button>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        {test.steps.length === 0 && (
+          <p className="muted">No steps yet — Add step or record with the Saral Recorder.</p>
+        )}
+        {settings && (
+          <TestSettings
             root={root}
             test={test}
-            ids={ids}
+            dataFiles={dataFiles}
             onApply={send}
-            flushRef={flushForm}
-            onPending={setFormPending}
-            onSelect={(id) => setSelection(single(id))}
-            focusToken={focusForm}
-            yaml={yaml}
-            onYaml={setYaml}
+            onClose={() => setSettings(false)}
           />
         )}
-      </div>
-      {menu && (
-        <div
-          className="menu-backdrop"
-          onClick={() => setMenu(null)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setMenu(null);
-          }}
-        >
-          <ul
-            role="menu"
-            aria-label="Step menu"
-            className="context-menu"
-            style={{ left: menu.x, top: menu.y }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {(
-              [
-                'addBefore',
-                'addAfter',
-                'addChild',
-                '-',
-                'group',
-                'ungroup',
-                'clone',
-                'disable',
-                'del',
-                '-',
-                'rename',
-                // Docked Recorder: no properties panel to edit in.
-                ...(compact ? [] : (['edit', 'yaml'] as const)),
-                ...(recording && onRerunStep ? (['rerun'] as const) : []),
-                ...(debug?.onRunFrom ? (['runFrom'] as const) : []),
-                '-',
-                'expandAll',
-                'collapseAll',
-              ] as const
-            ).map((key: ActionKey | '-', i) =>
-              key === '-' ? (
-                <li key={`sep${i}`} role="separator" />
-              ) : (
-                <li
-                  key={key}
-                  role="menuitem"
-                  aria-disabled={!actions[key].enabled}
-                  onClick={() => runAction(actions[key])}
-                >
-                  {actions[key].label}
-                  {actions[key].keys && <span className="muted"> {actions[key].keys}</span>}
-                </li>
-              ),
-            )}
-            {one && <li role="separator" />}
-            {one && debug && (
-              <li
-                role="menuitem"
-                onClick={() => {
-                  debug.onToggleBreakpoint(one.id);
-                  setMenu(null);
-                }}
-              >
-                {debug.breakpoints.has(one.id) ? 'Remove breakpoint' : 'Add breakpoint'}
-              </li>
-            )}
-            {one && debug?.onRunToHere && (
-              <li
-                role="menuitem"
-                onClick={() => {
-                  debug.onRunToHere?.(one.id);
-                  setMenu(null);
-                }}
-              >
-                Run to here
-              </li>
-            )}
-            {one && (
-              <li
-                role="menuitem"
-                onClick={() =>
-                  findUsages(`${describeType(one.type)} steps`, {
-                    kind: 'stepType',
-                    type: one.type,
-                  })
-                }
-              >
-                Find Usages of {describeType(one.type)} steps
-              </li>
-            )}
-            {one &&
-              [...new Set(storedVariables(one))].map((v) => (
-                <li
-                  key={`var:${v}`}
-                  role="menuitem"
-                  onClick={() => findUsages(`variable ${v}`, { kind: 'variable', name: v })}
-                >
-                  Find Usages of variable {v}
-                </li>
-              ))}
-            {one?.type === 'callTest' && (
-              <li
-                role="menuitem"
-                onClick={() => findUsages(one.test, { kind: 'reusableTest', path: one.test })}
-              >
-                Find Usages of {one.test}
-              </li>
-            )}
-          </ul>
+        {usages && (
+          <UsageList
+            title={usages.title}
+            list={usages.list}
+            onClose={() => setUsages(null)}
+            onOpen={onOpenStep}
+          />
+        )}
+        <div className="editor-split">
+          <StepTree
+            test={test}
+            selection={selection}
+            onSelection={setSelection}
+            onOp={(op) => void apply(op)}
+            onEdit={() =>
+              // Docked Recorder: a double-clicked UI Action opens in the step card.
+              compact ? void actions.rerun.run() : setFocusForm((n) => (n ?? 0) + 1)
+            }
+            renaming={renaming}
+            onRenameDone={() => setRenaming(null)}
+            onContextMenu={(_id, x, y) => setMenu({ x, y })}
+            collapsed={collapsed}
+            onToggle={toggle}
+            breakpoints={debug?.breakpoints}
+            onToggleBreakpoint={debug?.onToggleBreakpoint}
+            pausedStepId={debug?.pausedStepId}
+            stepStatus={debug?.stepStatus}
+            onFieldDrop={(d, action) => {
+              if ('insert' in action) {
+                void apply({
+                  kind: 'insert',
+                  step: UiActionStepSchema.parse(fieldDropStep(d, newStepId(test))),
+                  to: action.insert,
+                });
+                return;
+              }
+              const target = locate(test.steps, action.addField)?.step;
+              if (target)
+                void apply({
+                  kind: 'replace',
+                  id: target.id,
+                  step: withDroppedField(target, d.field),
+                  field: d.field,
+                });
+            }}
+            onObjectDrop={(object, to) => {
+              const r = objectDropStep(test, object, to, newStepId(test));
+              if ('step' in r)
+                void apply({ kind: 'insert', step: r.step, to }).then(() =>
+                  setFocusForm((n) => (n ?? 0) + 1),
+                );
+            }}
+            onTestDrop={(testPath, to) => void dropTest(testPath, to)}
+          />
+          {explorer && <MetadataExplorer root={root} docked onOpenStep={onOpenStep} />}
+          {!compact && (
+            <PropertiesPanel
+              root={root}
+              test={test}
+              ids={ids}
+              onApply={send}
+              flushRef={flushForm}
+              onPending={setFormPending}
+              onSelect={(id) => setSelection(single(id))}
+              focusToken={focusForm}
+              yaml={yaml}
+              onYaml={setYaml}
+            />
+          )}
         </div>
-      )}
-      {palette && (
-        <StepPalette
-          where={palette.where}
-          onPick={(t) => void pick(t)}
-          onClose={() => setPalette(null)}
-        />
-      )}
-    </article>
+        {menu && (
+          <div
+            className="menu-backdrop"
+            onClick={() => setMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu(null);
+            }}
+          >
+            <ul
+              role="menu"
+              aria-label="Step menu"
+              className="context-menu"
+              style={{ left: menu.x, top: menu.y }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {(
+                [
+                  'addBefore',
+                  'addAfter',
+                  'addChild',
+                  '-',
+                  'group',
+                  'ungroup',
+                  'clone',
+                  'disable',
+                  'del',
+                  '-',
+                  'rename',
+                  // Docked Recorder: no properties panel to edit in.
+                  ...(compact ? [] : (['edit', 'yaml'] as const)),
+                  ...(recording && onRerunStep ? (['rerun'] as const) : []),
+                  ...(debug?.onRunFrom ? (['runFrom'] as const) : []),
+                  '-',
+                  'expandAll',
+                  'collapseAll',
+                ] as const
+              ).map((key: ActionKey | '-', i) =>
+                key === '-' ? (
+                  <li key={`sep${i}`} role="separator" />
+                ) : (
+                  <li
+                    key={key}
+                    role="menuitem"
+                    aria-disabled={!actions[key].enabled}
+                    onClick={() => runAction(actions[key])}
+                  >
+                    {actions[key].label}
+                    {actions[key].keys && <span className="muted"> {actions[key].keys}</span>}
+                  </li>
+                ),
+              )}
+              {one && <li role="separator" />}
+              {one && debug && (
+                <li
+                  role="menuitem"
+                  onClick={() => {
+                    debug.onToggleBreakpoint(one.id);
+                    setMenu(null);
+                  }}
+                >
+                  {debug.breakpoints.has(one.id) ? 'Remove breakpoint' : 'Add breakpoint'}
+                </li>
+              )}
+              {one && debug?.onRunToHere && (
+                <li
+                  role="menuitem"
+                  onClick={() => {
+                    debug.onRunToHere?.(one.id);
+                    setMenu(null);
+                  }}
+                >
+                  Run to here
+                </li>
+              )}
+              {one && (
+                <li
+                  role="menuitem"
+                  onClick={() =>
+                    findUsages(`${describeType(one.type)} steps`, {
+                      kind: 'stepType',
+                      type: one.type,
+                    })
+                  }
+                >
+                  Find Usages of {describeType(one.type)} steps
+                </li>
+              )}
+              {one &&
+                [...new Set(storedVariables(one))].map((v) => (
+                  <li
+                    key={`var:${v}`}
+                    role="menuitem"
+                    onClick={() => findUsages(`variable ${v}`, { kind: 'variable', name: v })}
+                  >
+                    Find Usages of variable {v}
+                  </li>
+                ))}
+              {one?.type === 'callTest' && (
+                <li
+                  role="menuitem"
+                  onClick={() => findUsages(one.test, { kind: 'reusableTest', path: one.test })}
+                >
+                  Find Usages of {one.test}
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
+        {palette && (
+          <StepPalette
+            where={palette.where}
+            onPick={(t) => void pick(t)}
+            onClose={() => setPalette(null)}
+          />
+        )}
+      </article>
+    </EffectiveEvidenceContext.Provider>
   );
 }

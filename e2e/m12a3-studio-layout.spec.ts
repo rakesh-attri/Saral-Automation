@@ -145,6 +145,36 @@ const VIEWS: View[] = [
     },
   },
   {
+    name: 'test-settings-evidence',
+    open: async (p) => {
+      await openProject(p);
+      await openFile(p, /CreateLead/);
+      await p.getByRole('button', { name: 'Test settings' }).click();
+      const fields = p.locator('.test-settings .evidence-fields');
+      await fields.waitFor({ timeout: 10_000 });
+      // Below the generic settings: the panel scrolls to the Evidence section.
+      await fields.scrollIntoViewIfNeeded();
+    },
+    required: [['.test-settings .evidence-fields', 'Evidence fields']],
+  },
+  {
+    name: 'evidence-dialog',
+    open: async (p) => {
+      await openProject(p);
+      await p.getByRole('banner').getByRole('button', { name: 'Project menu' }).click();
+      await p.getByRole('menuitem', { name: 'Evidence…' }).click();
+      await p.locator('[role="dialog"][aria-label="Project evidence"] select').first().waitFor();
+    },
+  },
+  {
+    name: 'run-options',
+    open: async (p) => {
+      await openProject(p);
+      await p.getByRole('banner').getByRole('button', { name: 'Run options' }).click();
+      await p.locator('.run-options').waitFor({ timeout: 10_000 });
+    },
+  },
+  {
     name: 'new-test-dialog',
     open: async (p) => {
       await openProject(p);

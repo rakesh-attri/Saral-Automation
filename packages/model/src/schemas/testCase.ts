@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { NameSchema, VariableValueSchema } from './common';
+import { EvidenceSchema } from './evidence';
 import { DataSourceSchema, StepSchema, VariableNameSchema } from './step';
 
 /** A Reusable test input: default value and whether a Call Test must give it. */
@@ -44,6 +45,8 @@ const testSettingsShape = {
   teardown: z.array(TestPathSchema).meta({ title: 'Teardown tests' }).optional(),
   /** Cleanup: delete records registered during the run when it ends (default `auto`). */
   cleanup: z.enum(['auto', 'off']).optional(),
+  /** Evidence: screenshots, video and trace of this test (unset fields inherit). */
+  evidence: EvidenceSchema.meta({ title: 'Evidence' }).optional(),
 };
 
 /** Test settings: every test-level field except id, name and steps (Studio Test settings form). */

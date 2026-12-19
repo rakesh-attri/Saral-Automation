@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { PlanFolder, PlanSettings, TestInstance, TestPlan } from '@saral/model';
+import {
+  cleanEvidence,
+  type PlanFolder,
+  type PlanSettings,
+  type TestInstance,
+  type TestPlan,
+} from '@saral/model';
+import { EvidenceFields, useProjectEvidence } from './EvidenceFields';
 import type { BrowserChoice } from '../../../shared/ipc';
 
 const BROWSERS: BrowserChoice[] = ['chromium', 'chrome', 'edge', 'firefox'];
@@ -119,6 +126,9 @@ export function cleanPlan(p: TestPlan): TestPlan {
   if (out.retries === undefined) delete out.retries;
   if (out.headless === undefined) delete out.headless;
   if (!out.watchdog?.idleMs) delete out.watchdog;
+  const evidence = cleanEvidence(out.evidence);
+  if (evidence) out.evidence = evidence;
+  else delete out.evidence;
   return out;
 }
 
@@ -466,6 +476,7 @@ export function PlanEditor({
   onRun: (path: string) => void;
 }) {
   const [plan, setPlan] = useState<TestPlan | null>(null);
+  const projectEvidence = useProjectEvidence(root);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
@@ -640,6 +651,19 @@ export function PlanEditor({
           />
         </label>
         <SlaFields label="SLA" sla={plan.sla} onChange={(sla) => edit((p) => ({ ...p, sla }))} />
+      </fieldset>
+
+      <fieldset aria-label="Evidence">
+        <legend>Evidence</legend>
+        <p className="muted small">
+          Screenshots, video and trace of the plan&apos;s tests. A test&apos;s own Evidence wins.
+        </p>
+        <EvidenceFields
+          idPrefix="plan-evidence"
+          value={plan.evidence}
+          below={{ project: projectEvidence }}
+          onChange={(evidence) => edit((p) => ({ ...p, evidence }))}
+        />
       </fieldset>
 
       <fieldset aria-label="Test Cycles">

@@ -1,3 +1,5 @@
+import type { ResolvedEvidence } from '@saral/model';
+
 export type StepStatus = 'passed' | 'failed' | 'skipped';
 
 export interface StepError {
@@ -138,6 +140,8 @@ export interface TestResult {
   /** Playwright traces kept for this test (`npx playwright show-trace <file>`). */
   traces?: string[];
   videos?: string[];
+  /** Evidence this test ran with: each value and where it came from (M12a-6). */
+  evidence?: ResolvedEvidence;
   /** The run was stopped before the test finished. */
   stopped?: boolean;
   /** Plan runs: Test Instance label, Plan Folder path, tags, worker and attempts (M11). */

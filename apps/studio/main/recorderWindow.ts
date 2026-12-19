@@ -39,7 +39,11 @@ export function splitOf(work: Rect, recorder: Rect): number {
 export interface DockWindow {
   getBounds(): Rect;
   setBounds(r: Rect): void;
-  on(event: 'resize' | 'move' | 'closed', cb: () => void): unknown;
+  /** `close` passes an event whose `preventDefault` keeps the window open. */
+  on(
+    event: 'resize' | 'move' | 'closed' | 'close',
+    cb: (e: { preventDefault(): void }) => void,
+  ): unknown;
   close(): void;
   focus(): void;
   isDestroyed(): boolean;
@@ -55,6 +59,12 @@ export interface RecorderDockDeps {
   onBrowserBounds(b: Rect): void;
   /** The Docked Recorder window closed (by the user or by `close`). */
   onClosed(): void;
+  /**
+   * The user closes the window (title-bar X, Alt+F4): unsaved changes → Save / Discard / Cancel.
+   * Resolves false to keep the window open. Not asked when `close` closes it (Finish, the
+   * Recorder's browser went away).
+   */
+  confirmClose?(): Promise<boolean>;
 }
 
 export interface UiSettings {
@@ -73,6 +83,8 @@ export async function readUiSettings(file: string): Promise<UiSettings> {
 /** The Docked Recorder window: at most one, placed by the saved Recorder split. */
 export function createRecorderDock(deps: RecorderDockDeps) {
   let win: DockWindow | null = null;
+  /** Windows `close` closes (no unsaved-changes question). */
+  const closing = new WeakSet<DockWindow>();
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   const saveSplit = async (split: number) => {
@@ -116,6 +128,19 @@ export function createRecorderDock(deps: RecorderDockDeps) {
       };
       w.on('resize', onUserResize);
       w.on('move', onUserResize);
+      let confirmed = false;
+      w.on('close', (e) => {
+        if (confirmed || closing.has(w) || !deps.confirmClose) return;
+        e.preventDefault();
+        void deps.confirmClose().then(
+          (ok) => {
+            if (!ok || w.isDestroyed()) return;
+            confirmed = true;
+            w.close();
+          },
+          () => undefined,
+        );
+      });
       w.on('closed', () => {
         if (win === w) win = null;
         deps.onClosed();
@@ -124,7 +149,10 @@ export function createRecorderDock(deps: RecorderDockDeps) {
     },
 
     close(): void {
-      if (win && !win.isDestroyed()) win.close();
+      if (win && !win.isDestroyed()) {
+        closing.add(win);
+        win.close();
+      }
       win = null;
     },
 

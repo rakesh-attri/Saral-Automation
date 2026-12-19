@@ -197,7 +197,7 @@ describe('Docked Recorder: layout (M12a-2)', () => {
       within(header)
         .getAllByRole('button')
         .map((b) => b.textContent?.trim()),
-    ).toEqual(['Recording', 'Run test', '']);
+    ).toEqual(['Recording', 'Run test', 'Finish', '']);
     fireEvent.click(screen.getByRole('button', { name: 'Recording: pause recording' }));
     await waitFor(() => expect(paused).toHaveBeenCalledWith(true));
     expect(await screen.findByRole('button', { name: 'Paused: resume recording' })).toBeVisible();
@@ -206,9 +206,10 @@ describe('Docked Recorder: layout (M12a-2)', () => {
     const items = [...screen.getByRole('menu', { name: 'More' }).querySelectorAll('button')].map(
       (m) => m.textContent,
     );
-    expect(items.slice(0, 5)).toEqual([
+    expect(items.slice(0, 6)).toEqual([
       'Run from here',
       'Fresh browser',
+      'Video',
       'Record clicks',
       'Auto page steps',
       'Resume recording',
@@ -340,5 +341,59 @@ describe('Docked Recorder: Run from here (M12a-1b)', () => {
       '/p',
       expect.objectContaining({ fromStepId: 's_co', inRecorder: false }),
     );
+  });
+});
+
+describe('Docked Recorder: Finish, close and Video (M12a-6)', () => {
+  it('Finish saves and closes through main; Close asks first and stops on Cancel', async () => {
+    localStorage.clear();
+    const finishRecorder = vi.fn(async () => state.relPath);
+    let answer = false;
+    const confirmCloseRecorder = vi.fn(async () => answer);
+    const closeBuilder = vi.fn(async () => null);
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+    window.saral = bridge({
+      builderState: vi.fn(async () => state),
+      finishRecorder,
+      confirmCloseRecorder,
+      closeBuilder,
+    });
+    render(<RecorderApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(finishRecorder).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close Saral Recorder' }));
+    await waitFor(() => expect(confirmCloseRecorder).toHaveBeenCalledTimes(1));
+    expect(closeBuilder).not.toHaveBeenCalled();
+    answer = true;
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close Saral Recorder' }));
+    await waitFor(() => expect(closeBuilder).toHaveBeenCalledTimes(1));
+    close.mockRestore();
+  });
+
+  it('Video asks Run test for a video (main runs it in a fresh browser)', async () => {
+    localStorage.clear();
+    const runStart = vi.fn(async () => ({
+      runId: 'run-1',
+      title: 't',
+      tests: [state.relPath],
+      debug: false,
+      freshForVideo: true,
+    }));
+    window.saral = bridge({ builderState: vi.fn(async () => state), runStart });
+    render(<RecorderApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Video' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run test' }));
+    await waitFor(() =>
+      expect(runStart).toHaveBeenCalledWith(
+        '/p',
+        expect.objectContaining({ inRecorder: true, evidence: { video: 'always' } }),
+      ),
+    );
+    await screen.findByText('Running the test in a fresh browser…');
   });
 });

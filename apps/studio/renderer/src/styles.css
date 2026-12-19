@@ -2149,3 +2149,117 @@ kbd {
   max-width: 100%;
   min-width: 0;
 }
+
+/* Evidence (M12a-6): Evidence fields, Run options, run videos and traces, report chips. */
+.evidence-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--saral-space-1-5) var(--saral-space-2);
+  align-items: center;
+  margin: var(--saral-space-2) 0;
+}
+.evidence-fields .field {
+  display: contents;
+}
+.evidence-fields select {
+  min-width: 0;
+  max-width: 100%;
+}
+/* Inside the header's Run target: reset its text styles (left-aligned, the UI font). */
+.run-options {
+  display: grid;
+  gap: var(--saral-space-1-5);
+  min-width: 240px;
+  text-align: left;
+  font-family: var(--saral-font-sans);
+  font-size: var(--saral-text-sm);
+}
+.run-options .run-options-hint {
+  margin: 0;
+  color: var(--saral-text-muted);
+  font-size: var(--saral-text-xs);
+}
+.popup-panel .run-options label {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--saral-space-2);
+}
+.run-evidence {
+  margin: var(--saral-space-1) 0;
+}
+.run-video {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  margin: var(--saral-space-1) 0;
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-md);
+  background: var(--saral-surface-sunken);
+}
+.run-trace {
+  margin: var(--saral-space-1) 0;
+}
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--saral-space-1);
+}
+.report-actions .report-action {
+  padding: 1px var(--saral-space-2);
+  font-size: var(--saral-text-xs);
+}
+.report-actions .report-chip {
+  padding: 1px var(--saral-space-2);
+  border: 1px solid var(--saral-border);
+  border-radius: var(--saral-radius-pill);
+  background: var(--saral-info-soft);
+  color: var(--saral-ink);
+  font-size: var(--saral-text-2xs);
+  line-height: var(--saral-leading-base);
+}
+.report-actions .report-chip:hover {
+  border-color: var(--saral-accent);
+}
+.recorder-window-header .finish {
+  font-weight: 600;
+  border-color: var(--saral-accent);
+  color: var(--saral-accent-text);
+}
+
+/* Explorer (M12a-6): Git status badge, a small coloured letter apart from the name. */
+/* Hidden but inline, so the accessible name stays "Name.test.yaml" (no space added). */
+.file-ext {
+  font-size: 0;
+}
+.git-badge {
+  display: inline-block;
+  margin-left: var(--saral-space-1-5);
+  min-width: 1.4em;
+  padding: 0 var(--saral-space-1);
+  border-radius: var(--saral-radius-pill);
+  font-size: var(--saral-text-2xs);
+  font-weight: 600;
+  line-height: var(--saral-leading-base);
+  text-align: center;
+  vertical-align: middle;
+}
+.git-badge.git-m {
+  background: var(--saral-warning-soft);
+  color: var(--saral-warning);
+}
+.git-badge.git-a,
+.git-badge.git-n {
+  background: var(--saral-success-soft);
+  color: var(--saral-success);
+}
+.git-badge.git-d,
+.git-badge.git-c {
+  background: var(--saral-danger-soft);
+  color: var(--saral-danger);
+}
+.git-badge.git-r {
+  background: var(--saral-info-soft);
+  color: var(--saral-ink);
+}

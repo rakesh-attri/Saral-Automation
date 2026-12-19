@@ -314,7 +314,9 @@ describe('Git panel', () => {
     render(<GitPanel root="/p" onStatus={onStatus} onFilesChanged={onFilesChanged} />);
     const changes = await screen.findByRole('list', { name: 'Changes' });
     expect(changes).toHaveTextContent('M tests/a.test.yaml');
-    expect(changes).toHaveTextContent('? plans/new.plan.yaml');
+    // Untracked: an N badge (new), not a bare "?" (M12a-6).
+    expect(changes).toHaveTextContent('N plans/new.plan.yaml');
+    expect(within(changes).getAllByTitle('Git: untracked')).toHaveLength(1);
     expect(onStatus).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Stage tests/a.test.yaml' }));
     const staged = await screen.findByRole('list', { name: 'Staged changes' });

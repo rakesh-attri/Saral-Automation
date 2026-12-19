@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { NameSchema } from './common';
+import { EvidenceSchema } from './evidence';
 import { BrowserNameSchema, BrowserOptionsSchema, GridSchema } from './project';
 
 /** Expected and maximum time of a test; a test over `maxMs` is an SLA breach (not a failure). */
@@ -108,6 +109,8 @@ export const TestPlanSchema = z
     environment: NameSchema.optional(),
     browser: BrowserNameSchema.optional(),
     headless: z.boolean().optional(),
+    /** Evidence of the plan's tests (a test's own Evidence wins). */
+    evidence: EvidenceSchema.optional(),
     workers: z.number().int().min(1).max(64).default(1),
     retries: z.number().int().min(0).max(10).optional(),
     sla: SlaSchema.optional(),

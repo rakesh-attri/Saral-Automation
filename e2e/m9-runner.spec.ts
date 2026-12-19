@@ -87,7 +87,7 @@ test('M9 runner: session reuse, trace and element screenshot on failure, outcome
       registry: builtinRegistry(),
       secrets,
       headless: process.env['SARAL_E2E_HEADED'] !== '1',
-      trace: 'onFailure',
+      evidence: { trace: 'onFailure' },
       ...(control ? { control } : {}),
     });
 

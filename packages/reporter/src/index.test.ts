@@ -122,6 +122,41 @@ describe('@saral/reporter', () => {
     expect(html).not.toContain('<script');
   });
 
+  it('HTML evidence: failure screenshot first, embedded video, trace with viewer hint (M12a-6)', () => {
+    const out = join(root, 'results', 'runs', 'r1');
+    const failed = test('Broken', 'failed', {
+      failure: {
+        kind: 'step',
+        text: 'Step "Save" failed: Company is required',
+        message: 'Company is required',
+        screenshot: join(out, 'screenshots', 'fail.png'),
+      },
+      videos: [join(out, '01-x', 'videos', 'v.webm')],
+      traces: [join(out, '01-x', 'trace-AdminDev.zip')],
+      evidence: {
+        screenshots: { value: 'onFailure', source: 'test' },
+        screenshotArea: { value: 'viewport', source: 'default' },
+        video: { value: 'onFailure', source: 'test' },
+        trace: { value: 'onFailure', source: 'default' },
+      },
+    });
+    const html = renderHtml(report('r1', [failed, test('Fine', 'passed')]));
+    const section = html.slice(html.indexOf('data-test="t_Broken"'));
+    // At the top of the failed test: before its steps.
+    expect(section.indexOf('Failure screenshot of Broken')).toBeGreaterThan(0);
+    expect(section.indexOf('Failure screenshot of Broken')).toBeLessThan(
+      section.indexOf('<ul class="steps">'),
+    );
+    expect(html).toContain('<img alt="Failure screenshot of Broken" src="screenshots/fail.png">');
+    expect(html).toContain(
+      '<video controls preload="metadata" aria-label="Video of Broken" src="01-x/videos/v.webm">',
+    );
+    expect(html).toContain('npx playwright show-trace 01-x/trace-AdminDev.zip');
+    expect(html).toContain('video onFailure (test)');
+    // A passed test has no failure screenshot block.
+    expect(html.slice(html.indexOf('data-test="t_Fine"'))).not.toContain('Failure screenshot');
+  });
+
   it('JUnit: a testcase per test or data row, failures with messages', () => {
     const x = toJUnit(report('r1', [test('CreateLead', 'passed'), dataDriven]));
     expect(x).toContain('tests="3" failures="1"');

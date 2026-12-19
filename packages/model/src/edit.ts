@@ -98,7 +98,7 @@ export function ensureConnect(
     connection,
     waits: { before: 'none', after: 'none', timeoutMs: 120000, pollMs: 100, waitForRefresh: false },
     options: {
-      screenshot: 'onFailure',
+      screenshot: 'inherit',
       continueOnFail: false,
       retries: 'inherit',
       disabled: false,

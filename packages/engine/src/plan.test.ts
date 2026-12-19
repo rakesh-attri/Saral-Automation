@@ -56,7 +56,7 @@ function registry() {
 }
 
 async function project(
-  tests: Record<string, { steps: unknown[]; tags?: string[]; data?: unknown }>,
+  tests: Record<string, { steps: unknown[]; tags?: string[]; data?: unknown; evidence?: unknown }>,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'saral-plan-'));
   await writeFile(join(root, 'saral.project.yaml'), 'version: 1\nname: P\n');
@@ -72,6 +72,7 @@ async function project(
         steps: t.steps,
         tags: t.tags ?? [],
         ...(t.data ? { data: t.data } : {}),
+        ...(t.evidence ? { evidence: t.evidence } : {}),
       }),
     );
   }
@@ -296,6 +297,24 @@ describe('runPlan (Test Cycles)', () => {
     expect(r.cycles?.map((c) => c.tests.length)).toEqual([2, 1]);
     const flaky = r.tests.find((t) => t.file?.includes('Flaky'));
     expect(flaky?.cycleHistory).toEqual(['failed', 'passed']);
+  });
+
+  it("passes the plan's Evidence; a test's own Evidence wins (M12a-6)", async () => {
+    const root = await project({
+      'tests/Plain.test.yaml': { steps: [] },
+      'tests/Own.test.yaml': { steps: [], evidence: { video: 'off' } },
+    });
+    const plan = TestPlanSchema.parse({
+      name: 'ev',
+      include: ['tests'],
+      evidence: { video: 'always', trace: 'off' },
+    });
+    const config = resolveRunConfig({}, plan, ProjectSchema.parse({ name: 'P', version: 1 }), {});
+    const r = await runPlan({ ...base, projectRoot: root, plan, config });
+    const by = (n: string) => r.tests.find((t) => t.file?.includes(n))?.evidence;
+    expect(by('Plain')?.video).toEqual({ value: 'always', source: 'plan' });
+    expect(by('Own')?.video).toEqual({ value: 'off', source: 'test' });
+    expect(by('Own')?.trace).toEqual({ value: 'off', source: 'plan' });
   });
 });
 

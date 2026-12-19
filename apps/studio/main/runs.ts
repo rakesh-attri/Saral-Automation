@@ -1,6 +1,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { flatten, type Step } from '@saral/model';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { flatten, resolveEvidence, type Evidence, type Step, type TestCase } from '@saral/model';
 import type { SecretStore } from '@saral/metadata';
 import {
   RunControl,
@@ -53,7 +54,15 @@ export interface RunHostDeps {
   env?: NodeJS.ProcessEnv;
   /** Opens a file with the OS (the HTML report in the default browser). */
   openPath?: (path: string) => Promise<void>;
+  /**
+   * A URL the renderer can play an allowed file from (Studio: the `saral-media:` protocol, which
+   * serves only files passed here). Default: a `file:` URL (tests).
+   */
+  mediaUrl?: (absPath: string) => string;
 }
+
+/** Evidence of the Saral Recorder's open browser: no trace or video while it records. */
+const IN_RECORDER: Evidence = { trace: 'off', video: 'off' };
 
 interface ActiveRun {
   id: string;
@@ -109,10 +118,14 @@ export function createRunHost(deps: RunHostDeps) {
     const dirty = new Set(deps.docs.dirty(root).map((d) => d.relPath));
     for (const t of tests) if (dirty.has(t)) await deps.docs.save(root, t);
     const originals = new Map<string, { relPath: string; step: Step }>();
+    const read: (TestCase | null)[] = [];
     for (const t of tests) {
       const test = await deps.docs.read(root, t).catch(() => null);
+      read.push(test);
       for (const s of flatten(test?.steps ?? [])) originals.set(s.id, { relPath: t, step: s });
     }
+    // saral.project.yaml: browser permissions and Evidence (unreadable: the Engine defaults).
+    const project = await loadFile(root, 'saral.project.yaml', 'project').catch(() => null);
     const id = `run-${++seq}`;
     const control = new RunControl({
       breakpoints: input.debug ? input.breakpoints : [],
@@ -122,7 +135,15 @@ export function createRunHost(deps: RunHostDeps) {
     // Debug, or Run test from the Docked Recorder: the Recorder's live browser, left open after
     // the run, with recording muted while the run drives it.
     const rec = input.debug || input.inRecorder ? deps.recorderBrowser?.() : null;
-    const inRecorder = rec && rec.root === root ? rec : null;
+    // Video can't be added to the Recorder's open browser: Run test (not Debug) of a test whose
+    // Evidence asks for video runs in a fresh browser instead.
+    const wantsVideo = read.some(
+      (t) =>
+        resolveEvidence({ run: input.evidence, test: t?.evidence, project: project?.evidence })
+          .video.value !== 'off',
+    );
+    const freshForVideo = !!rec && rec.root === root && !input.debug && wantsVideo;
+    const inRecorder = rec && rec.root === root && !freshForVideo ? rec : null;
     const run: ActiveRun = {
       id,
       root,
@@ -134,10 +155,7 @@ export function createRunHost(deps: RunHostDeps) {
     };
     runs.set(id, run);
     const emit = (e: RunSetEvent) => deps.emit(toDto(id, e));
-    // Browser permissions from saral.project.yaml (unreadable file: the Engine defaults apply).
-    const permissions = await loadFile(root, 'saral.project.yaml', 'project')
-      .then((p) => p.browser.permissions)
-      .catch(() => undefined);
+    const permissions = project?.browser.permissions;
     const mute = inRecorder?.whileRunning ?? (<T>(fn: () => Promise<T>) => fn());
     run.done = mute(() =>
       runTests({
@@ -150,11 +168,13 @@ export function createRunHost(deps: RunHostDeps) {
         control,
         ...(input.browser ? { browserName: input.browser } : {}),
         ...(input.headless !== undefined ? { headless: input.headless } : {}),
-        trace: inRecorder ? 'off' : (input.trace ?? 'onFailure'),
+        // Run options Evidence; test, project (and defaults) are resolved per test by the Engine.
+        ...(inRecorder || input.evidence
+          ? { evidence: { ...input.evidence, ...(inRecorder ? IN_RECORDER : {}) } }
+          : {}),
         ...(inRecorder
           ? { browser: { connection: inRecorder.connection, browser: inRecorder.browser } }
           : {}),
-        video: input.video ?? 'off',
         ...(permissions ? { launch: { permissions } } : {}),
         // Run from here: in the Recorder's browser the run starts on the page as the user left it.
         ...(input.fromStepId
@@ -184,6 +204,7 @@ export function createRunHost(deps: RunHostDeps) {
       tests,
       debug: input.debug,
       ...(inRecorder ? { inRecorder: inRecorder.connection } : {}),
+      ...(freshForVideo ? { freshForVideo: true } : {}),
     };
   }
 
@@ -233,6 +254,7 @@ export function createRunHost(deps: RunHostDeps) {
         debug: false,
         breakpoints: [],
         pauseOnFailure: false,
+        ...(input.evidence ? { evidence: input.evidence } : {}),
       },
       control,
       originals: new Map(),
@@ -267,8 +289,8 @@ export function createRunHost(deps: RunHostDeps) {
       registry: builtinRegistry(),
       secrets: deps.secrets,
       control,
-      trace: 'onFailure',
-      video: 'off',
+      // Plan and project Evidence are resolved per test by the Engine.
+      ...(input.evidence ? { evidence: input.evidence } : {}),
       ...(launch ? { launch } : {}),
       onCycle: (c, n) => {
         cycle = c;
@@ -411,6 +433,20 @@ export function createRunHost(deps: RunHostDeps) {
       await stat(path);
       await deps.openPath?.(path);
       return path;
+    },
+    /** Opens a run folder (or the folder of a file) under results/ in the OS file manager. */
+    openFolder: async (root: string, dir: string) => {
+      const abs = insideResults(root, dir);
+      const folder = (await stat(abs)).isDirectory() ? abs : dirname(abs);
+      await deps.openPath?.(folder);
+      return folder;
+    },
+    /** A video of a run as a URL the renderer can play (only .webm files under results/). */
+    video: async (root: string, path: string) => {
+      const abs = insideResults(root, path);
+      if (extname(abs).toLowerCase() !== '.webm') throw new Error('Not a video');
+      await stat(abs);
+      return deps.mediaUrl ? deps.mediaUrl(abs) : pathToFileURL(abs).href;
     },
     /** A screenshot of a run as a data URL (the renderer cannot read files). */
     screenshot: async (root: string, path: string) => {

@@ -27,6 +27,7 @@ import { createOnboarding } from './onboarding';
 import { createMetadataManager, type MetadataDeps } from './metadata';
 import { createBuilderHost, type BuilderDeps } from './builder';
 import { readBrowserPermissions, saveBrowserPermissions } from './browserPermissions';
+import { readProjectEvidence, saveProjectEvidence } from './projectEvidence';
 import { createRecorderDock, type RecorderDock, type RecorderDockDeps } from './recorderWindow';
 import { createTest, createTestFolder, listTestFolders, saveTest } from './tests';
 import { createDocumentStore, type DocumentStore } from './documents';
@@ -70,7 +71,12 @@ export interface HandlerDeps {
   /** Test proxy time limit (ms). */
   proxyTimeoutMs?: number;
   /** Docked Recorder window (Electron); none in tests without windows. */
-  dock?: Omit<RecorderDockDeps, 'onBrowserBounds' | 'onClosed'>;
+  dock?: Omit<RecorderDockDeps, 'onBrowserBounds' | 'onClosed' | 'confirmClose'>;
+  /**
+   * Closing the Saral Recorder with unsaved changes to its test: Save / Discard / Cancel (a
+   * native dialog in Studio). Default: save.
+   */
+  askUnsaved?: (relPath: string) => 'save' | 'discard' | 'cancel';
   /** `userData/ui-settings.json` (Setup guide state); none = the guide is never shown. */
   uiSettingsFile?: string;
   /** Runs the Salesforce CLI (a fake in tests). */
@@ -133,8 +139,38 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
           // Also runs after the Recorder's browser closed (the Recorder has stopped by then).
           if (builder.setDocked(false)) emitBuilder({ kind: 'dock', docked: false });
         },
+        confirmClose: () => confirmRecorderClose(),
       })
     : null;
+
+  /**
+   * Before the Saral Recorder closes (other than Finish): unsaved changes to its test → Save /
+   * Discard / Cancel. Resolves false on Cancel.
+   */
+  const confirmRecorderClose = async (): Promise<boolean> => {
+    const st = builder.state();
+    if (!st || !docs.dirty(st.root).some((d) => d.relPath === st.relPath)) return true;
+    const choice = deps.askUnsaved?.(st.relPath) ?? 'save';
+    if (choice === 'cancel') return false;
+    if (choice === 'save') await docs.save(st.root, st.relPath);
+    else await docs.discard(st.root, st.relPath);
+    return true;
+  };
+
+  /**
+   * Finish (M12a-6): saves the Recorder's test, stops recording, closes the Recorder's browser
+   * and window, and brings Studio forward. Returns the saved test.
+   */
+  const finishRecorder = async (): Promise<string | null> => {
+    const st = builder.state();
+    if (!st) return null;
+    if (docs.dirty(st.root).some((d) => d.relPath === st.relPath))
+      await docs.save(st.root, st.relPath);
+    await builder.close();
+    dock?.close();
+    deps.focusStudio?.();
+    return st.relPath;
+  };
 
   /** Saral Recorder launch; docked: browser on the left at the saved split, Recorder window right. */
   const launchRecorder = async (
@@ -327,6 +363,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
       await builder.close();
       return null;
     },
+    'builder:finish': () => finishRecorder(),
+    'builder:confirmClose': () => confirmRecorderClose(),
     'builder:add': (input) => builder.add(input),
     'builder:rerun': (input) => builder.rerun(input),
     'builder:variables': () => builder.variables(),
@@ -362,6 +400,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'run:stepBack': (id) => runs.stepBack(id),
     'run:testsIn': (root, folder) => runs.testsIn(root, folder),
     'run:screenshot': (root, path) => runs.screenshot(root, path),
+    'run:video': (root, path) => runs.video(root, path),
+    'reports:openFolder': (root, dir) => runs.openFolder(root, dir),
     'reports:list': (root) => runs.history(root),
     'reports:compare': (root, a, b) => runs.compare(root, a, b),
     'reports:consolidate': (root, dirs) => runs.consolidate(root, dirs),
@@ -393,6 +433,8 @@ export function createHandlers(deps: HandlerDeps): IpcHandlers {
     'proxy:select': (root, name) => proxies.select(root, name),
     'proxy:test': (root, name) => proxies.test(root, name),
     'project:browserPermissions': (root) => readBrowserPermissions(root),
+    'project:evidence': (root) => readProjectEvidence(root),
+    'project:setEvidence': (root, evidence) => saveProjectEvidence(root, evidence),
     'project:setBrowserPermissions': (root, p) => saveBrowserPermissions(root, p),
     'builder:launchWeb': (root, url, rel) => builder.launchWeb(root, url, rel),
   };

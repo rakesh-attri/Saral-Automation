@@ -9,6 +9,17 @@ export const GIT_STATUS_LABEL: Record<string, string> = {
   R: 'renamed',
   U: 'conflict',
 };
+/** Git badge letter per status: untracked files show N (new), conflicts ! (M12a-6). */
+export const GIT_STATUS_SHORT: Record<string, string> = { '?': 'N', U: '!' };
+/** Git badge colour class per status. */
+export const GIT_STATUS_CLASS: Record<string, string> = {
+  M: 'm',
+  A: 'a',
+  D: 'd',
+  '?': 'n',
+  R: 'r',
+  U: 'c',
+};
 
 /**
  * Git panel: file status, stage / unstage, commit, push, pull and branches of the open project.
@@ -144,10 +155,10 @@ export function GitPanel({
         {unstaged.map((f) => (
           <li key={`u:${f.path}`}>
             <span
-              className={`git-badge git-${f.status === '?' ? 'u' : f.status}`}
-              title={GIT_STATUS_LABEL[f.status]}
+              className={`git-badge git-${GIT_STATUS_CLASS[f.status] ?? 'm'}`}
+              title={`Git: ${GIT_STATUS_LABEL[f.status] ?? f.status}`}
             >
-              {f.status}
+              {GIT_STATUS_SHORT[f.status] ?? f.status}
             </span>{' '}
             <code>{f.path}</code>{' '}
             <button
@@ -180,10 +191,10 @@ export function GitPanel({
         {staged.map((f) => (
           <li key={`s:${f.path}`}>
             <span
-              className={`git-badge git-${f.status === '?' ? 'u' : f.status}`}
-              title={GIT_STATUS_LABEL[f.status]}
+              className={`git-badge git-${GIT_STATUS_CLASS[f.status] ?? 'm'}`}
+              title={`Git: ${GIT_STATUS_LABEL[f.status] ?? f.status}`}
             >
-              {f.status}
+              {GIT_STATUS_SHORT[f.status] ?? f.status}
             </span>{' '}
             <code>{f.path}</code>{' '}
             <button

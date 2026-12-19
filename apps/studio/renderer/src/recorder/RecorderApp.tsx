@@ -47,6 +47,8 @@ export function RecorderApp() {
   const [varsSeq, setVarsSeq] = useState(0);
   const [run, setRun] = useState<RunState | null>(null);
   const [fresh, setFresh] = useState(() => localStorage.getItem(FRESH_KEY) === 'true');
+  // Run options Video for Run test (this session only).
+  const [runVideo, setRunVideo] = useState(false);
   /** Run from here asked on a page that is not the step's Page Context. */
   const [pageWarning, setPageWarning] = useState<string | null>(null);
   /** Variables or Status history, opened from the More menu. */
@@ -172,10 +174,12 @@ export function RecorderApp() {
         breakpoints: [],
         pauseOnFailure: false,
         inRecorder: !fresh,
+        // Run options Video: a video needs a fresh browser (main opens one).
+        ...(runVideo ? { evidence: { video: 'always' } } : {}),
         ...(fromStepId ? { fromStepId } : {}),
       });
       setRun(newRun(info));
-      const where = fresh ? 'in a fresh browser' : 'in this browser';
+      const where = fresh || info.freshForVideo ? 'in a fresh browser' : 'in this browser';
       setMessage({
         text: `${fromStepId ? 'Running from the selected step' : 'Running the test'} ${where}…`,
       });
@@ -251,6 +255,14 @@ export function RecorderApp() {
     },
     {
       kind: 'check',
+      label: 'Video',
+      title: 'Record a video of Run test (runs in a fresh browser; never while recording)',
+      checked: runVideo,
+      disabled: running,
+      onChange: setRunVideo,
+    },
+    {
+      kind: 'check',
       label: 'Record clicks',
       title: 'Also record left-clicks on buttons as steps',
       checked: builder.recordClicks,
@@ -308,10 +320,30 @@ export function RecorderApp() {
     {
       kind: 'item',
       label: 'Close Saral Recorder',
-      title: "Stop recording and close the Saral Recorder's browser",
-      onSelect: () => void window.saral.closeBuilder().then(() => window.close()),
+      title: "Stop recording and close the Saral Recorder's browser (asks about unsaved changes)",
+      onSelect: () => void closeRecorder(),
     },
   ];
+  /** Close Saral Recorder: unsaved changes → Save / Discard / Cancel first (M12a-6). */
+  async function closeRecorder() {
+    try {
+      if (!(await window.saral.confirmCloseRecorder())) return;
+      await window.saral.closeBuilder();
+      window.close();
+    } catch (e) {
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
+  }
+  /** Finish: save, stop recording, close the browser and this window, back to Studio. */
+  async function finish() {
+    try {
+      setMessage({ text: 'Saving and closing…' });
+      await window.saral.finishRecorder();
+      window.close();
+    } catch (e) {
+      setMessage({ text: String((e as Error).message ?? e), error: true });
+    }
+  }
   async function togglePause() {
     try {
       setBuilder(await window.saral.builderSetPaused(!paused));
@@ -376,6 +408,15 @@ export function RecorderApp() {
         >
           <Icon name="run" />
           Run test
+        </button>
+        <button
+          type="button"
+          className="finish"
+          disabled={running}
+          title="Save the test, stop recording, close the Recorder browser and go back to Studio"
+          onClick={() => void finish()}
+        >
+          Finish
         </button>
         <RecorderMenu entries={menu} />
       </header>
@@ -463,7 +504,7 @@ export function RecorderApp() {
               onAdded={(_test, id) => added(id)}
             />
           }
-          onClose={() => void window.saral.closeBuilder().then(() => window.close())}
+          onClose={() => void closeRecorder()}
         />
       </div>
       {(runText || message) && (

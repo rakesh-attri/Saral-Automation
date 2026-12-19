@@ -120,7 +120,7 @@ export interface BuilderEdits {
     sleepMs: number;
   };
   options: {
-    screenshot: 'never' | 'onFailure' | 'always' | 'beforeAfter';
+    screenshot: 'inherit' | 'never' | 'onFailure' | 'always' | 'beforeAfter';
     continueOnFail: boolean;
     retries: 'inherit' | number;
     disabled: boolean;
@@ -180,7 +180,7 @@ export function editsFromDraft(d: DraftStep): BuilderEdits | null {
       sleepMs: 1000,
     },
     options: {
-      screenshot: 'onFailure',
+      screenshot: 'inherit',
       continueOnFail: false,
       retries: 'inherit',
       disabled: false,
@@ -246,7 +246,8 @@ export function stepFromEdits(e: BuilderEdits): Record<string, unknown> {
   if (Object.keys(waits).length) step['waits'] = waits;
   const o = e.options;
   const options: Record<string, unknown> = {};
-  if (o.screenshot !== 'onFailure') options['screenshot'] = o.screenshot;
+  if (o.screenshot !== 'inherit' && o.screenshot !== 'onFailure')
+    options['screenshot'] = o.screenshot;
   if (o.continueOnFail) options['continueOnFail'] = true;
   if (o.retries !== 'inherit') options['retries'] = o.retries;
   if (o.disabled) options['disabled'] = true;

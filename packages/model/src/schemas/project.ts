@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { NameSchema } from './common';
+import { EvidenceSchema } from './evidence';
 
 /** Browser the Engine and the Saral Recorder launch: Playwright Chromium, Chrome, Edge or Firefox. */
 export const BrowserNameSchema = z.enum(['chromium', 'chrome', 'edge', 'firefox']);
@@ -68,5 +69,7 @@ export const ProjectSchema = z.strictObject({
   browser: BrowserDefaultsSchema.default({ name: 'chromium', headless: false }),
   proxy: NameSchema.optional(),
   grid: GridSchema.optional(),
+  /** Project Evidence defaults (tests and plans may override). */
+  evidence: EvidenceSchema.optional(),
 });
 export type Project = z.infer<typeof ProjectSchema>;

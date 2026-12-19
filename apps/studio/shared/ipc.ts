@@ -1,6 +1,7 @@
 import type {
   ActionMeta,
   BrowserPermissions,
+  Evidence,
   PageObject,
   PoElement,
   ProxyProfile,
@@ -242,6 +243,10 @@ export interface IpcContract {
   /** Project-relative test files in a folder (Run folder). */
   'run:testsIn': { args: [root: string, folder: string]; result: string[] };
   'run:screenshot': { args: [root: string, path: string]; result: string };
+  /** A run's video as a `saral-media:` URL the renderer can play (files under results/ only). */
+  'run:video': { args: [root: string, path: string]; result: string };
+  /** Opens a run's folder (or a file's folder) under results/ in the OS file manager. */
+  'reports:openFolder': { args: [root: string, dir: string]; result: string };
   /** Run history: runs under results/runs, newest first. */
   'reports:list': { args: [root: string]; result: RunSummaryDto[] };
   'reports:compare': { args: [root: string, before: string, after: string]; result: CompareRow[] };
@@ -277,6 +282,13 @@ export interface IpcContract {
     args: [root: string, permissions: BrowserPermissions];
     result: BrowserPermissions;
   };
+  /** Project Evidence (`saral.project.yaml` `evidence`; unset fields use the defaults). */
+  'project:evidence': { args: [root: string]; result: Evidence };
+  'project:setEvidence': { args: [root: string, evidence: Evidence]; result: Evidence };
+  /** Finish: save the Recorder's test, stop recording, close its browser and window (M12a-6). */
+  'builder:finish': { args: []; result: string | null };
+  /** Before closing the Recorder: unsaved changes → Save / Discard / Cancel; false on Cancel. */
+  'builder:confirmClose': { args: []; result: boolean };
   /** Saral Recorder on a web page: a Web session (no connection file) on `url`. */
   'builder:launchWeb': {
     args: [root: string, url: string, relPath: string];
@@ -299,6 +311,8 @@ export interface PlanRunInput {
   environment: string | null;
   browser?: BrowserChoice | undefined;
   headless?: boolean | undefined;
+  /** Run options Evidence (this run only); wins over test, plan and project Evidence. */
+  evidence?: Evidence | undefined;
 }
 
 export interface GitFileStatus {
@@ -360,8 +374,8 @@ export interface RunStartInput {
   debug: boolean;
   breakpoints: string[];
   pauseOnFailure: boolean;
-  trace?: 'off' | 'onFailure' | 'always' | undefined;
-  video?: 'off' | 'onFailure' | 'always' | undefined;
+  /** Run options Evidence (this run only); wins over test, plan and project Evidence. */
+  evidence?: Evidence | undefined;
   /** Run in the Saral Recorder's open browser (Docked Recorder *Run test*, the default there); false: a fresh browser. */
   inRecorder?: boolean | undefined;
   /** Run from step: start at this step (one test only). */
@@ -382,6 +396,8 @@ export interface RunInfoDto {
   debug: boolean;
   /** Debug inside the Saral Recorder: the connection whose open browser the run uses. */
   inRecorder?: string;
+  /** Run test from the Saral Recorder with video on: the run opened a fresh browser (M12a-6). */
+  freshForVideo?: boolean;
   /** Row labels (Plan Folder · Test Instance) when they differ from the file. */
   labels?: string[];
   /** Run plan: the plan file. */
@@ -838,6 +854,8 @@ export const bridgeChannels = {
   runStepBack: 'run:stepBack',
   runTestsIn: 'run:testsIn',
   runScreenshot: 'run:screenshot',
+  runVideo: 'run:video',
+  openRunFolder: 'reports:openFolder',
   listRuns: 'reports:list',
   compareRuns: 'reports:compare',
   consolidateRuns: 'reports:consolidate',
@@ -863,7 +881,11 @@ export const bridgeChannels = {
   testProxy: 'proxy:test',
   getBrowserPermissions: 'project:browserPermissions',
   setBrowserPermissions: 'project:setBrowserPermissions',
+  getProjectEvidence: 'project:evidence',
+  setProjectEvidence: 'project:setEvidence',
   launchWebRecorder: 'builder:launchWeb',
+  finishRecorder: 'builder:finish',
+  confirmCloseRecorder: 'builder:confirmClose',
 } as const satisfies Record<string, IpcChannel>;
 
 type BridgeChannels = typeof bridgeChannels;

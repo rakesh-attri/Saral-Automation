@@ -172,6 +172,22 @@ export function TestViewer({
       fail(e);
       return null;
     });
+  /**
+   * A Properties edit: applied without moving the selection. Its apply can land after the user
+   * clicked another step (that click flushes it), which must stay selected (B12).
+   */
+  const sendEdit = (op: TreeOp) =>
+    window.saral.docApply(root, path, op).then(
+      (s) => {
+        setDoc(s);
+        setError(null);
+        return s;
+      },
+      (e: unknown) => {
+        fail(e);
+        return null;
+      },
+    );
   const flushed = async () => {
     await flushForm.current?.();
   };
@@ -645,7 +661,7 @@ export function TestViewer({
               root={root}
               test={test}
               ids={ids}
-              onApply={send}
+              onApply={sendEdit}
               flushRef={flushForm}
               onPending={setFormPending}
               onSelect={(id) => setSelection(single(id))}

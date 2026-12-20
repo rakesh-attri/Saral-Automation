@@ -2,6 +2,7 @@ import type { PageContext, Target } from '@saral/model';
 import { adapterFor, type AdapterContext, type FieldAdapter } from './adapters';
 import { pageLocale, type LocaleInfo } from './locale';
 import { topPage, type Surface } from './frame';
+import { readRegionValue } from './regions';
 import { resolve } from './resolve';
 import type { ResolveOptions, Resolved } from './types';
 
@@ -59,7 +60,13 @@ export async function fieldHandle(
       return adapter.selectByPosition(ctx, i);
     },
     clear: () => adapter.clear(ctx),
-    read: () => adapter.read(ctx),
+    // Record header title and Highlights fields only show a value: read what the region shows,
+    // as steps do. The type adapter looks for an input or formatted output *inside* the element,
+    // and a text-field title (Account Name) is that output itself (B08).
+    read: () =>
+      target.area === 'header' || target.area === 'highlights'
+        ? readRegionValue(resolved.locator)
+        : adapter.read(ctx),
     options: async () => {
       if (!adapter.options) throw new Error(`${adapter.kind} fields have no options to list`);
       return adapter.options(ctx);

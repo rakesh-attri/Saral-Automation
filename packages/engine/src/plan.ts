@@ -237,7 +237,8 @@ export async function resolvePlan(
   if (rootTests.length)
     await addFolder(
       { path: '', settings: rootSettings },
-      rootTests.flatMap((p) => matchTests(all, p).filter(keep)),
+      // Once each: a test matched by a pattern and also listed by path runs once (B14).
+      [...new Set(rootTests.flatMap((p) => matchTests(all, p).filter(keep)))],
       plan.setup,
       plan.teardown,
     );

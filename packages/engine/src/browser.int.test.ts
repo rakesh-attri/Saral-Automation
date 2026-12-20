@@ -132,3 +132,34 @@ describe('Browser permissions', () => {
     }, 120_000);
   }
 });
+
+describe('SARAL_DEBUG_PORT test hook (K07)', () => {
+  it('browsers launched at the same time each get their own debug port', async () => {
+    const before = process.env['SARAL_DEBUG_PORT'];
+    process.env['SARAL_DEBUG_PORT'] = '9481';
+    const contexts: BrowserContext[] = [];
+    try {
+      const dirs = await Promise.all([0, 1].map(() => mkdtemp(join(tmpdir(), 'saral-port-'))));
+      contexts.push(
+        ...(await Promise.all(
+          dirs.map((d) =>
+            launchPersistent({ userDataDir: d, browser: 'chromium', headless: true }),
+          ),
+        )),
+      );
+      const ports = await Promise.all(
+        [9481, 9482].map((p) =>
+          fetch(`http://127.0.0.1:${p}/json/version`).then(
+            (r) => r.ok,
+            () => false,
+          ),
+        ),
+      );
+      expect(ports).toEqual([true, true]);
+    } finally {
+      await Promise.all(contexts.map((c) => c.close()));
+      if (before === undefined) delete process.env['SARAL_DEBUG_PORT'];
+      else process.env['SARAL_DEBUG_PORT'] = before;
+    }
+  }, 120_000);
+});

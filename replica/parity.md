@@ -1,9 +1,9 @@
 # Parity report: SaralAutomation vs the target V3
 
-Date: 2026-12-17 · branch `m13a-recorder-ux` (after M13a) · matrix: `features.csv` (220 rows, 206 scored)
+Date: 2026-12-20 · branch `m12a-7-test` (after M12a-6 and the M12a-7 QA pass) · matrix: `features.csv` (224 rows, 206 scored)
 Tool: replica-diff `parity.py` (must 3 / should 2 / could 1; partial = ½; skip and ours-only rows excluded).
 No layout diff: clean-room rules rule out screenshots of the original (`docs/legal/CLEAN-ROOM.md`), so the scores cover features only.
-Verdict: **not shippable** (1 must-have open: installers, M12). Score 82.4 (82.2 after M11): F139 / F140 layout extract / assert are now partial (YAML baselines, no spreadsheet). The M13a Recorder UX rows (F216–F220) are ours-only and not scored.
+Verdict: **not shippable** (1 must-have open: installers, M12). Score 82.4, unchanged since M13a: M12a-1…6 improved existing features (notes on F094 custom LWC, F169 evidence, F208 healing; none changes status) and added ours-only rows F221–F224, which are not scored. The M12a-7 pass left no open S1 or S2 bug (`bugs.md`).
 
 ## Parity: 82.4 / 100
 
@@ -58,10 +58,10 @@ Not shippable yet: 1 must-have features are not done.
 - [should] packaging: Auto-update, no
 - [should] settings: Settings screen (browsers proxy timeouts AI feature flags), no (spec §8.8)
 - [should] ui steps: Download a file into a variable (parsed PDF / text / raw), no
-- [should] ai: Self-healing locators at run time, partial (our semantic strategy chain survives layout changes deterministically; no AI healing)
+- [should] ai: Self-healing locators at run time, partial (our semantic strategy chain survives layout changes deterministically; no AI healing; M12a-5 fallback locators heal at run time and report Locator healed with Update locator; still no AI healing)
 - [should] connections: Cloud browser providers (BrowserStack LambdaTest Sauce Labs), partial (M11 BrowserStack / LambdaTest / Sauce Labs endpoints from keychain or env secrets; unit-tested, not run against a vendor account)
 - [should] connections: Experience Cloud / community user connection, partial (M7.5 runAs.site: Run as user into an Experience Cloud site as a member (site log-in-as path, waits for the site home). Not verified against an org: the Dev org has no site (enabling Digital Experiences cannot be undone); e2e m7.5-site-user runs when SARAL_SF_SITE / SARAL_SF_SITE_USER are set)
-- [should] ui steps: Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5, partial (M10 custom LWC mapped through page objects (shadowPath); Screen Flow / OmniStudio not tried; Screen Flow / OmniStudio moved to M13)
+- [should] ui steps: Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5, partial (M10 custom LWC mapped through page objects (shadowPath); Screen Flow / OmniStudio not tried; Screen Flow / OmniStudio moved to M13; M12a-5 Smart locator records any element of a custom LWC (role / label / stable attributes, fallback locators), checked on saral-dev Saral Tasks and in the M12a-7 journey; Screen Flow / OmniStudio still not mapped)
 - [could] ai: AI test data generation, no (spec M13+)
 - [could] ai: Image validator, no
 - [could] ai: Intent validator, no
@@ -91,7 +91,7 @@ Not shippable yet: 1 must-have features are not done.
 - [could] sf api: Generate starter tests + data template per object, no
 - [could] ci: CircleCI / Bitbucket / Travis templates, partial (M11 CircleCI and Bitbucket templates; no Travis)
 - [could] projects: Skip welcome and reopen last project, partial (recent list exists; no auto-reopen setting)
-- [could] sf api: Assert live layout against a saved spreadsheet, partial (M13a Check Page Layout asserts the live page against the page layout in the Metadata Cache or a saved YAML baseline (Dynamic Forms pages: baseline only); no spreadsheet)
+- [could] sf api: Assert live layout against a saved spreadsheet, partial (M13a Check Page Layout asserts the live page against the page layout or the Lightning record page (Dynamic Forms) in metadata, or a saved YAML baseline; right-click Check page layout in the Recorder; no spreadsheet)
 - [could] sf api: Extract an object's layout + field permissions to a spreadsheet, partial (M13a Capture Page Layout saves the record page layout (sections, field order, required, read-only) as a YAML baseline; no spreadsheet or field permissions)
 
 ## Left out on purpose (not scored)
@@ -113,6 +113,18 @@ Not shippable yet: 1 must-have features are not done.
 - Run the whole test or run from a step in the Recorder's browser
 - Getting started help and Connect to Salesforce prompt
 - Save detection by toast / record id in URL / record header with page and field errors
+- Setup guide: first-run wizard project → connect → Sync Metadata → first test
+- Record header, highlights, path, record actions and Salesforce controls as semantic targets
+- Evidence settings with nearest-wins precedence (run options > step > test > plan > project)
+- Recorder Finish and unsaved-changes question on close
+
+## Behaviour notes (M12a-7 QA journey)
+
+- A new user gets from first start to a recorded, passing Account test without writing a locator: Setup guide → CLI alias → Sync Metadata → New Test on Sales · New Account → Set value… / Assert value… popovers → refused Save checked with Check Salesforce message → fixed Save, toast and header asserted → a custom LWC by Smart locator → Finish. 21 journey cases pass in 15.7 min against saral-dev. Keep.
+- Assert value… now offers what the page shows for text-field record headers (B08) and for headings / component text (B13); before, the user had to type it or the assert failed. Fixed.
+- A custom Lightning tab visited while recording is now recorded as Navigate (B09); before, the recorded test could not replay. Fixed.
+- A 2-worker plan reuses the saved browser session and takes the API session from it (B15): no extra login per test, so API steps and _Navigate to app_ stay inside their time limits. Fixed.
+- Still visibly rough (S4, open): "Click SaveEdit" step labels (B07), "Page context: sfApp" for custom tabs (B10), the CLI message for a plan passed by path (B16).
 
 ## Behaviour notes (M13a)
 

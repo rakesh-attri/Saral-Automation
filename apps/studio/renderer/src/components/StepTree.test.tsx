@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import {
   TreeOpSchema,
   flatten,
   isDisabled,
+  locate,
   type Step,
   type TestCase,
 } from '@saral/model';
@@ -199,6 +201,24 @@ describe('TestViewer tree editing', () => {
         .getAllByRole('treeitem')
         .filter((li) => li.getAttribute('aria-selected') === 'true'),
     ).toHaveLength(4);
+  });
+
+  it('B12: a click on another step right after typing in Properties selects that step', async () => {
+    await open();
+    fireEvent.click(row('s_a1'));
+    const props = await screen.findByRole('complementary', { name: 'Properties' });
+    fireEvent.change(within(props).getByLabelText('Value'), { target: { value: '{LastName}' } });
+    // Before the debounced apply: the click moves the selection and flushes the pending edit.
+    fireEvent.click(row('s_a2'));
+    await waitFor(() => expect(window.saral.docApply).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(locate(doc.test.steps, 's_a1')?.step).toMatchObject({
+        value: { expr: '{LastName}' },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(item('s_a2')).toHaveAttribute('aria-selected', 'true');
+    expect(item('s_a1')).toHaveAttribute('aria-selected', 'false');
   });
 
   it('groups, disables, deletes, undoes, redoes and saves from the keyboard', async () => {

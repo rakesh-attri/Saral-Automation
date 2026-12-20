@@ -135,6 +135,31 @@ describe('Saral Recorder launch (M13a)', () => {
     expect(events.some((e) => e.kind === 'navigation')).toBe(false);
     expect(events.some((e) => e.kind === 'recorded')).toBe(true);
 
+    // B09: a custom Lightning tab is recorded as Navigate to its path; other URLs still ask.
+    opts?.onNavigation?.({
+      id: 'nt',
+      kind: 'navigate',
+      to: { kind: 'url', url: '/lightning/n/Saral_M10_LWC' },
+      page: { kind: 'sfApp', recordType: null },
+      label: 'Navigate · tab Saral_M10_LWC',
+    } as NavProposal);
+    await vi.waitFor(async () => {
+      const t = await docs.read(root, rel);
+      expect(t.steps.at(-1)).toMatchObject({
+        type: 'ui.navigate',
+        to: { kind: 'url', url: '/lightning/n/Saral_M10_LWC' },
+      });
+    });
+    opts?.onNavigation?.({
+      id: 'nx',
+      kind: 'navigate',
+      to: { kind: 'url', url: 'https://example.test/x' },
+      page: { kind: 'sfApp', recordType: null },
+      label: 'Navigate · x',
+    } as NavProposal);
+    await vi.waitFor(() => expect(events.some((e) => e.kind === 'navigation')).toBe(true));
+    events.length = 0;
+
     // Off: proposals again.
     host.setAutoNav(false);
     opts?.onNavigation?.({ ...proposal, id: 'n2' });

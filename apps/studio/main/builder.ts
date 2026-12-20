@@ -43,6 +43,7 @@ import {
 } from '@saral/model';
 import {
   isQuickAction,
+  isTabUrl,
   parseUrl,
   quickOffer,
   suggestVariable,
@@ -547,8 +548,10 @@ export function createBuilderHost(deps: BuilderDeps) {
       let step: Step;
       if (input.kind === 'navigate') {
         const to = NavigateTargetSchema.parse(input.to);
-        // Salesforce pages are recorded semantically; raw URLs only by hand.
-        if (to.kind === 'url') throw new Error('Navigation proposals never use raw URLs');
+        // Salesforce pages are recorded semantically; raw URLs only by hand. A custom tab's path
+        // names the tab only (B09).
+        if (to.kind === 'url' && !isTabUrl(to.url))
+          throw new Error('Navigation proposals never use raw URLs');
         step = UiNavigateStepSchema.parse({
           id,
           type: 'ui.navigate',
@@ -578,7 +581,8 @@ export function createBuilderHost(deps: BuilderDeps) {
     const auto =
       a?.autoNav &&
       !proposal.hardCodedId &&
-      (proposal.kind === 'pageContext' || (proposal.to && proposal.to.kind !== 'url'));
+      (proposal.kind === 'pageContext' ||
+        (proposal.to && (proposal.to.kind !== 'url' || isTabUrl(proposal.to.url))));
     if (!auto) {
       deps.emit({ kind: 'navigation', proposal });
       return;

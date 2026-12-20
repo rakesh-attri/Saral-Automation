@@ -1,4 +1,4 @@
-# Bugs: Studio, CLI and Docker flows, M0–M11
+# Bugs: Studio, CLI and Docker flows, M0–M12a-6
 
 Found by `e2e/studio/flows.spec.ts` (real Studio window via Playwright `_electron`, Dev org `saral-dev`,
 chromium) on 2026-12-11. Plan: `replica/test-plan.md`.
@@ -8,26 +8,45 @@ workaround, or visibly wrong · S4 cosmetic.
 
 ## Open
 
-| ID  | Sev | Title                                                             | Status              |
-| --- | --- | ----------------------------------------------------------------- | ------------------- |
-| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch |
-| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch |
-| B05 | S3  | Studio selection jumped to another file during a debug run        | watch — 0/3 on M9.5 |
-| K05 | —   | `m10-pages` Console Tab: browser login `ERR_NETWORK_CHANGED`      | known flaky — watch |
+| ID  | Sev | Title                                                             | Status                  |
+| --- | --- | ----------------------------------------------------------------- | ----------------------- |
+| K01 | —   | Edge: `m3-metadata` network connect timeout                       | known flaky — watch     |
+| K02 | —   | Edge: `m7.5-recorder` Setup-page frame never attached within 60 s | known flaky — watch     |
+| B05 | S3  | Studio selection jumped to another file during a debug run        | watch — 0/3 on M9.5     |
+| K05 | —   | `m10-pages` Console Tab: browser login `ERR_NETWORK_CHANGED`      | known flaky — watch     |
+| K08 | —   | saral-dev: "Navigate to app" over 30 s with 2 plan workers        | known org limit — watch |
+| B07 | S4  | Recorded Save step reads "Click SaveEdit" (API name)              | open                    |
+| B10 | S4  | A custom tab's Page Context reads "Page context: sfApp"           | open                    |
+| B16 | S4  | `saral run plans/qa.plan.yaml` says only "No tests match"         | open                    |
 
 ## Fixed
 
-| ID  | Sev | Title                                                       | Fixed in                    |
-| --- | --- | ----------------------------------------------------------- | --------------------------- |
-| B01 | S4  | Saral Recorder panel says "Builder is running on…"          | this branch (see CHANGELOG) |
-| B02 | S3  | Labels with `&` show HTML-escaped (`D&amp;B Company ID`)    | this branch (see CHANGELOG) |
-| B03 | S3  | Field search finds nothing until the object was opened once | this branch (see CHANGELOG) |
-| B04 | S3  | Clicking the only selected step deselects it                | this branch (see CHANGELOG) |
-| K03 | S3  | Edge: Studio flow F02-H1 captures Last Name as Lead Source  | `fix-k03` (see CHANGELOG)   |
-| B06 | S3  | Record ids missing in reports for ids like `00Qg…`          | `m9-runner`                 |
-| K04 | —   | Studio flow M10-ROW: Lead row below the list view's fold    | `m11.5-test` (test only)    |
+| ID  | Sev | Title                                                        | Fixed in                    |
+| --- | --- | ------------------------------------------------------------ | --------------------------- |
+| B01 | S4  | Saral Recorder panel says "Builder is running on…"           | this branch (see CHANGELOG) |
+| B02 | S3  | Labels with `&` show HTML-escaped (`D&amp;B Company ID`)     | this branch (see CHANGELOG) |
+| B03 | S3  | Field search finds nothing until the object was opened once  | this branch (see CHANGELOG) |
+| B04 | S3  | Clicking the only selected step deselects it                 | this branch (see CHANGELOG) |
+| K03 | S3  | Edge: Studio flow F02-H1 captures Last Name as Lead Source   | `fix-k03` (see CHANGELOG)   |
+| B06 | S3  | Record ids missing in reports for ids like `00Qg…`           | `m9-runner`                 |
+| K04 | —   | Studio flow M10-ROW: Lead row below the list view's fold     | `m11.5-test` (test only)    |
+| B08 | S3  | Assert value… on a text-field record header shows it empty   | `m12a-7-test`               |
+| B09 | S3  | Going to a custom Lightning tab records no step to get there | `m12a-7-test`               |
+| B11 | S3  | Run view failure summary has no _Show step_                  | `m12a-7-test`               |
+| B12 | S3  | First click on another step after a Properties edit ignored  | `m12a-7-test`               |
+| B13 | S3  | Assert value… on text (heading, component text) prefills ""  | `m12a-7-test`               |
+| K06 | —   | Journey: success toast closed before the right-click         | `m12a-7-test` (test only)   |
+| B14 | S3  | A plan runs a test twice when a pattern and its path match   | `m12a-7-test`               |
+| K07 | —   | Test hook: two plan workers took the same debug port         | `m12a-7-test` (test hook)   |
+| B15 | S3  | First API step times out after a reused browser session      | `m12a-7-test`               |
 
 No S1 or S2 bugs were found.
+
+**M12a-7 pass (2026-12-19/20, branch `m12a-7-test` off master @ 1528062, chromium, `saral-dev`):** a new
+QA user's journey through everything up to M12a-6 in the real Studio window, `e2e/studio/m12a7-journey.spec.ts`
+(cases M12A7-J01…J19, E1…E4 in `replica/test-plan.md`). Found 10 product bugs (B07–B16), **none S1 or S2**;
+the seven S3s were fixed anyway (each with a test that failed first) because they broke or misled the
+journey; the three S4s stay open. Two harness issues (K06, K07).
 
 **M9.5 pass (2026-12-13, master @ 17ded21, chromium, `saral-dev`):** the full chain — create project →
 connect → Sync Metadata → record with the Saral Recorder → data-driven → run → debug → report — ran 3
@@ -129,6 +148,14 @@ change, passed on the rerun.
 
 ## To check (not reproduced as a product bug)
 
+- **Typed URL right after a step** (M12a-7): a page change within 8 s of a Save & Run is taken as that
+  step's result (`ACTION_WINDOW_MS` in `packages/engine/src/builder.ts`), so a URL typed or pasted that
+  quickly is recorded as a Page Context, not a Navigate, and the test does not replay. Seen only when the
+  journey spec navigated at machine speed; a user rarely types a URL that fast. The spec now pauses 9 s.
+- **Record id prompt left pending** (M12a-7): after the Account Save the Docked Recorder shows _Store record
+  id in variable_ (Store / Skip); recording carries on fine if it is ignored. Not a bug as such; worth
+  checking that it does not pile up over a long recording.
+
 - 12 `Rowtest …` Leads (from `fixtures/sample-project/data/leads.csv`) were left in `saral-dev`, created
   2026-12-14 04:21. Auto cleanup ran correctly in every run tried (CLI single worker, plan with 2 workers,
   a failing plan): the count stayed 12. Most likely runs that were killed mid-row (a test timeout closing
@@ -152,3 +179,128 @@ the test if it happens again.
 
 The record-id check required a digit at position 4; this org's Lead ids start `00Qg…`, so reports
 listed no record ids. Found by the M9 Debug flow (per-row HTML report); fixed in `m9-runner`.
+
+### B07 · S4 · open · Recorded Save step reads "Click SaveEdit"
+
+- **Steps**: record on New Account (or New Lead): click Save (Quick add _Click_, or Record clicks on).
+- **Expected**: "Click Save" in the step tree, the Run view and the report.
+- **Actual**: "Click SaveEdit s_…": the step label uses the button's API name (`sfButton name: SaveEdit`).
+  Also in Properties → Element → Button name. The step runs correctly.
+- **Evidence**: M12A7-J06 tree dump and `studio.png` in the J12 run.
+
+### B08 · S3 · fixed · Assert value… on a text-field record header shows it empty
+
+- **Steps**: record a new Account and save it → right-click the record header title → _Assert value…_.
+- **Expected**: Expected value prefilled with the name shown; hint "On page now: QA Acc …".
+- **Actual**: empty Expected value and "The field is empty now." (Lead headers worked: their Name is a
+  compound name field.) Workaround: type the name. Saving it empty made the assert fail.
+- **Cause**: the capture read the title right (checked live), but Studio replaces the popover's current
+  value with `readValue`, which read the header through the field's type adapter. The text adapter looks
+  for a formatted output _inside_ the element, and an Account title is that `lightning-formatted-text`.
+- **Fix**: `fieldHandle().read()` reads record header and Highlights regions with `readRegionValue`, as steps
+  already do at run time (`packages/locators/src/index.ts`). Test first: `regions.int.test.ts` "B08".
+- **Evidence**: M12A7-J08 diagnostics: page `innerText` "QA Acc Café Ünïcode 🚀 …", popover "".
+
+### B09 · S3 · fixed · Going to a custom Lightning tab records no step to get there
+
+- **Steps**: while recording, open a custom tab (`/lightning/n/Saral_M10_LWC`) → record steps on its LWC →
+  Finish → Run test.
+- **Expected**: a Navigate step to the tab, then the tab's steps; the run passes.
+- **Actual**: only a "Page context: sfApp" with the LWC steps; the run stays on the previous page and fails.
+  Workaround: add a UI Navigate step with the tab URL from the Step Library.
+- **Fix**: `proposeNavigation` proposes Navigate to `/lightning/n/<Tab>` (the one URL a proposal may carry:
+  a tab API name, no org or record id; `isTabUrl`), also tab to tab. The Studio builder records it with
+  Auto page steps and still refuses any other URL. Tests first: `navigation.test.ts` "B09",
+  `recorder-m13a.test.ts`.
+- **Evidence**: J10 YAML before the fix (no `ui.navigate` to the tab).
+
+### B10 · S4 · open · A custom tab's Page Context reads "Page context: sfApp"
+
+- **Steps**: as B09; look at the step tree.
+- **Expected**: a plain name, e.g. "Page context: Saral M10 LWC tab".
+- **Actual**: "Page context: sfApp (QADev)": the internal page kind is shown.
+- **Evidence**: `studio.png` of the J12 run.
+
+### B11 · S3 · fixed · Run view failure summary has no _Show step_
+
+- **Steps**: run a test that fails on a step → Run view.
+- **Expected**: the failure summary offers _Show step_ (M12a-5 CHANGELOG: "The Docked Recorder and the Run
+  view show it with _Show step_").
+- **Actual**: no button in the Run view; `RunView` never passed `onShowStep`. Workaround: find the step by
+  its name.
+- **Fix**: `onOpenStep` from the Workspace through `RunPanel` → `RunTab` → `TestBlock`; it opens the test
+  and selects the step. Test first: `RunView.test.tsx` "B11".
+
+### B12 · S3 · fixed · First click on another step after a Properties edit is ignored
+
+- **Steps**: select a step → change its Value in Properties → at once click another step.
+- **Expected**: the clicked step is selected.
+- **Actual**: the selection jumps back to the edited step; a second click works. The click flushes the
+  pending edit, and the `replace` it applies returns the edited step as the selection.
+- **Fix**: Properties edits are applied without moving the selection (`sendEdit` in `TestViewer.tsx`).
+  Test first: `StepTree.test.tsx` "B12". Seen 5 of 5 times in M12A7-J18 before, 0 after.
+
+### B13 · S3 · fixed · Assert value… on text prefills an empty expected value
+
+- **Steps**: Lead → Convert → right-click "Your lead has been converted" → _Assert value…_ → Save & Run.
+- **Expected**: Expected value = the heading's text.
+- **Actual**: empty, and Save & Run fails ("expected … to equal \"\""). Any element outside a field that
+  only shows text (headings, a component's text) was captured with no value. Workaround: type the text.
+- **Fix**: an _Assert value…_ capture outside a field takes the element's text (through shadow roots) as its
+  value (`inject.ts`). Test first: `controls.int.test.ts` "B13".
+
+### K06 · test only · fixed · Journey: success toast closed before the right-click
+
+M12A7-J07 once: the "Account … was created" toast closed by itself before the spec's right-click reached
+it. Salesforce keeps a toast while it is hovered; the spec now hovers it first, as a user would.
+
+### B14 · S3 · fixed · A plan runs a test twice when a pattern and its path both match it
+
+- **Steps**: New test plan (it starts with `include: tests/**/*.test.yaml`) → Include: add
+  `tests/account/AccountSmoke.test.yaml` and `tests/opportunity/OppSmoke.test.yaml` → Workers 2 → Run plan.
+- **Expected**: 3 tests (Account, Opportunity, Lead Convert), each once.
+- **Actual**: "4 of 5 passed": the Account and Opportunity tests ran twice; the data-driven Account test
+  created its 3 rows twice. Workaround: remove the pattern or the explicit paths.
+- **Fix**: `resolvePlan` keeps each test of the plan's own include once (`packages/engine/src/plan.ts`;
+  Plan Folder instances stay as written, as they can repeat a test on purpose). Test first:
+  `plan.test.ts` "B14".
+
+### K07 · test hook · fixed · Two plan workers took the same debug port
+
+M12A7-J15: row 1 failed at _Connect_ after 180 s, Chromium logging `bind() … Only one usage of each socket
+address` for `--remote-debugging-port=9361`. `SARAL_DEBUG_PORT` (e2e only) marked a port in use after the
+launch finished, so two browsers launched together both took it. Now reserved when chosen and released
+if the launch fails (`packages/engine/src/browser.ts`); test first: `browser.int.test.ts` "K07". Users
+without `SARAL_DEBUG_PORT` were never affected. The same run's row 3 timed out on _Navigate to app_ at
+30 s with two sessions on the org at once, the known slow-org case in `playwright.config.ts`.
+
+### B15 · S3 · fixed · First API step of a test times out after a reused browser session
+
+- **Steps**: a test with UI Connect then a Salesforce Query (Lead Convert, J19) in a plan with 2 workers,
+  sfCli connection, session reuse on (default).
+- **Expected**: the query takes about a second, as when the test runs on its own.
+- **Actual**: "Query SELECT Id FROM Account … failed: Step timed out after 30000 ms". Connect reused the
+  saved browser session, so no API session was opened at login; the first API step opened one itself
+  (`sf org display`, slow with two workers calling the CLI) inside its own 30 s. Workaround: a longer
+  step time-out.
+- **Fix**: when Connect reuses a saved session, the API session is the browser's own session cookie, as
+  Run as already does (`sessionFromBrowser`; `RunContext.browser` in `packages/engine/src/context.ts`), so
+  no second login runs. A first fix opened the API session in the background with `sf org display`; with
+  two workers those CLI processes slowed _Navigate to app_ past 30 s, so it was replaced. Test first:
+  `sessionReuse.int.test.ts`.
+
+### K08 · org limit — watch · "Navigate to app" over 30 s with two plan workers
+
+M12A7-J15 on 2026-12-20: all three tests of the 2-worker plan failed at _Navigate to app LightningSales_
+("Step timed out after 30000 ms"). On its own that step takes 13–18 s on saral-dev (Developer Edition:
+`goto /lightning/app/06m…` until the app shell is idle); two sessions at once push it past 30 s. The run
+before passed with the same plan. Same cause as the `workers: 1` note in `playwright.config.ts`. The
+journey's plan now sets _Retries 1_, which a QA user on a slow org would do. Worth a look later: why the
+app shell takes 13 s to settle on this org.
+
+### B16 · S4 · open · `saral run plans/qa.plan.yaml` says only "No tests match"
+
+- **Steps**: `saral run plans/qa.plan.yaml --workers 2` (a plan passed by its file path).
+- **Expected**: the plan runs, or the message says to use `--plan qa`.
+- **Actual**: `error: No tests match plans/qa.plan.yaml`, exit 2. `saral run --plan qa` works.
+- **Evidence**: M12A7-J16 attachment `cli-plan.txt` (first try).

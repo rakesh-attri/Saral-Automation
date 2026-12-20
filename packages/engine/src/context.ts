@@ -487,8 +487,10 @@ export class RunContext {
       const sessions = c.auth === 'runAs' || c.auth === 'web' ? undefined : this.settings.sessions;
       this.log(`open browser for ${name}`);
       const t0 = Date.now();
+      let reusedFrom: string | null = null;
       if (sessions) {
         const saved = await sessions.load(name, browserName);
+        reusedFrom = saved?.instanceUrl ?? null;
         if (saved) {
           b = await launchWithCookies(
             { instanceUrl: saved.instanceUrl, cookies: saved.state.cookies },
@@ -502,7 +504,21 @@ export class RunContext {
         }
       }
       if (b) {
-        // reused
+        // Reused: no API session was opened for the login. Take it from the browser's own session
+        // (as Run as does), so the first API step does not spend its time limit on a CLI or OAuth
+        // login (B15). No extra process: two workers logging in at once slowed the browsers.
+        const st = this.state(alias);
+        if (!st.connected && reusedFrom) {
+          const live = b;
+          const instanceUrl = reusedFrom;
+          st.connected = sessionFromBrowser(live.context, instanceUrl, c.apiVersion).then(
+            (session) => {
+              this.secretValues.add(session.accessToken);
+              return connectedFromSession(session);
+            },
+          );
+          st.connected.catch(() => (st.connected = undefined));
+        }
       } else if (c.auth === 'web') {
         const context = await launchPersistent(launch);
         const page = context.pages()[0] ?? (await context.newPage());

@@ -30,6 +30,17 @@ const QUERIES = [
   ['Lead', "SELECT Id FROM Lead WHERE LastName LIKE 'Rowtest %' AND IsConverted = false"],
   ['Project__c', "SELECT Id FROM Project__c WHERE Name LIKE 'M4%'"],
   ['Account', "SELECT Id FROM Account WHERE Name LIKE 'M4 Lookup Target%' OR Name LIKE 'M8 %'"],
+  // M12a-7 journey: Accounts (J07, E3, data rows J18), Opportunities (J17), converted Leads (J19).
+  [
+    'Opportunity',
+    "SELECT Id FROM Opportunity WHERE Name LIKE 'QA Opp%' OR Name LIKE 'QA Lead%' OR Account.Name LIKE 'QA %'",
+  ],
+  ['Contact', "SELECT Id FROM Contact WHERE LastName LIKE 'QA Lead%' OR Account.Name LIKE 'QA %'"],
+  ['Lead', "SELECT Id FROM Lead WHERE LastName LIKE 'QA Lead%' OR Company LIKE 'QA Lead%'"],
+  [
+    'Account',
+    "SELECT Id FROM Account WHERE Name LIKE 'QA Acc%' OR Name LIKE 'QA Lead%' OR Name LIKE 'QA Opp%' OR Name LIKE 'Café Ünïcode%'",
+  ],
 ];
 
 /** Session from the CLI alias (`sf org display`; args have no spaces, so the shell is safe). */

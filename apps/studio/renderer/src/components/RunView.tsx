@@ -287,11 +287,13 @@ function TestBlock({
   t,
   index,
   root,
+  onOpenStep,
 }: {
   run: RunState;
   t: RunTestState;
   index: number;
   root: string;
+  onOpenStep?: OpenStep | undefined;
 }) {
   const running = run.state !== 'done' && run.current === index && !t.result;
   const status = testStatus(t, running);
@@ -321,7 +323,12 @@ function TestBlock({
         {running && t.row && <span className="muted"> · data row {t.row}</span>}
       </summary>
       {r?.failure ? (
-        <FailureSummaryView failure={r.failure} root={root} showScreenshot />
+        <FailureSummaryView
+          failure={r.failure}
+          root={root}
+          showScreenshot
+          onShowStep={onOpenStep ? (stepId) => onOpenStep(t.file, stepId) : undefined}
+        />
       ) : (
         r?.error && (
           <div className="run-error" role="note">
@@ -520,10 +527,12 @@ function RunTab({
   run,
   root,
   onRerun,
+  onOpenStep,
 }: {
   run: RunState;
   root: string;
   onRerun: (info: RunInfoDto) => void;
+  onOpenStep?: OpenStep | undefined;
 }) {
   const id = run.info.runId;
   const [pof, setPof] = useState(false);
@@ -684,7 +693,14 @@ function RunTab({
       <div className="run-body">
         <div className="run-tests">
           {run.tests.map((t, i) => (
-            <TestBlock key={`${i}:${t.file}`} run={run} t={t} index={i} root={root} />
+            <TestBlock
+              key={`${i}:${t.file}`}
+              run={run}
+              t={t}
+              index={i}
+              root={root}
+              onOpenStep={onOpenStep}
+            />
           ))}
         </div>
         {run.paused && (
@@ -694,6 +710,9 @@ function RunTab({
     </div>
   );
 }
+
+/** Opens a test (project-relative path) with one of its steps selected. */
+type OpenStep = (file: string, stepId: string) => void;
 
 /** Run history, Compare runs and Consolidate reports. */
 /** The next action an empty Run history offers (M12a-4). */
@@ -896,9 +915,12 @@ export function RunPanel({
   onRerun,
   onHide,
   emptyAction,
+  onOpenStep,
 }: {
   root: string;
   emptyAction?: EmptyRunsAction | undefined;
+  /** Show step in a failure summary: opens the test and selects the step (B11). */
+  onOpenStep?: OpenStep | undefined;
   runs: RunState[];
   active: string;
   onActive: (id: string) => void;
@@ -946,7 +968,13 @@ export function RunPanel({
       {active === 'history' || !current ? (
         <ReportsBrowser root={root} refreshKey={finished} emptyAction={emptyAction} />
       ) : (
-        <RunTab key={current.info.runId} run={current} root={root} onRerun={onRerun} />
+        <RunTab
+          key={current.info.runId}
+          run={current}
+          root={root}
+          onRerun={onRerun}
+          onOpenStep={onOpenStep}
+        />
       )}
     </section>
   );

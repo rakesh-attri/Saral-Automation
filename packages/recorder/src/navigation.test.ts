@@ -104,6 +104,24 @@ describe('navigation proposals', () => {
     expect(go('/lightning/page/home', list)).toMatchObject({ kind: 'pageContext' });
   });
 
+  it('B09: proposes Navigate to a custom Lightning tab, also from one tab to another', () => {
+    const rec = at('/lightning/r/Account/001000000000001AAA/view');
+    const tab = go('/lightning/n/Saral_M10_LWC', rec);
+    expect(tab).toMatchObject({
+      kind: 'navigate',
+      to: { kind: 'url', url: '/lightning/n/Saral_M10_LWC' },
+      label: 'Navigate · tab Saral_M10_LWC',
+    });
+    const onTab = at('/lightning/n/Saral_M10_LWC');
+    expect(go('/lightning/n/Saral_M10_LWC', onTab)).toBeNull();
+    expect(go('/lightning/n/Other_Tab', onTab)?.to).toEqual({
+      kind: 'url',
+      url: '/lightning/n/Other_Tab',
+    });
+    // Other unknown pages still propose nothing.
+    expect(go('/lightning/setup/SetupOneHome/home', rec)).toBeNull();
+  });
+
   it('proposes an app switch', () => {
     const prev = { ...at('/lightning/page/home'), app: 'Sales' };
     expect(

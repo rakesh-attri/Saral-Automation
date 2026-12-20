@@ -1017,6 +1017,7 @@ export function Workspace({ project, onClose, onReload, onHelp, newTestPreset }:
             }}
             onRerun={addRun}
             onHide={() => setShowRuns(false)}
+            onOpenStep={openStep}
             emptyAction={
               kind === 'test' && selected
                 ? { label: 'Run this test', run: () => void startRun([selected], selected) }

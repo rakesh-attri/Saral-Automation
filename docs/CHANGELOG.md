@@ -491,3 +491,24 @@
   - e2e against saral-dev: `m12a6-evidence` 3/3, `studio/flows` 19/19, `m11-studio` 2/2, `m9-runner` 2/2; `m12a5-auto-locators`, `m13a-recorder`, `m13a-layout` 18/18 when run on their own (3 failed only while three Docker visual runs shared the machine: "Navigate to app" timed out at 30 s).
   - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).
   - `pnpm visual` 31/31 after `pnpm visual:update`.
+
+## M12a-7 — QA pass: a new user's journey through M12a-6, bug fixes (2026-12-20)
+
+- **Journey e2e** (new `e2e/studio/m12a7-journey.spec.ts`, cases M12A7-J01…J19 and E1…E4 in `replica/test-plan.md`): one serial run in the real Studio window on chromium against saral-dev, from a first start. Setup guide → CLI alias → Test connection → Sync Metadata → New Test on Sales · New Account → Set value… / Assert value… popovers → Save refused → Check Salesforce message → Close error dialog → Account Name with emoji and accents → Save → toast → record header Name → Saral Tasks LWC by Smart locator → Finish (title-bar close asks first) → Continue recording → video and screenshots on failure in the Run view and the HTML report → fixed assert passes. Then an Opportunity (Account lookup, Stage, Close Date `{DateAdd(TODAY, 30)}`, Amount, Stage asserted on the path), the Account test data-driven from a 3-row Excel file, Lead → Save → Convert → SOQL checks → Register Cleanup, a Test Plan with 2 workers, and `saral run --plan qa --workers 2` plus a forced failure that keeps its trace.
+- **Fixes** (each with a test that failed first; details in `replica/bugs.md`):
+  - B08: *Assert value…* on a record header whose title is a text field (Account Name) offered an empty value. `fieldHandle().read()` reads header and Highlights regions as steps do.
+  - B09: going to a custom Lightning tab (`/lightning/n/<Tab>`) while recording recorded no step to get there. It is now proposed and recorded as Navigate to the tab's path, the one URL a proposal may carry.
+  - B11: the Run view's failure summary had no *Show step*; it now opens the test at the failing step.
+  - B12: the first click on another step right after editing a value in Properties was undone by the edit's apply. Properties edits no longer move the selection.
+  - B13: *Assert value…* on text outside a field (a heading, a component's text) offered an empty value; the capture now takes the element's text.
+  - B14: a plan ran a test twice when a pattern and its own path both matched it; the plan's include now lists each test once.
+  - B15: after Connect reused a saved browser session, the first API step opened a second login inside its 30 s and could time out in a plan with workers. The API session is now taken from the reused browser's session cookie (as Run as does).
+  - Test hook (K07): with `SARAL_DEBUG_PORT`, browsers launched at the same time took the same debug port; the port is reserved when chosen.
+- **Open, S4**: B07 "Click SaveEdit" step labels, B10 "Page context: sfApp" for custom tabs, B16 the CLI message for a plan passed by its file path.
+- **Cleanup**: `scripts/e2e-cleanup.mjs` also deletes `QA Acc…`, `QA Opp…`, `QA Lead…` and `Café Ünïcode…` records and their Contacts and Opportunities.
+- **Parity**: `replica/parity.md` 82.4 (unchanged; installers still the one open must-have). `features.csv` notes for F094, F169, F208; ours-only rows F221–F224.
+- **Checks**:
+  - `pnpm lint` (brand:check), `pnpm typecheck`, `pnpm test` (122 files, 649 tests), `pnpm test:integration` (24 files, 131 tests).
+  - e2e against saral-dev: `studio/m12a7-journey` 15/15 (21 cases, 15.7 min; the 2-worker plan passed on the first attempt).
+  - Regression against saral-dev, one spec at a time: `studio/flows` 19/19, `setup-guide` 2/2, `m12a5-auto-locators` 6/6, `m12a6-evidence` 3/3, `m13a-recorder` 10/10, `m13a-layout` 2/2, `m11-studio` 2/2, `m9-runner` 1/1.
+  - Layout-robustness variants 4/4 (move-field, rename-section, relabel-field, record-type).

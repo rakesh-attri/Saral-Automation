@@ -92,7 +92,7 @@ F090,Assert table column values / visibility / heading,ui steps,should,yes,yes,"
 F091,Console apps (primary / secondary tab context; close leftover tabs),ui steps,should,yes,yes,"M7.5 page.consoleTab primary | subtab on UI Page Context; type: ui.closeTabs (Close Console Tabs, all | subtabs); e2e m7.5-console in the Sales Console",M7.5
 F092,Visualforce pages,ui steps,must,yes,yes,"M10 Visualforce pages in Lightning tabs: page context checks the frame, steps resolve inside it; page objects on the page (e2e)",M10
 F093,Custom LWC components (shadow DOM),ui steps,must,yes,yes,M10 custom LWC: shadowPath locators and Playwright shadow piercing for page-object elements and tables (e2e on a fixture component),M10
-F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,partial,M10 custom LWC mapped through page objects (shadowPath); Screen Flow / OmniStudio not tried; Screen Flow / OmniStudio moved to M13,M13
+F094,Component mapping for custom LWC / Screen Flow / OmniStudio / HTML5,ui steps,should,yes,partial,"M10 custom LWC mapped through page objects (shadowPath); Screen Flow / OmniStudio not tried; Screen Flow / OmniStudio moved to M13; M12a-5 Smart locator records any element of a custom LWC (role / label / stable attributes, fallback locators), checked on saral-dev Saral Tasks and in the M12a-7 journey; Screen Flow / OmniStudio still not mapped",M13
 F095,Tooltip text assert (hover then read),ui steps,could,yes,yes,M10 Tooltip: Read attribute / Assert state `tooltip` hovers and reads the tooltip or title,M10
 F096,Screenshot area choice (field area vs full page),ui steps,could,yes,yes,"M9 options.screenshotArea: visible window, full page, step element",M9
 F097,Group step,control flow,must,yes,yes,M1/M7,done
@@ -167,7 +167,7 @@ F165,Salesforce record ids captured in the report,reporting,could,yes,yes,M9 rec
 F166,Report summary by tag / owner / functional area / SLA,reporting,could,yes,yes,M11 report groups by tag / owner / area / Plan Folder and an SLA table,M11
 F167,Consolidated report across rerun cycles,reporting,should,yes,yes,M11 Consolidated report across Test Cycles (last result + cycle history per test),M11
 F168,Custom run-monitor hooks in code,reporting,could,yes,no,,M13
-F169,Playwright trace + video of failures,reporting,could,no,yes,M9 trace on failure (default in Studio runs) and video option; not scored,M9
+F169,Playwright trace + video of failures,reporting,could,no,yes,"M9 trace on failure (default in Studio runs) and video option; not scored; M12a-6 Evidence settings (screenshots / video / trace per run options, step, test, plan, project); inline video and trace in the Run view and HTML report",M9
 F170,Test plans with folders and test instances,plans,must,yes,yes,M11 Test Plans with nested Plan Folders and Test Instances; Studio plan editor; run from Studio and CLI,M11
 F171,Plan settings with folder / instance overrides,plans,should,yes,yes,M11 settings by nearest scope: Test Instance > Plan Folder > plan; CLI flags win,M11
 F172,Tag and SLA definitions (owner area maintainer expected/max time),plans,should,yes,yes,"M11 tagDefinitions (owner, area, SLA) and SLA expected / max (slow / SLA breach flags)",M11
@@ -206,7 +206,7 @@ F204,Internet Explorer click methods,app testing,could,yes,skip,IE is dead,out
 F205,AI test authoring from plain language inside the builder,ai,should,yes,no,authoring-time only; runs stay deterministic,M13
 F206,LLM provider manager (bring your own key; OpenAI Anthropic Gemini; custom endpoint),ai,should,yes,no,,M13
 F207,Admin switch to turn AI off,ai,should,yes,no,,M13
-F208,Self-healing locators at run time,ai,should,yes,partial,our semantic strategy chain survives layout changes deterministically; no AI healing,M13
+F208,Self-healing locators at run time,ai,should,yes,partial,our semantic strategy chain survives layout changes deterministically; no AI healing; M12a-5 fallback locators heal at run time and report Locator healed with Update locator; still no AI healing,M13
 F209,AI test data generation,ai,could,yes,no,spec M13+,M13
 F210,Utterance generator for agent tests,ai,could,yes,no,,M13
 F211,Intent validator,ai,could,yes,no,,M13
@@ -219,3 +219,7 @@ F217,Docked Recorder: browser and Recorder side by side with a saved split,build
 F218,Run the whole test or run from a step in the Recorder's browser,running,should,no,yes,M13a Run test / Run from here (testFromStep keeps UI Connect and the last UI Navigate),M13a
 F219,Getting started help and Connect to Salesforce prompt,projects,could,no,yes,M13a Welcome panel Connect → Sync Metadata → New Test → Record → Run; prompt when a project has no connection,M13a
 F220,Save detection by toast / record id in URL / record header with page and field errors,ui steps,should,no,yes,M13a waitForSaveOutcome shared by ui.action and the Recorder,M13a
+F221,Setup guide: first-run wizard project → connect → Sync Metadata → first test,onboarding,could,no,yes,M12a-4; M12a-7 journey J01–J02,M12a-4
+F222,"Record header, highlights, path, record actions and Salesforce controls as semantic targets",builder,should,no,yes,M12a-5 tiers 1–2; Assert value… header read fixed in M12a-7 (B08),M12a-5
+F223,Evidence settings with nearest-wins precedence (run options > step > test > plan > project),reporting,should,no,yes,M12a-6; M12a-7 journey J12–J14,M12a-6
+F224,Recorder Finish and unsaved-changes question on close,builder,could,no,yes,M12a-6; M12a-7 journey E2 / J10,M12a-6

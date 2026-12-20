@@ -8,6 +8,8 @@ export interface NavState {
   recordId: string | null;
   /** Developer name of the current Lightning app, when known. */
   app: string | null;
+  /** API name of the custom Lightning tab (`/lightning/n/…`) the page is, if any (B09). */
+  tab?: string | null;
 }
 
 /**
@@ -47,6 +49,14 @@ export interface ProposeOptions {
 }
 
 const RECORD = /^\/lightning\/r\/(?:\w+\/)?([a-zA-Z0-9]{15,18})\/(?:view|edit|clone)/;
+/** A custom Lightning tab (Lightning component, Visualforce or web tab) by its API name. */
+const TAB = /^\/lightning\/n\/([A-Za-z][\w]*)\/?$/;
+
+/**
+ * A navigate URL that only names a custom tab (`/lightning/n/Saral_M10_LWC`): the one URL a
+ * navigation proposal may carry, as it holds no org, record id or query (B09).
+ */
+export const isTabUrl = (url: string): boolean => TAB.test(url);
 let seq = 0;
 
 /** `{Var}` whose value is this record id (15/18-char tolerant), or null. */
@@ -65,6 +75,8 @@ export function describeProposal(p: Pick<NavProposal, 'kind' | 'to' | 'page'>): 
   const head = p.kind === 'navigate' ? 'Navigate' : 'Page context';
   const t = p.kind === 'navigate' ? p.to : undefined;
   if (t?.kind === 'app') return `${head} · app ${t.app}`;
+  const tab = t?.kind === 'url' ? TAB.exec(t.url)?.[1] : undefined;
+  if (tab) return `${head} · tab ${tab}`;
   if (t?.kind === 'record') return `${head} · ${t.object} · ${cap(t.mode)} · ${t.recordId}`;
   if (t?.kind === 'list') return `${head} · ${t.object} · List${t.filter ? ` (${t.filter})` : ''}`;
   if (t?.kind === 'new')
@@ -94,6 +106,9 @@ function targetFor(
   recordId: string | null,
   opts: ProposeOptions,
 ): { to: NavigateTarget; hardCodedId?: boolean } | null {
+  // A custom tab: its path names the tab, not a record or an org (B09).
+  const tab = TAB.exec(u.pathname)?.[1];
+  if (tab) return { to: { kind: 'url', url: `/lightning/n/${tab}` } };
   const object = page.object;
   if (!object) return null;
   if (page.kind === 'sfRecord' && page.mode === 'new') {
@@ -129,8 +144,9 @@ export function proposeNavigation(
   const u = new URL(url);
   const page = parseUrl(url);
   const recordId = RECORD.exec(u.pathname)?.[1] ?? null;
+  const tab = TAB.exec(u.pathname)?.[1] ?? null;
   const app = opts.app?.name ?? opts.prev?.app ?? null;
-  const state: NavState = { page, recordId, app };
+  const state: NavState = { page, recordId, app, tab };
   const id = opts.newId ?? (() => `nav_${(++seq).toString(36)}_${Date.now().toString(36)}`);
   const prev = opts.prev;
 
@@ -152,9 +168,14 @@ export function proposeNavigation(
   // The landing page of an app just opened (by the user or a Go To app step): no page step until
   // the user acts on that page or goes on from it.
   if (opts.appOpened) return { state, proposal: null };
-  if (prev && samePage(prev.page, page) && (prev.recordId ?? null) === recordId)
+  if (
+    prev &&
+    samePage(prev.page, page) &&
+    (prev.recordId ?? null) === recordId &&
+    (prev.tab ?? null) === tab
+  )
     return { state, proposal: null };
-  if (page.kind === 'sfApp') return { state, proposal: null };
+  if (page.kind === 'sfApp' && !tab) return { state, proposal: null };
 
   const t = targetFor(page, u, recordId, opts);
   const kind = opts.causedByAction || !t ? ('pageContext' as const) : ('navigate' as const);

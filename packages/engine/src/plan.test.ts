@@ -185,6 +185,19 @@ describe('resolvePlan', () => {
 });
 
 describe('runTests (M11 scheduling)', () => {
+  it('B14: a test matched by a pattern and by its own path runs once', async () => {
+    const root = await project({
+      'tests/a/A.test.yaml': { steps: [] },
+      'tests/b/B.test.yaml': { steps: [] },
+    });
+    const plan = TestPlanSchema.parse({
+      name: 'p',
+      include: ['tests/**/*.test.yaml', 'tests/a/A.test.yaml', 'tests/b'],
+    });
+    const items = await resolvePlan(root, plan, { tags: { include: [], exclude: [] } });
+    expect(items.map((i) => i.test)).toEqual(['tests/a/A.test.yaml', 'tests/b/B.test.yaml']);
+  });
+
   it('runs N tests at a time with workers', async () => {
     const tests = Object.fromEntries(
       [1, 2, 3, 4].map((n) => [`tests/T${n}.test.yaml`, { steps: [sleep(`s_${n}`, 80)] }]),

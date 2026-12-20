@@ -533,7 +533,14 @@ export function recorderMain(checkAim: (c: AimCheck) => string | null): void {
       fieldName,
       label,
       subField,
-      value: shown ?? valueOf(el),
+      // Assert value… on text outside a field (a heading, a component's text): the text it shows,
+      // so the Quick add offers it as the expected value (B13).
+      value:
+        shown ??
+        valueOf(el) ??
+        (action === 'addAssertion' && !fieldOf(el).item
+          ? clean(flatText(el)).slice(0, 500) || null
+          : null),
       button,
       relatedList: rl
         ? { title: clean(rlTitle && rlTitle.textContent), relationship: rlRel ? rlRel[1] : null }

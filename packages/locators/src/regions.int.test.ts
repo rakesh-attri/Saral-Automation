@@ -2,7 +2,13 @@ import type { LayoutMeta, PageContext } from '@saral/model';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RECORD_PAGE } from './recordPage.html';
-import { LocatorNotFoundError, readRegionValue, resolve, type MetadataSource } from './index';
+import {
+  LocatorNotFoundError,
+  fieldHandle,
+  readRegionValue,
+  resolve,
+  type MetadataSource,
+} from './index';
 
 const compact: LayoutMeta = {
   object: 'Lead',
@@ -65,6 +71,40 @@ describe('record page regions (M12a-5)', () => {
     expect(company.label).toBe('Company');
     // The value without the label that sits in the item's shadow root.
     expect(await readRegionValue(company.locator)).toBe('Analytical Engines');
+  });
+
+  it('B08: fieldHandle reads a text-field header title (Account Name) and highlights values', async () => {
+    // As on an Account: the title is a lightning-formatted-text whose shadow root holds only text.
+    // A fresh page: the custom elements of the first content stay defined in the old one.
+    await page.close();
+    page = await browser.newPage();
+    await page.setContent(
+      RECORD_PAGE.replace(
+        '<lightning-formatted-name slot="primaryField" data-value="Ada Lovelace"></lightning-formatted-name>',
+        '<lightning-formatted-text slot="primaryField"></lightning-formatted-text>',
+      ).replace(
+        '</script>',
+        `customElements.define('lightning-formatted-text', class extends HTMLElement {
+          connectedCallback() {
+            if (!this.shadowRoot) this.attachShadow({ mode: 'open' }).textContent = 'Café Ünïcode 🚀';
+          }
+        });</script>`,
+      ),
+    );
+    const header = await fieldHandle(
+      { kind: 'sfField', object: 'Lead', field: 'Name', section: null, area: 'header' },
+      pc,
+      page,
+      { metadata: md, timeoutMs: 2000, actionTimeoutMs: 2000 },
+    );
+    expect(await header.read()).toBe('Café Ünïcode 🚀');
+    const company = await fieldHandle(
+      { kind: 'sfField', object: 'Lead', field: 'Company', section: null, area: 'highlights' },
+      pc,
+      page,
+      { metadata: md, timeoutMs: 2000, actionTimeoutMs: 2000 },
+    );
+    expect(await company.read()).toBe('Analytical Engines');
   });
 
   it('a highlights field missing from the panel fails with the strategies tried', async () => {

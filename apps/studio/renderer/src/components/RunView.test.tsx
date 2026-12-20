@@ -304,3 +304,40 @@ describe('Explorer filter and Run menus', () => {
     expect(onRun).toHaveBeenCalledWith(['tests/lead/A.test.yaml'], 'tests/lead/A.test.yaml');
   });
 });
+
+describe('Failure summary in the Run view (B11)', () => {
+  it('Show step opens the failing step in its test', () => {
+    const failed: TestResult = {
+      ...result,
+      rows: [],
+      failure: {
+        kind: 'step',
+        text: 'Step "Assert Rating" failed: expected "Hot" to equal "Cold"',
+        stepId: 's_7',
+        label: 'Assert Rating',
+        message: 'expected "Hot" to equal "Cold"',
+      },
+    };
+    let r = reduceRun(
+      newRun({ ...info, debug: false }),
+      ev({ kind: 'testStart', index: 0, file: 'tests/lead/A.test.yaml' }),
+    );
+    r = reduceRun(r, ev({ kind: 'testEnd', index: 0, result: failed }));
+    const onOpenStep = vi.fn();
+    render(
+      <RunPanel
+        root="/p"
+        runs={[r]}
+        active="run-1"
+        onActive={vi.fn()}
+        onCloseRun={vi.fn()}
+        onRerun={vi.fn()}
+        onHide={vi.fn()}
+        onOpenStep={onOpenStep}
+      />,
+    );
+    const alert = screen.getByRole('alert', { name: 'Run failure' });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Show step' }));
+    expect(onOpenStep).toHaveBeenCalledWith('tests/lead/A.test.yaml', 's_7');
+  });
+});

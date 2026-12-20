@@ -85,6 +85,22 @@ describe('Salesforce controls in the Saral Recorder (M12a-5)', () => {
     });
   });
 
+  it('B13: Assert value… on text (a heading) offers the text it shows as the expected value', async () => {
+    await page
+      .locator('section[role="dialog"], div[role="dialog"]')
+      .evaluateAll((els) => els.forEach((e) => e.remove()));
+    await recordViaMenu(page.getByRole('heading', { name: 'Contacts' }), 'addAssertion');
+    const c = await next();
+    expect(c.value).toBe('Contacts');
+    const d = await interpret(c, { metadata: md, page });
+    expect(d.interaction).toBe('assert');
+    expect(quickOffer(d, 'q9')).toMatchObject({ interaction: 'assert', current: 'Contacts' });
+    await page.keyboard.press('Escape');
+    // In a custom component (shadow root) too.
+    await recordViaMenu(page.locator('c-task-board').getByRole('heading'), 'addAssertion');
+    expect((await next()).value).toBe('Task Board');
+  });
+
   it('card buttons and section inputs; an element of a custom component gets a Smart locator', async () => {
     await page
       .locator('section[role="dialog"], div[role="dialog"]')

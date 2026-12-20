@@ -111,6 +111,9 @@ function debugPort(browser: BrowserName | undefined): number | null {
   if (!base || (browser ?? browserFromEnv() ?? 'chromium') === 'firefox') return null;
   let port = base;
   while (debugPortsInUse.has(port)) port++;
+  // Reserved now, not once the launch finishes: browsers launched at the same time (a plan's
+  // workers) would all take the same port and fail to bind it (K07).
+  debugPortsInUse.add(port);
   return port;
 }
 
@@ -148,8 +151,9 @@ export async function launchPersistent(opts: {
     await grantAll(context, perms.grant);
     return context;
   }
+  let port: number | null = null;
   try {
-    const port = debugPort(opts.browser);
+    port = debugPort(opts.browser);
     const debug = port ? [`--remote-debugging-port=${port}`] : [];
     const args = [...debug, ...perms.args, ...(x.args ?? [])];
     if (type !== firefox)
@@ -170,12 +174,13 @@ export async function launchPersistent(opts: {
       ...(x.slowMoMs ? { slowMo: x.slowMoMs } : {}),
     });
     if (port) {
-      debugPortsInUse.add(port);
-      context.on('close', () => debugPortsInUse.delete(port));
+      const held = port;
+      context.on('close', () => debugPortsInUse.delete(held));
     }
     await grantAll(context, perms.grant);
     return context;
   } catch (e) {
+    if (port) debugPortsInUse.delete(port);
     const msg = (e as Error).message;
     if (/Executable doesn't exist|is not found at|distribution .* is not found/i.test(msg))
       throw new Error(
